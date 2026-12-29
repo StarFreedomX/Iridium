@@ -983,27 +983,27 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 	// The empty channel's hand there (kumo, 2026-12-15): this person's recent uses as B keeps
 	// them (C's kind among them, by C's ID), read at A through the channel; A keeps none of them.
 	var recent []api.KindUse
-	a.want(200, "web", "GET", "/v1/internal/roles?used=recent&channel="+at(shared), nil, &recent)
+	a.want(200, "web", "GET", "/v1/internal/model-uses?used=recent&channel="+at(shared), nil, &recent)
 	if !slices.ContainsFunc(recent, func(u api.KindUse) bool { return u.Node == c.s.self && u.Agent == api.AgentClaude && !u.Hidden }) {
 		t.Fatalf("recent uses through B: %+v", recent)
 	}
 	var kindUses map[string]int64
-	a.want(200, "web", "GET", "/v1/internal/roles?used=kinds&channel="+at(shared), nil, &kindUses)
+	a.want(200, "web", "GET", "/v1/internal/model-uses?used=kinds&channel="+at(shared), nil, &kindUses)
 	if kindUses[c.s.self+"/claude"] == 0 {
 		t.Fatalf("kind uses through B: %v", kindUses)
 	}
-	a.want(200, "web", "GET", "/v1/internal/roles?used=recent", nil, &recent)
+	a.want(200, "web", "GET", "/v1/internal/model-uses?used=recent", nil, &recent)
 	if slices.ContainsFunc(recent, func(u api.KindUse) bool { return u.Node == c.s.self }) {
 		t.Fatalf("A's own recent uses: %+v", recent)
 	}
-	// C's roles read through B's channel carry this person's last use of them at B.
-	var role api.Role
-	c.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Kaede", Agent: api.AgentClaude, Persona: "steady"}}, &role)
-	a.want(200, "web", "POST", "/v1/internal/channels/"+at(shared)+"/members", api.NewMember{Node: c.s.self, Agent: "claude", Role: role.ID}, nil)
-	var cRoles []api.Role
-	a.want(200, "web", "GET", "/v1/internal/roles?channel="+at(shared)+"&node="+c.s.self, nil, &cRoles)
-	if i := slices.IndexFunc(cRoles, func(r api.Role) bool { return r.ID == role.ID }); i < 0 || cRoles[i].Used == 0 {
-		t.Fatalf("C's roles through B's channel: %+v", cRoles)
+	// B's templates read through its shared channel carry this person's last use of them at B.
+	var role api.Template
+	b.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Kaede", Persona: "steady"}, &role)
+	a.want(200, "web", "POST", "/v1/internal/channels/"+at(shared)+"/members", api.NewMember{Node: c.s.self, Agent: "claude", Template: role.ID, TemplateNode: b.s.self}, nil)
+	var cRoles []api.Template
+	a.want(200, "web", "GET", "/v1/internal/templates?channel="+at(shared), nil, &cRoles)
+	if i := slices.IndexFunc(cRoles, func(r api.Template) bool { return r.ID == role.ID }); i < 0 || cRoles[i].Used == 0 {
+		t.Fatalf("B's templates through its shared channel: %+v", cRoles)
 	}
 
 	// One of B's Bots among its people, as B names it.

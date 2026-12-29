@@ -4,8 +4,8 @@
 // parts weigh the same whatever the avatar.
 import { useEffect, useMemo, useState } from "react";
 import { AGY_DATA_URI } from "./logos";
+import { oklab } from "./tagcolor";
 import { keptPicAny } from "./piccache";
-import { colorVar } from "./tagcolor";
 
 /** A hue as the chart's colour: as light and as strong as the series' (styles.css). */
 export const hueColor = (h: number) => `oklch(0.66 0.16 ${Math.round(h)})`;
@@ -80,16 +80,6 @@ function keeper<T>(name: string, read: (px: Uint8ClampedArray) => T, none: T) {
     }
   };
   return { known, ask, now };
-}
-
-/** sRGB (0–255) to OKLab's lightness and its a, b. */
-function oklab(r8: number, g8: number, b8: number): [number, number, number] {
-  const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const r = lin(r8), g = lin(g8), b = lin(b8);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
 
 const hueAt = (a: number, b: number) => ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
@@ -302,8 +292,8 @@ export const KIND_HUES: Record<string, string> = {
   opencode: "#0e7490",
 };
 
-/** A card's colour: its own (Role.color) if it has one, else its hue's (the hand's band, roleboard.tsx). */
-export const cardTint = (hue: number, own?: string) => own ? colorVar(own) : `oklch(0.62 0.14 ${Math.round(hue)})`;
+/** The colour of a card's band in the hand and on the role board. */
+export const cardTint = (hue: number) => `oklch(0.62 0.14 ${Math.round(hue)})`;
 
 /** Cards' hues are only nudged apart (two alike by less than this), never moved off their own
  *  colour far (kumo, 2026-12-08). */

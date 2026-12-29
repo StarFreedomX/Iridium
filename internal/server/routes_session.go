@@ -41,7 +41,7 @@ func (s *Server) settle(w http.ResponseWriter, r *http.Request, err error) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// sessionPatch renames, archives (or restores), pins, tags, moves or takes out from under its
+// sessionPatch renames, archives (or restores), pins, moves or takes out from under its
 // launcher session {id} (a channel: Satori's channel.update). A session is no channel: these are
 // its row's in the list.
 func (s *Server) sessionPatch(w http.ResponseWriter, r *http.Request) {

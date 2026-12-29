@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,14 +18,15 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
-	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -301,6 +303,7 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 	for _, m := range ms {
 		am := api.ChannelMember{Member: m.Member, Session: m.Session, Nick: m.Called(), Seen: m.Seen}
 		if m.Agent() {
+			am.Color = s.agentColor(m.Session, nil)
 			am.On, am.Approvers, am.Shown = m.On(), m.Approvers(), m.Shown()
 			if st, ok := s.knownState(m.Session); ok {
 				am.Agent, am.Status, am.Cwd, am.Computer, am.Node = st.Agent, st.Status, st.Cwd, st.Computer, st.Node
@@ -549,6 +552,10 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.prepareAgent(ctx, c, ch, &req); err != nil {
+		s.error(w, r, err)
+		return
+	}
 	id, seq, err := s.inviteAgent(ctx, c, ch, st, req)
 	if err != nil {
 		if itself {
@@ -592,7 +599,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 // who brought it in (the join event; the page draws "kumo 邀请 X 加入"). seq: that line's
 // number; -1, it is not to be found among the members.
 func (s *Server) inviteAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (id string, seq int64, err error) {
-	id, err = s.addAgent(ctx, c, ch, st, req)
+	id, err = s.addPreparedAgent(ctx, c, ch, st, req)
 	if err != nil {
 		return "", 0, err
 	}
@@ -604,14 +611,54 @@ func (s *Server) inviteAgent(ctx context.Context, c caller, ch string, st *api.S
 	return id, s.tellMembers(c, ch, fmt.Sprintf("@%s 加入了频道", shown), channel.Event{Type: "join", Member: m.Member, Nick: shown, Name: s.agentName(id)}), nil
 }
 
+// Check the whole hand before writing a channel or message. An automatic draw on
+// an earlier card should also avoid colours deliberately chosen on later cards.
+func (s *Server) validateHand(ch string, cards []api.NewMember) error {
+	var used map[api.Color]bool
+	for _, a := range cards {
+		if err := namepool.Validate(a.Nick); err != nil {
+			return fmt.Errorf("%w: %w", session.ErrBadRequest, err)
+		}
+		if a.Color == "" || a.Session != "" {
+			continue
+		}
+		if used == nil {
+			if ch != "" {
+				used = s.usedChannelAgentColors(ch)
+			} else {
+				used = make(map[api.Color]bool)
+			}
+		}
+		color, err := agentcolor.CheckChoice(a.Color, used)
+		if err != nil {
+			return err
+		}
+		used[color] = true
+	}
+	for i := range cards {
+		if cards[i].Color == "" {
+			cards[i].HandColors = used
+		}
+	}
+	return nil
+}
+
 // addAgent puts an agent in channel ch (st: the channel's state) as c: session req.Session,
 // which c may use, else a new session of req.Agent, started in req.Cwd (a place, <computer>@<node>:<path>; none:
 // the channel's folder, or this node's scratch folder where that is at a computer) as any session
 // is: listed in its folder; at another node (req.Node, memberNode), its session made there.
 // Where it was started and by whom is kept (Spawned). The session it is.
 func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (string, error) {
-	if req.Nick != "" && !deliver.NickSyntax(req.Nick) {
-		return "", channel.ErrNick
+	if err := s.prepareAgent(ctx, c, ch, &req); err != nil {
+		return "", err
+	}
+	return s.addPreparedAgent(ctx, c, ch, st, req)
+}
+
+// addPreparedAgent is also called after message.create validated the whole hand.
+func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (string, error) {
+	if err := namepool.Validate(req.Nick); err != nil {
+		return "", err
 	}
 	// A session is no channel: no agent joins one.
 	if _, is := s.ch.Channel(ch); !is {
@@ -621,9 +668,6 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		if err := s.validateWake(ch, req.On, nil); err != nil {
 			return "", err
 		}
-	}
-	if err := s.memberNode(&req); err != nil {
-		return "", err
 	}
 	id := req.Session
 	var started, restored, attachedFar bool
@@ -668,7 +712,8 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		}
 	} else {
 		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Computer: st.Computer, Model: req.Model, Mode: req.Mode,
-			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Role: req.Role, Decor: req.Decor, Nick: req.Nick, Color: req.Color, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
+			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar,
+			Color: req.Color, PreviewNick: req.PreviewNick, PreviewColor: req.PreviewColor, ForChannel: true}
 		switch {
 		case req.Cwd != "":
 			ns.Computer = "" // as written: its prefix, or the caller's own place (where)
@@ -680,11 +725,12 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 			ns.Computer = gate.HostID
 		}
 		ns.JoinTo = ch
-		if ns.Color == "" {
-			taken, _ := (relayFacts{s}).AgentColors(ch)
-			ns.UsedColors = make(map[api.Color]bool, len(taken))
-			for _, color := range taken {
-				ns.UsedColors[api.Color(color)] = true
+		defer s.agentColors.Lock(ch)()
+		ns.UsedColors = s.usedChannelAgentColors(ch)
+		maps.Copy(ns.UsedColors, req.HandColors)
+		if ns.Color != "" {
+			if _, err := agentcolor.CheckChoice(ns.Color, ns.UsedColors); err != nil {
+				return "", err
 			}
 		}
 		var err error
@@ -850,24 +896,6 @@ func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api
 		last.FromTerminal = m.Author
 	}
 	return last
-}
-
-// agentColor is an agent session's colour tag: its last state when run by another Iridium, else
-// its tag stored here.
-func (s *Server) agentColor(id string, over map[string]store.Overlay) api.Color {
-	if s.far != nil {
-		if st, ok := s.far.FarLast(id); ok {
-			if st != nil {
-				return st.Color
-			}
-			s.warmFarState(s.far.Far(id), id)
-			return ""
-		}
-	}
-	if over != nil {
-		return api.Color(over[id].Color)
-	}
-	return api.Color(s.st.SessionColor(id))
 }
 
 // channelLast are the last words session id is listed with, where they are not its record's
@@ -1148,10 +1176,8 @@ func (s *Server) createChannelAs(ctx context.Context, c caller, req api.NewSessi
 	if req.Members != nil {
 		setup = *req.Members
 	}
-	for _, a := range setup.Agents {
-		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
-			return false, &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}
-		}
+	if err := s.validateHand("", setup.Agents); err != nil {
+		return false, &createError{err}
 	}
 	if err := s.ch.Create(store.Channel{ID: id, Name: req.Name, Cwd: req.Cwd, Machine: req.Computer, Creator: c.ID()}); err != nil {
 		return false, &createError{err}
@@ -1363,7 +1389,7 @@ func (s *Server) addOthers(ctx context.Context, c caller, id string, st *api.Ses
 // notIn says in channel id that agent a, asked for by c, could not be brought in, and why.
 func (s *Server) notIn(c caller, id string, a api.NewMember, err error) {
 	s.logf("server: channel %s: adding %s: %v", id, a.Agent, err)
-	who := cmp.Or(a.Nick, string(a.Agent), a.Role, a.Session)
+	who := cmp.Or(a.Nick, string(a.Agent), a.Template, a.Session)
 	if a.Node != "" {
 		who += "（" + a.Node + "）"
 	}
@@ -1552,7 +1578,7 @@ func (s *Server) agentModelFacePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, _, linked := s.turnLink(callerOf(r)); linked && !s.linkUsesAgent(callerOf(r), l, string(kind)) {
-		s.forbid(w, r, s.roleNotOffered(r, string(kind)))
+		s.forbid(w, r, s.kindNotOffered(r, string(kind)))
 		return
 	}
 	model := strings.TrimSpace(r.URL.Query().Get("model"))
@@ -1581,28 +1607,28 @@ func (s *Server) agentModelFacePut(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// roleFaceSessions lists active agent sessions currently following roleID's avatar.
-func (s *Server) roleFaceSessions(roleID string) []string {
-	if s.m == nil || roleID == "" {
+// appearanceSessions lists active agent sessions currently following appearanceID's avatar.
+func (s *Server) appearanceSessions(appearanceID string) []string {
+	if s.m == nil || appearanceID == "" {
 		return nil
 	}
 	rows, err := s.m.AgentRows(context.Background())
 	if err != nil || len(rows) == 0 {
 		return nil
 	}
-	roles := s.knownFaces().Roles
+	appearances := s.knownFaces().Appearances
 	var ids []string
 	for _, row := range rows {
-		if roles[store.ChannelProfileKey(row.ID)] == roleID {
+		if appearances[store.ChannelProfileKey(row.ID)] == appearanceID {
 			ids = append(ids, row.ID)
 		}
 	}
 	return ids
 }
 
-// refreshRoleFaces refreshes sessions following roleID so linked peers receive updated face versions.
-func (s *Server) refreshRoleFaces(roleID string) {
-	if ids := s.roleFaceSessions(roleID); len(ids) > 0 {
+// refreshAppearance refreshes sessions following appearanceID so linked peers receive updated face versions.
+func (s *Server) refreshAppearance(appearanceID string) {
+	if ids := s.appearanceSessions(appearanceID); len(ids) > 0 {
 		s.m.Refresh(ids)
 	}
 }
@@ -2058,7 +2084,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	was, _ := s.memberRow(ch, member)
+	was, found := s.memberRow(ch, member)
 	// A guest: an agent's nick and wake-up alone; the people stay as they are.
 	if !s.nonGuest(c) && !was.Agent() {
 		s.error(w, r, errGuest)
@@ -2084,10 +2110,30 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 		}
 		s.ownCron(c, *p.On, was.On())
 	}
-	now, err := s.ch.Change(ch, member, p.Nick, p.On, p.Approvers)
-	if err != nil {
-		s.error(w, r, err)
+	if !found {
+		s.error(w, r, channel.ErrNoMember)
 		return
+	}
+	// A name conflict must not apply the rest of a combined patch.
+	if p.Nick != nil {
+		if !was.Agent() {
+			s.error(w, r, namepool.ErrInvalidNick)
+			return
+		}
+		if err := s.namePool.RenameInChannel(ch, was.Session, was.Name, *p.Nick, c.byAgent()); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	}
+	now := was
+	if p.On != nil || p.Approvers != nil {
+		now, err = s.ch.Change(ch, member, p.On, p.Approvers)
+		if err != nil {
+			s.error(w, r, err)
+			return
+		}
+	} else if p.Nick != nil {
+		now, _ = s.memberRow(ch, member)
 	}
 	if now.Agent() {
 		if from, to := was.Shown(), s.ch.ShownIn(ch, now.Session); from != to {
@@ -2118,7 +2164,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 }
 
 // Faces (docs/channels.md "头像"): a channel's (?of=channel), and an agent's under its session's
-// id (resolved across own, followed role card, and model default layers).
+// id (resolved across own, followed appearance, and model default layers).
 
 // resolvedModelID returns the concrete model ID used for model default avatar storage, or ""
 // when unknown or "default".

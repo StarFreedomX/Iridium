@@ -10,20 +10,22 @@ import { change } from "../../pending";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { AtSign, Box, Check, ChevronRight, CircleStop, Contact, FoldVertical, Mail, Plus, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
+import { AtSign, Box, Check, ChevronRight, CircleStop, FoldVertical, Mail, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { api } from "../../api/client";
+import { api, farPeopleOf, setFarPeople } from "../../api/client";
 import { stopTurn } from "../live";
 import type { ChannelMembers, Color, Profile, ProfilePatch, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
 import { CardHead, MainKey, SecondKey } from "../../card";
 import { WorkingDirectory } from "../../directory";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
-import { getCarried, rowIn, setCarried, useCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
+import { getCarried, setCarried, rowIn, useCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
-import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
-import { sameRole, saveAsRole, useRoles } from "../../roles";
+import { TagDots } from "../../colors";
+import { nextMemberColor, useAgentColor } from "../../agentcolor";
+import { Marked } from "../../marked";
+import { SaveCards } from "./savecards";
 import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, Switch, Tip, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
 import { EffortFoot, formatTokens, MODEL_POPUP, modelView, QuotaDetail, QuotaSummary, Ring, SessionModels, SessionQuotaRow, useModelMenu, useMode, useSessionQuota } from "../meters";
@@ -187,7 +189,7 @@ function AgentCardEffort({ s, at }: { s: LiveSession; at?: ChoicesAt }) {
 export function AgentCard({ channel, a, can = canOf(a), call, record, may, done }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; done: () => void }) {
   const qc = useQueryClient();
   const node = useNode(a);
-  // A guest sees no agent's own session or record and changes no agent (docs/access.md "成员"):
+  // A guest sees no agent's own session or record and cannot edit its profile (docs/access.md "成员"):
   // its card keeps 提及.
   const full = useHostAccess();
   const far = nodeRec(a);
@@ -629,8 +631,6 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
   const qc = useQueryClient();
   // A guest: no 编辑资料 of an agent, no record (docs/access.md "成员"; menu.ts memberMenu).
   const full = useHostAccess();
-  // 存为角色's: the roles there are, asked for ahead (roles.tsx prefetchRoles).
-  const roles = useRoles();
   // A node's agent (who.ts): its session there by "<node>/<session>" (nodeRec), what is done to it
   // done there; what may be done, what its node gives (canOf, CAN_NODE).
   const far = nodeRec(a);
@@ -697,45 +697,12 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
     stop: (i) => item(i, <CircleStop size={15} />, t("channel.stop"), () => void stopTurn(sid)),
     recv: (i) => <WakePick key="recv" channel={channel} a={a} set={setOn} i={i} />,
     approve: (i) => <ApprovePick key="approve" channel={channel} a={a} set={setApprovers} i={i} />,
-    // 存为角色 (roles.tsx saveAsRole): a role of its agent by its name there already, kept over it or
-    // as a new one, a submenu of the two; else kept at once.
-    role: (i) => {
-      // The name the server keeps it by: its own (its nick here, as it is called), else its agent's.
-      const same = sameRole(roles, a.agent, a.call && !isAgent(a.call) ? a.call : a.agent);
-      if (!same) return item(i, <Contact size={15} />, t("profile.roleSave"), () => void saveAsRole(sid), { key: "role" });
-      return (
-        <Deeper
-          key="role"
-          row={
-            <>
-              <span className="text-ink-2">
-                <Contact size={15} />
-              </span>
-              <span className="flex-1">{t("profile.roleSave")}</span>
-            </>
-          }
-          title={t("profile.roleSave")}
-          i={i}
-          popup={cn(POPUP, "no-bar min-w-52 max-w-[calc(100vw-16px)] p-1.5")}
-        >
-          <div className="g-stagger flex flex-col">
-            {item(0, <Contact size={15} />, t("profile.roleOver", { name: same.name }), () => void saveAsRole(sid, same.id), { key: "over" })}
-            {item(1, <Plus size={15} />, t("profile.roleAsNew"), () => void saveAsRole(sid), { key: "new" })}
-          </div>
-        </Deeper>
-      );
-    },
+    save: (i) => <SaveCards key="save" channel={channel} session={sid} i={i} />,
     session: (i) => item(i, <ScrollText size={15} />, t("channel.session"), later(() => view?.())),
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
   const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: far ? 0 : mode.modes.length, busy: can.stop && (BUSY.has(s.status) || !!s.background), session: !!view, keep: !a.person, approve: (s.agent || a.agent) === "claude" });
-  // Its colour at the foot (kumo, 2026-12-08): its session's tag, the dots of its row's menu
-  // (colors.tsx), for one of the channel's people, a guest too (guestPatch); a node's agent's set
-  // there, its node deciding (agentTags). One run elsewhere for this one: kept there, set through
-  // this one (its state says it).
-  const listed = useListRow(far || s.node ? undefined : localSession(a));
-  const tags = !may ? undefined : far ? agentTags(far, s) : listed ? sessionTags(listed) : agentTags(a.session, s);
   const quotaAt: UsageAt = s.node || a.node ? { session: sid } : {};
   return (
     <>
@@ -749,34 +716,51 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
           using={[s.model, s.pick, modelView(s).name]}
           usage={can.usage}
           done={done}
-          sep={list.length > 0 || !!tags}
+          sep={list.length > 0}
         />
       )}
       {list.map((x, i) => draw[x.key](i, x.disabled))}
-      {tags && <TagDots tags={tags} i={list.length} />}
+      {may && !a.person && <AgentTags channel={channel} a={a} s={s} i={list.length} />}
     </>
   );
 }
 
-/** The colour tag of an agent the list has no row of (a node's agent, "<node>/<session>"; one a
- *  guest is shown): set on its session (PATCH), done there for a node's; its state drawn with it
- *  at once, as it was again where it is refused. */
-function agentTags(id: string, s: LiveSession): Tags {
-  const key = `session:${id}`;
-  return {
-    value: s.color,
-    set: (c) => {
-      const was = getCarried<LiveSession>(key);
-      if (was) setCarried(key, { ...was, color: (c || undefined) as Color | undefined });
-      void api
-        .patch(id, { color: c as Color }, false)
-        .then(() => isFar(id) && nodeStateAhead(id, true))
-        .catch((e) => {
-          if (was) setCarried(key, was);
-          toast(t("err.action"), { error: true, description: errText(e) });
-        });
-    },
+function AgentTags({ channel, a, s, i }: { channel: string; a: AgentRow; s: LiveSession; i: number }) {
+  const qc = useQueryClient();
+  const sid = recordOf(a);
+  const key = "session:" + sid;
+  const members = useMembers(channel)?.members ?? [];
+  const other = members.flatMap((m) => (m.member !== a.member && m.color ? [m.color] : []));
+  const value = members.find((m) => m.member === a.member)?.color ?? s.color;
+  const paint = (color?: Color) => {
+    const row = getCarried<LiveSession>(key);
+    if (row) setCarried(key, { ...row, color });
+    qc.setQueryData<ChannelMembers>(["members", channel], (old) => {
+      if (!old) return old;
+      const next = { ...old, members: old.members.map((m) => (m.member === a.member ? { ...m, color } : m)) };
+      const people = farPeopleOf(old);
+      return people ? setFarPeople(next, people) : next;
+    });
   };
+  const set = async (color: Color) => {
+    paint(color || undefined);
+    try {
+      await change(sid, { color }, () => api.patchMemberCard(agentOfRecord(sid), { color }, channel));
+      if (isFar(sid)) void nodeStateAhead(sid, true);
+    } catch (e) {
+      paint(value);
+      toast(errText(e), { error: true });
+    }
+  };
+  const reroll = async () => {
+    try {
+      const next = await nextMemberColor(channel, a.node, value ? [...other, value] : other);
+      if (next) await set(next);
+    } catch (e) {
+      toast(errText(e), { error: true });
+    }
+  };
+  return <TagDots i={i} tags={{ value, used: other, set, reroll }} />;
 }
 
 /** The sessions archiving session id archives too: those it started that hang under it (its ir

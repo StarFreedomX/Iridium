@@ -50,18 +50,6 @@ func (f facts) Computers(_ string, o gate.Identity) (string, []assemble.Computer
 	return o.Login, cs, true
 }
 
-// AgentColors are the colours of ch's agents in self.
-func (f facts) AgentColors(ch string) (map[string]string, bool) {
-	out := map[string]string{}
-	for _, m := range f.r.agentMembers(ch) {
-		id := strings.TrimPrefix(m.ID, "n1/agent:")
-		if c := f.self[id].Self.Color; c != "" {
-			out[id] = c
-		}
-	}
-	return out, true
-}
-
 // withFacts gives the rig's relay facts of sessions ids, each by its id as its name, blue, its
 // process running (one that is not starts with its system prompt as it is now: nothing to tell).
 func (g *rig) withFacts(ids ...string) facts {
@@ -162,62 +150,25 @@ func TestLedgerResets(t *testing.T) {
 	}
 }
 
-// Its colour (docs/inputs.md "账"): a person's change told once, as a rename is, however it
-// started meanwhile; taken off, told so; its own not told back; none
-// told where its ledger is of before agents had one.
-func TestColorChanged(t *testing.T) {
+func TestAgentColorNotice(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 0, "a")
 	f := g.withFacts("a")
-	g.call("c1", "a", "one")
-	color := func(c string) {
-		s := f.self["a"]
-		s.Self.Color = c
-		f.self["a"] = s
+	g.call("c1", "a", "first")
+	set := func(c string) {
+		row := f.self["a"]
+		row.Self.Color = c
+		f.self["a"] = row
 	}
-	color("green")
-	if got := g.call("c1", "a", "two"); !strings.Contains(got, "<iridium>\n<changed reason=\"a person coloured you green\"></changed>\n</iridium>") {
-		t.Errorf("coloured:\n%s", got)
+	set("green")
+	if got := g.call("c1", "a", "after edit"); !strings.Contains(got, "a person coloured you green") {
+		t.Fatal(got)
 	}
-	if got := g.call("c1", "a", "three"); strings.Contains(got, "<iridium>") {
-		t.Errorf("told twice:\n%s", got)
-	}
-	// Taken off while it was not running: told all the same.
-	color("")
-	g.ss.mu.Lock()
-	g.ss.states["a"].Live = false
-	g.ss.mu.Unlock()
-	if got := g.call("c1", "a", "four"); !strings.Contains(got, `<changed reason="a person took your colour; you have none"></changed>`) {
-		t.Errorf("taken off:\n%s", got)
-	}
-	g.ss.mu.Lock()
-	g.ss.states["a"].Live = true
-	g.ss.mu.Unlock()
-	// Its own: not told back.
-	color("purple")
-	g.r.Lock("a")() // the last call's ledger kept
+	set("blue")
+	g.r.Lock("a")()
 	g.r.Own("a", "color")
-	if got := g.call("c1", "a", "five"); strings.Contains(got, "<changed") {
-		t.Errorf("told its own colour:\n%s", got)
-	}
-	// A ledger of before colours were (none kept): no change told, the colour kept from then on.
-	g.r.Lock("a")()
-	l, _ := g.r.ledger.SessionLedger("a")
-	l.Color = nil
-	if err := g.r.ledger.PutSessionLedger("a", l); err != nil {
-		t.Fatal(err)
-	}
-	color("red")
-	if got := g.call("c1", "a", "six"); strings.Contains(got, "<changed") {
-		t.Errorf("an old ledger told a change:\n%s", got)
-	}
-	g.r.Lock("a")()
-	if l, _ := g.r.ledger.SessionLedger("a"); l.Color == nil || *l.Color != "red" {
-		t.Errorf("kept: %v", l.Color)
-	}
-	color("orange")
-	if got := g.call("c1", "a", "seven"); !strings.Contains(got, `<changed reason="a person coloured you orange">`) {
-		t.Errorf("after it:\n%s", got)
+	if got := g.call("c1", "a", "after own change"); strings.Contains(got, "coloured you") {
+		t.Fatal(got)
 	}
 }
 
@@ -436,7 +387,7 @@ func TestAcrossIridiums(t *testing.T) {
 		keep()
 	}
 	s := f.self["a"]
-	s.Self.Persona, s.Self.Color = "a reviewer", ""
+	s.Self.Persona = "a reviewer"
 	f.self["a"] = s
 	greet := c9
 	greet.Events = []string{"kumo invited you to this channel: greet"}

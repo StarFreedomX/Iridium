@@ -47,7 +47,7 @@ Iridium 的持久化元数据保存在单个 SQLite 数据库中。对话原文�
 ### 4. 资料、角色、偏好与系统键值
 
 - **`profiles`** / **`avatars`** / **`profile_told`**：成员简介、角色人设（`persona`）、背景、头像缓存与已下发快照。
-- **`roles`** / **`role_uses`**：可复用角色卡（种类、模型、思考深度 `effort`、预设、附加键 `attach`、色标）及各登录最近使用时间。
+- **`templates`**、**`appearances`** 分别存系统设定和外观信息。按登录查最近使用时分别关联 `template_uses` 和 `appearance_uses`。
 - **`favorites`** / **`favorite_colors`** / **`favorite_names`** / **`pins`** / **`session_colors`** / **`session_order`** / **`folder_colors`** / **`folder_order`** / **`folder_pins`** / **`group_order`**：个人收藏夹、置顶、色标与列表排序。
 - **`machines`** / **`devices`** / **`outbox`**：执行器最近心跳信息、终端设备标识与外部插件 24 小时事件队列。（`permissions` 为历史遗留占位表，现行权限统一在 `access`。）
 - **`meta`**（主键 `key`）：通用键值表，存放本节点 ID、本机 Master（`master`）、已完成的一次性升级步骤标记（`upgrade:<步骤名>`）以及远端会话状态前缀等。

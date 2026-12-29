@@ -5,7 +5,7 @@ import type { App } from "./api/types.gen";
 import { ofWeb } from "./apps";
 import { useServer } from "./at";
 import { canUseHost, canUseAll, isComputer, manages as managesApps, secretsQ, useApps, useMe } from "./data";
-import { useRoles } from "./roles";
+import { useAppearances, useTemplates } from "./libraries";
 
 /** The computers, the host first: each pairing one of its own (docs/node.md "名字"). */
 export function useComputers(): App[] {
@@ -26,7 +26,7 @@ export function useSettingsSight() {
   // 凭据: every login of this node in person (its own and those shared with it; docs/access.md).
   const seesSecrets = bash || !!me?.web;
   const secrets = useQuery({ ...secretsQ, enabled: seesSecrets }).data?.secrets;
-  const roles = useRoles();
+  const roles = [...useTemplates(), ...useAppearances()];
   const seesRoles = canUseAll(me) || (me?.guilds?.length ?? 0) > 0;
   return { manages, bash, computers, remoteComputers: computers.filter((a) => !a.host), logins, seesSecrets, secrets, roles, seesRoles };
 }

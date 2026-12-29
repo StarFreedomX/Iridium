@@ -145,7 +145,7 @@ func TestSaidPassesOn(t *testing.T) {
 	g.h.agents = map[string]bool{"b": true, "c": true}
 	// b's entry for a has a note: given with a's words.
 	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{testNode + "/agent:a"}}, Text: "take it"}}
-	if _, err := g.log.Change("c1", testNode+"/agent:b", nil, &on, nil); err != nil {
+	if _, err := g.log.Change("c1", testNode+"/agent:b", &on, nil); err != nil {
 		t.Fatal(err)
 	}
 	g.called("a", "t1", "c1", 1)
@@ -390,7 +390,7 @@ func TestWakeListBoundPair(t *testing.T) {
 	g.channel("c1", 1, "a")
 	here, there := testNode+"/kumo", "east/kumo"
 	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{here}}}}
-	if _, err := g.log.Change("c1", testNode+"/agent:a", nil, &on, nil); err != nil {
+	if _, err := g.log.Change("c1", testNode+"/agent:a", &on, nil); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := g.r.Agents("c1")

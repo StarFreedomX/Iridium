@@ -245,8 +245,6 @@ export const manages = (me?: Me | null) => !!me?.admin;
 export const ownsComputer = (me?: Pick<Me, "login"> | null, m?: Pick<Machine, "owner"> | null) => !!me?.login && m?.owner?.id === me.login;
 export const canUseHost = (me?: Me | null) => !!(me?.admin || me?.bash);
 export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "master">> | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
-/** The names in the pool (GET utils/names; access.NeedUser): one given all the groups. */
-export const readsNames = (me?: Pick<Me, "all"> | null) => !!me?.all;
 export const useHostAccess = () => canUseHost(useMe().data);
 export function useCUAccess(): boolean {
   const host = useHostAccess();
@@ -356,7 +354,7 @@ const tellFar = <T,>(client: QueryClient, key: string, v: T): T => (setCarried(c
 let terminalsSeen: number | undefined;
 /** Last known online state of each linked node (iridium app), to fire opened(node) on offline->online. */
 const lastNodeOnline = new Map<string, boolean>();
-/** Last seen peer Link Harness grants on each ["apps"] cache entry, so peer Harness changes refresh ["agents"] and ["roles"]. */
+/** Last seen peer Link Harness grants on each ["apps"] cache entry, so peer Harness changes refresh ["agents"]. */
 const lastPeerHarness = new WeakMap<object, string>();
 
 /** The apps (the host and this node's own among them) with their computers, the logins and the unused invites
@@ -389,7 +387,7 @@ function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
     void qc.invalidateQueries({ queryKey: ["phones"] });
   }, [changed, qc]);
   // Notify opened(node) once when a linked node transitions from offline to online, and refresh
-  // ["agents"] / ["roles"] when a peer's Link Harness grant for this caller changes.
+  // ["agents"] when a peer's Link Harness grant for this caller changes.
   useEffect(() => {
     if (far || !q.data?.apps) return;
     for (const a of q.data.apps) {
@@ -405,7 +403,6 @@ function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
       lastPeerHarness.set(entry, next);
       if (was !== undefined && was !== next) {
         void qc.invalidateQueries({ queryKey: ["agents"] });
-        void qc.invalidateQueries({ queryKey: ["roles"] });
       }
     }
   }, [q.data, far, qc]);

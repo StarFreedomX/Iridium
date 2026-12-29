@@ -1,6 +1,4 @@
-// The unified Roles tab inside Settings (manage.tsx + roleboard.tsx): tracks what sub-view is
-// shown ("" the cards, a role's id to edit it, "new:<agent>" to create one) and routes every jump
-// point (⋯ menus, empty-channel hand cards, save-as-role toast) to Settings's "roles" tab.
+// The settings route stays "roles". Each editor targets a library and card ID.
 import { useSyncExternalStore } from "react";
 import { openSettings } from "./route";
 
@@ -9,7 +7,7 @@ const subs = new Set<() => void>();
 const opens = new Set<() => void>();
 const tell = () => subs.forEach((f) => f());
 
-/** Open Settings directly on the Roles tab, at the cards (""), a role's id, or "new:<agent>". */
+/** Jump to the library, optionally straight to a card. */
 export function openRoles(to = "") {
   if (at !== to) {
     at = to;
@@ -19,7 +17,7 @@ export function openRoles(to = "") {
   openSettings("roles");
 }
 
-/** What the Roles tab shows: "" the cards; a role's id; "new:<agent>". */
+/** "" opens the libraries. Otherwise use "templates:<id>" or "appearances:<id>". */
 export function showRole(to: string) {
   if (at === to) return;
   at = to;

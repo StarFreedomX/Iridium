@@ -7,8 +7,6 @@ export const FAULTS = {
   added_device: { told: false },
   /** the agent's process stops after an interrupt */
   agent_ending: { told: false },
-  /** another role card has the agent's name */
-  agent_name_taken: { told: false },
   /** the agent's program is not signed in there */
   agent_signed_out: { told: true },
   /** the message has been gone on with already */
@@ -39,6 +37,8 @@ export const FAULTS = {
   bad_approvers: { told: false },
   /** a wrong code */
   bad_code: { told: false },
+  /** not a colour tag */
+  bad_color: { told: false },
   /** not a whole ID */
   bad_id: { told: true },
   /** not a device's key */
@@ -99,6 +99,8 @@ export const FAULTS = {
   bypass_mode: { told: true },
   /** the bytes came damaged */
   checksum: { told: false },
+  /** another agent has a similar colour */
+  color_taken: { told: false },
   /** a computer is shared by its owner */
   computer_owner: { told: true },
   /** another Iridium linked here has the computer's name */
@@ -257,8 +259,6 @@ export const FAULTS = {
   no_such_proc: { told: false },
   /** no such request to pair */
   no_such_request: { told: false },
-  /** no such role card */
-  no_such_role: { told: false },
   /** no such command line run */
   no_such_run: { told: false },
   /** no such script */
@@ -361,8 +361,6 @@ export const FAULTS = {
   quota_limit: { told: true },
   /** the process is not managed here */
   read_only_proc: { told: false },
-  /** several role cards have the name */
-  role_ambiguous: { told: false },
   /** the Iridium at that computer is too old to serve only some folders */
   scoped_files_unsupported: { told: false },
   /** the channel's folder is at another computer, where no script runs */

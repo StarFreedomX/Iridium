@@ -2,14 +2,9 @@ package store
 
 import (
 	"database/sql"
-	"errors"
-	"fmt"
-	"strings"
-
-	"github.com/kumoSleeping/iridium/internal/fault"
 )
 
-// Profiles and roles (docs/channels.md "资料", "角色").
+// Profiles and cards (docs/channels.md "资料", "模板与外观").
 
 // ChannelProfileKey is the profile key of a channel, or of a session's agent: "c:<id>", by the
 // channel's id or the session's.
@@ -18,8 +13,8 @@ func ChannelProfileKey(id string) string { return "c:" + id }
 // PersonProfileKey is the profile key of a person or an app, by its member ("<app>/<login>", "<app>").
 func PersonProfileKey(member string) string { return "u:" + member }
 
-// RoleProfileKey is the profile key of role id.
-func RoleProfileKey(id string) string { return "r:" + id }
+// AppearanceProfileKey is the profile key of an appearance.
+func AppearanceProfileKey(id string) string { return "a:" + id }
 
 // BackgroundKey is where the background image of the profile under key was kept (avatars): no
 // card has a background now (kumo, 2026-11-25); what was kept is taken away with its profile.
@@ -27,26 +22,26 @@ func BackgroundKey(key string) string { return "b:" + key }
 
 // Profile is what is kept of a profile beside its name and its face's image: Persona, an agent's
 // own words on how it works, for its system prompt alone; Avatar: an emoji or a colour
-// ("#2f4f6f") in place of an image, "" for the image, or none; FaceRole: the role card ID whose
+// ("#2f4f6f") in place of an image, "" for the image, or none; FaceAppearance: the appearance ID whose
 // avatar this session follows when it has no avatar of its own (avatar layer only, not binding).
 // The table's background column is no longer read or written.
 type Profile struct {
-	Role     string
-	Persona  string
-	Avatar   string
-	FaceRole string
+	Role           string
+	Persona        string
+	Avatar         string
+	FaceAppearance string
 }
 
 // Profile is the profile kept under key; zero if none.
 func (s *Store) Profile(key string) Profile {
 	var p Profile
-	_ = s.db.QueryRow(`SELECT role_name, persona, avatar, face_role FROM profiles WHERE key = ?`, key).Scan(&p.Role, &p.Persona, &p.Avatar, &p.FaceRole)
+	_ = s.db.QueryRow(`SELECT role_name, persona, avatar, face_appearance FROM profiles WHERE key = ?`, key).Scan(&p.Role, &p.Persona, &p.Avatar, &p.FaceAppearance)
 	return p
 }
 
 // Profiles are the profiles whose keys begin with prefix, by key.
 func (s *Store) Profiles(prefix string) (map[string]Profile, error) {
-	rows, err := s.db.Query(`SELECT key, role_name, persona, avatar, face_role FROM profiles WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
+	rows, err := s.db.Query(`SELECT key, role_name, persona, avatar, face_appearance FROM profiles WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +50,7 @@ func (s *Store) Profiles(prefix string) (map[string]Profile, error) {
 	for rows.Next() {
 		var k string
 		var p Profile
-		if err := rows.Scan(&k, &p.Role, &p.Persona, &p.Avatar, &p.FaceRole); err != nil {
+		if err := rows.Scan(&k, &p.Role, &p.Persona, &p.Avatar, &p.FaceAppearance); err != nil {
 			return nil, err
 		}
 		out[k] = p
@@ -70,72 +65,10 @@ func (s *Store) SetProfile(key string, p Profile) error {
 		_, err := s.db.Exec(`DELETE FROM profiles WHERE key = ?`, key)
 		return err
 	}
-	_, err := s.db.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, face_role, at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (key) DO UPDATE SET role_name = excluded.role_name, persona = excluded.persona, avatar = excluded.avatar, face_role = excluded.face_role, at = excluded.at`,
-		key, p.Role, p.Persona, p.Avatar, p.FaceRole, now())
+	_, err := s.db.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, face_appearance, at) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET role_name = excluded.role_name, persona = excluded.persona, avatar = excluded.avatar, face_appearance = excluded.face_appearance, at = excluded.at`,
+		key, p.Role, p.Persona, p.Avatar, p.FaceAppearance, now())
 	return err
-}
-
-// CopyRole copies the template's name and persona and records face_role without copying its avatar,
-// so the session follows the role card's avatar layer.
-func (s *Store) CopyRole(r Role, to string) error {
-	from := RoleProfileKey(r.ID)
-	defer s.facesChanged()
-	return s.Tx(func(tx *sql.Tx) error {
-		for _, q := range []struct {
-			q    string
-			args []any
-		}{
-			{`DELETE FROM profiles WHERE key = ?`, []any{to}},
-			{`INSERT INTO profiles (key, role_name, persona, avatar, face_role, at)
-            SELECT ?, ?, coalesce(persona,''), '', ?, ? FROM (SELECT 1) LEFT JOIN profiles ON key = ?`, []any{to, r.Name, r.ID, now(), from}},
-			{`DELETE FROM avatars WHERE key IN (?, ?)`, []any{to, BackgroundKey(to)}},
-		} {
-			if _, err := tx.Exec(q.q, q.args...); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// CopyDecor overlays a decor card's face (image or glyph) onto profile key to as the session's own
-// avatar without touching its role_name (职位), persona or face_role. If the decor card has no face
-// of its own, to's face is left alone.
-func (s *Store) CopyDecor(d Role, to string) error {
-	from := RoleProfileKey(d.ID)
-	small, large, v, hasImg, err := s.AvatarPair(from)
-	if err != nil {
-		return err
-	}
-	glyph := s.Profile(from).Avatar
-	if !hasImg && glyph == "" {
-		return nil
-	}
-	var big any
-	if len(large) > 0 {
-		big = large
-	}
-	defer s.facesChanged()
-	return s.Tx(func(tx *sql.Tx) error {
-		ts := now()
-		if hasImg {
-			if _, err := tx.Exec(`DELETE FROM avatars WHERE key IN (?, ?)`, to, BackgroundKey(to)); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(`INSERT INTO avatars (key, image, large, version, at) VALUES (?, ?, ?, ?, ?)`, to, small, big, v, ts); err != nil {
-				return err
-			}
-			_, err := tx.Exec(`UPDATE profiles SET avatar = '', at = ? WHERE key = ?`, ts, to)
-			return err
-		}
-		if _, err := tx.Exec(`DELETE FROM avatars WHERE key IN (?, ?)`, to, BackgroundKey(to)); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, face_role, at) VALUES (?, '', '', ?, '', ?)
-			ON CONFLICT (key) DO UPDATE SET avatar = excluded.avatar, at = excluded.at`, to, glyph, ts)
-		return err
-	})
 }
 
 // DropProfile takes away what is kept under key: the profile, the face, a background once kept.
@@ -300,137 +233,4 @@ func (s *Store) SetProfileTold(session, channel, told string) error {
 	_, err := s.db.Exec(`INSERT INTO profile_told (session, channel, told) VALUES (?, ?, ?)
 		ON CONFLICT (session, channel) DO UPDATE SET told = excluded.told`, session, channel, told)
 	return err
-}
-
-// ---- roles ----
-
-// RoleKindDecor marks a decoration card (appearance only: agentName, color, avatar, folder).
-// An empty Kind is a role card.
-const RoleKindDecor = "decor"
-
-// Role is a card kept to start sessions from: Kind "" is a role card (behaviour + optional runtime
-// preset + optional default appearance), Kind "decor" is a decoration card (appearance only:
-// agentName, color, avatar, folder). Name is a role card's label (职位; cards may share one); its
-// persona and face are the profile under RoleProfileKey(ID). AgentName: the name its agents go by,
-// reserved for them (no draw gives it; one card alone keeps it). Agent "" on a role card is a
-// generic role card (no agent/model/effort/preset/attach). Color: its card's tag. Folder: where it
-// is kept on the roles page, "" none, else "a" or "a/b" (two levels at most).
-type Role struct {
-	ID        string
-	Kind      string
-	Name      string
-	AgentName string
-	Agent     string
-	Model     string
-	Effort    string
-	Preset    string
-	Attach    string
-	Color     string
-	Folder    string
-	Sort      float64
-	Created   int64
-}
-
-// ErrAgentName: another role card keeps the agentName.
-var ErrAgentName = fault.New(fault.AgentNameTaken, "another role card keeps that agentName")
-
-// PutRole writes r, in place of the one with its id; ErrAgentName if another keeps its agentName.
-func (s *Store) PutRole(r Role) error {
-	if r.Created == 0 {
-		r.Created = now()
-	}
-	_, err := s.db.Exec(`INSERT INTO roles (id, kind, name, agent_name, agent, model, effort, preset, attach, color, folder, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, agent_name = excluded.agent_name, agent = excluded.agent, model = excluded.model,
-			effort = excluded.effort, preset = excluded.preset, attach = excluded.attach, color = excluded.color, folder = excluded.folder, sort = excluded.sort`,
-		r.ID, r.Kind, r.Name, r.AgentName, r.Agent, r.Model, r.Effort, r.Preset, r.Attach, r.Color, r.Folder, r.Sort, r.Created)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return fmt.Errorf("%q: %w", r.AgentName, ErrAgentName)
-	}
-	return err
-}
-
-// Role is the role with exact id; ok false if none.
-func (s *Store) Role(id string) (Role, bool, error) {
-	if id == "" {
-		return Role{}, false, nil
-	}
-	var r Role
-	err := s.db.QueryRow(`SELECT id, kind, name, agent_name, agent, model, effort, preset, attach, color, folder, sort, created_at FROM roles WHERE id = ?`, id).
-		Scan(&r.ID, &r.Kind, &r.Name, &r.AgentName, &r.Agent, &r.Model, &r.Effort, &r.Preset, &r.Attach, &r.Color, &r.Folder, &r.Sort, &r.Created)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Role{}, false, nil
-	}
-	if err != nil {
-		return Role{}, false, err
-	}
-	return r, true, nil
-}
-
-// Roles are the roles, in their order.
-func (s *Store) Roles() ([]Role, error) {
-	rows, err := s.db.Query(`SELECT id, kind, name, agent_name, agent, model, effort, preset, attach, color, folder, sort, created_at FROM roles ORDER BY sort, created_at, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Role
-	for rows.Next() {
-		var r Role
-		if err := rows.Scan(&r.ID, &r.Kind, &r.Name, &r.AgentName, &r.Agent, &r.Model, &r.Effort, &r.Preset, &r.Attach, &r.Color, &r.Folder, &r.Sort, &r.Created); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// RoleUsed notes that login (a member: channel.PersonMember, AppMember) started a session as role
-// id now.
-func (s *Store) RoleUsed(login, id string) error {
-	_, err := s.db.Exec(`INSERT INTO role_uses (login, role, at) VALUES (?, ?, ?)
-		ON CONFLICT (login, role) DO UPDATE SET at = excluded.at`, login, id, now())
-	return err
-}
-
-// RoleUses is when login last started a session as each role (ms), by the role's id.
-func (s *Store) RoleUses(login string) (map[string]int64, error) {
-	rows, err := s.db.Query(`SELECT role, at FROM role_uses WHERE login = ?`, login)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]int64{}
-	for rows.Next() {
-		var id string
-		var at int64
-		if err := rows.Scan(&id, &at); err != nil {
-			return nil, err
-		}
-		out[id] = at
-	}
-	return out, rows.Err()
-}
-
-// DeleteRole takes role id away with its profile and clears face_role on any session following it
-// in the same transaction.
-func (s *Store) DeleteRole(id string) error {
-	key := RoleProfileKey(id)
-	defer s.facesChanged()
-	return s.Tx(func(tx *sql.Tx) error {
-		for _, q := range []struct {
-			q    string
-			args []any
-		}{
-			{`DELETE FROM profiles WHERE key = ?`, []any{key}},
-			{`DELETE FROM avatars WHERE key IN (?, ?)`, []any{key, BackgroundKey(key)}},
-			{`UPDATE profiles SET face_role = '' WHERE face_role = ?`, []any{id}},
-			{`DELETE FROM roles WHERE id = ?`, []any{id}},
-			{`DELETE FROM role_uses WHERE role = ?`, []any{id}},
-		} {
-			if _, err := tx.Exec(q.q, q.args...); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }

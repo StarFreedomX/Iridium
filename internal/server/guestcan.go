@@ -153,16 +153,27 @@ func (s *Server) guestHereOr(ok func(c caller, r *http.Request) bool) func(c cal
 }
 
 // webGuest: c is a guest login of this node or an agent of a turn it started (not an app): it reads
-// what it picks an agent to add from (choices, roles, personas).
+// what it picks an agent to add from (choices, templates, appearances, personas).
 func (s *Server) webGuest(c caller, r *http.Request) bool {
 	return c.Web() && c.script == "" && r.URL.Query().Get("node") == "" && r.URL.Query().Get("app") == ""
 }
 
-// readsChoices: c reads what an agent to add or of a channel may run with (roles, personas,
+// readsChoices: c reads what an agent to add or of a channel may run with (templates, appearances, personas,
 // model avatars): any web login (with host or guild access) or any linked caller with an offered
 // Harness or group/all access.
 func (s *Server) readsChoices(c caller, r *http.Request) bool {
 	return s.readsChoicesFor(c, r, "")
+}
+
+// The channel host checks its own guest and hop rules for the second node.
+func (s *Server) readsCardLibrary(c caller, r *http.Request) bool {
+	q := r.URL.Query()
+	if c.Web() && c.script == "" && q.Get("node") != "" {
+		if app, _, ok := s.remoteID(q.Get("channel")); ok {
+			return s.readsShared(c, app) == nil
+		}
+	}
+	return s.readsChoices(c, r)
 }
 
 // readsAgentChoices guards GET /v1/internal/agents/{agent}/choices: bare local model lookups
@@ -428,7 +439,7 @@ func (s *Server) guestSetMode(id, mode string) error {
 
 // guestPatch checks what a guest changes of channel or agent id (patchAs): of a channel it acts
 // in, its name, pin, colour, place in the list, and archiving it where none but guests are
-// (nonGuestsIn); not its folder group. Of an agent of one, its name and colour.
+// (nonGuestsIn); not its folder group. Of an agent of one, its name.
 func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
 	// Another Iridium's: as one not a guest (nonGuestAt).
 	if s.nonGuestAt(c, id) {
@@ -443,7 +454,7 @@ func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
 		}
 		return nil
 	}
-	if s.guestSteers(c, id) && (p == api.SessionPatch{Name: p.Name, Color: p.Color}) {
+	if s.guestSteers(c, id) && (p == api.SessionPatch{Name: p.Name}) {
 		return nil
 	}
 	return errGuest

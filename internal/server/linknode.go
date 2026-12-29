@@ -29,7 +29,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // What of another Iridium's channels is read here through its link (docs/link.md "重新设计"):
@@ -39,11 +38,11 @@ import (
 // ---- faces ----
 
 // nodeFacePath is a face another Iridium names by a path of its own: a person's (gate.AvatarPrefix),
-// a channel's or an agent's, an app's login's, a role's, its own; nothing else of it is asked.
+// a channel's or an agent's, an app's login's, an appearance's, its own; nothing else of it is asked.
 // An image of a pack one of its own has on (packs.go) is read as one.
 // One of an Iridium linked there, as it names it (nodes/{node}/avatar?src=: nodeAsk read through
 // it, A to B to C) too.
-var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/agents/[^/]+/avatar|/v1/internal/guilds/[0-9]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/roles/[^/]+/avatar|/v1/internal/packs/[^/]+/[^/]+|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
+var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/agents/[^/]+/avatar|/v1/internal/guilds/[0-9]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/appearances/[^/]+/avatar|/v1/internal/packs/[^/]+/[^/]+|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
 
 // nodeFaceURL is face src, a path at Iridium app, as an address here (GET internal/nodes/{app}/
 // avatar?src=…, nodeAvatarGet), src's version (v) its own; any other face (none, a data: URL, a
@@ -745,7 +744,7 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 }
 
 // forwardToNode forwards a request targeting ?node=<name|id> to the linked Iridium via nodeSend,
-// stripping the node query parameter. Shared by cross-node config endpoints (roles, name pool).
+// stripping the node query parameter. Shared by cross-node config endpoints (templates, appearances, name pool).
 func (s *Server) forwardToNode(w http.ResponseWriter, r *http.Request, path string, fix func(n nodeIDs, raw []byte) []byte) bool {
 	node := strings.TrimSpace(r.URL.Query().Get("node"))
 	if node == "" {
@@ -785,7 +784,7 @@ func (s *Server) nodeGuard(path func(*http.Request) string, fix func(nodeIDs, []
 	}
 }
 
-// nodeAsk serves r, a read of what is picked from to add an agent (GET internal/agents, roles,
+// nodeAsk serves r, a read of what is picked from to add an agent (GET internal/agents, templates, appearances,
 // personas, apps) of another Iridium, there (nodeSend): for a channel of its (?channel=), or for
 // one here (?node=, the Iridium by its name or ID, as memberNode has it): what it has to add, its
 // faces as here. Another Iridium's person asking for one of a channel here its link shares
@@ -986,6 +985,25 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 			return s.serveTarget(w, r, idViaCaller)
 		}
 	}
+	var used api.NewSession
+	if r.Method == http.MethodPost && sub == "members" && r.PathValue("member") == "" && sid == "" {
+		var fields map[string]json.RawMessage
+		if !readJSON(w, r, &fields) {
+			return true
+		}
+		if fields["template"] != nil || fields["appearance"] != nil {
+			if err := s.readsShared(c, app); err != nil {
+				s.forbid(w, r, err)
+				return true
+			}
+			used, err = s.forwardCard(r.Context(), c, app, ch, fields)
+			if err != nil {
+				s.error(w, r, err)
+				return true
+			}
+		}
+		setJSON(r, fields)
+	}
 	had := sid == "" || s.heldBy(app, sid)
 	if !had {
 		if err := s.st.Keep(heldKey(sid, app), s.joinHeldValue(sid)); err != nil {
@@ -1004,6 +1022,11 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 	}
 	send(w, r, app, path, func(n nodeIDs, raw []byte) []byte {
 		in = true
+		if used.Template != "" || used.Appearance != "" {
+			if who, ok := s.userOf(c, ""); ok {
+				s.noteCards(who, used)
+			}
+		}
 		var ms api.ChannelMembers
 		if json.Unmarshal(raw, &ms) != nil {
 			return raw
@@ -1250,41 +1273,28 @@ func answerNode(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-// nodeCard is what a role kept from an agent of another Iridium's channel takes of its card
-// there (roleFromNode): its name, its persona, its face (an image, v its version; or an emoji or
-// a colour).
+// nodeCard holds the prompt and face to save from a session.
 type nodeCard struct {
-	name, persona, avatar string
-	img, large            []byte
-	v                     string
-	faceInfo              *api.FaceInfo
+	name, label, persona, avatar string
+	img, large                   []byte
+	v                            string
+	faceInfo                     *api.FaceInfo
 }
 
-// roleFromNode makes r what agent sid of a channel Iridium app shares runs with, as its state
-// there says, and gives its card there (docs/link.md "谁": 存为角色 keeps a role here, of what
-// that one says of it), both read by this one's link as c's login there. Its memory is that
-// one's: none kept.
-func (s *Server) roleFromNode(ctx context.Context, c caller, app, sid string, r *store.Role) (nodeCard, error) {
+// cardFromNode reads the shared session as the caller's login on the peer.
+func (s *Server) cardFromNode(ctx context.Context, c caller, app, sid string) (nodeCard, error) {
 	var st api.SessionState
 	if err := s.nodeGet(ctx, c, app, "/v1/internal/sessions/"+url.PathEscape(sid), &st); err != nil {
 		return nodeCard{}, err
 	}
 	if st.Channel || st.Agent == "" {
-		return nodeCard{}, fmt.Errorf("%w: a channel with no agent of its own is no role", session.ErrBadRequest)
+		return nodeCard{}, fmt.Errorf("%w: a channel has no agent profile", session.ErrBadRequest)
 	}
 	var card api.MemberCard
 	if err := s.nodeGet(ctx, c, app, "/v1/internal/members/"+url.PathEscape(ident.AgentOf(app, sid)), &card); err != nil {
 		return nodeCard{}, err
 	}
-	model := cmp.Or(st.Pick, st.Model)
-	if model == "default" {
-		model = st.Model
-	}
-	if !api.KnownModel(model) {
-		model = ""
-	}
-	r.Agent, r.Model, r.Effort, r.Preset = string(st.Agent), model, st.Effort, st.Preset
-	out := nodeCard{name: cmp.Or(card.Name, st.AgentName), persona: card.Persona, faceInfo: card.Face}
+	out := nodeCard{label: card.Role, name: cmp.Or(card.Name, st.AgentName), persona: card.Persona, faceInfo: card.Face}
 	switch {
 	case strings.HasPrefix(card.Avatar, "/"):
 		// Its face, a path there: read by the link (nodeFace), both 128px and 512px when available.

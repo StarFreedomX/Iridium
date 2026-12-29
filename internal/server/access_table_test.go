@@ -165,12 +165,19 @@ var accessTable = map[string]accessRow{
 	"GET internal/packs/{node}/{id}/{file}":          {who: "HMSGNAPLKRVU", nf: true},
 	"PUT internal/packs/{id}":                        {who: "HMSGNA"},           // any person here: past the guard, not a zip
 	"DELETE internal/packs/{id}":                     {who: "HMSGNA", nf: true}, // whose it is: TestPacks
-	"GET internal/roles":                             {who: "HMSGNALKU"},
-	"POST internal/roles":                            {who: "HMSLV"},
-	"PATCH internal/roles/{id}":                      {who: "HMSLV", nf: true},
-	"DELETE internal/roles":                          {who: "HMS"},
-	"DELETE internal/roles/{id}":                     {who: "HMSLV", nf: true},
-	"GET internal/roles/{id}/avatar":                 {who: "HMSGNAPLKRVU", nf: true},
+	"GET internal/name-preview":                      {who: "HMSGNALKU"},
+	"GET internal/color-preview":                     {who: "HMSGNALKU"},
+	"GET internal/model-uses":                        {who: "HMSGNALKU"},
+	"DELETE internal/model-uses":                     {who: "HMS"},
+	"GET internal/templates":                         {who: "HMSGNALKU"},
+	"POST internal/templates":                        {who: "HMSLV"},
+	"PATCH internal/templates/{id}":                  {who: "HMSLV", nf: true},
+	"DELETE internal/templates/{id}":                 {who: "HMSLV", nf: true},
+	"GET internal/appearances":                       {who: "HMSGNALKU"},
+	"POST internal/appearances":                      {who: "HMSLV"},
+	"PATCH internal/appearances/{id}":                {who: "HMSLV", nf: true},
+	"DELETE internal/appearances/{id}":               {who: "HMSLV", nf: true},
+	"GET internal/appearances/{id}/avatar":           {who: "HMSGNAPLKRVU", nf: true},
 	"GET internal/personas":                          {who: "HMSGNALKU"},
 	"POST internal/guilds":                           {who: "HMS", skip: true},      // not there without folder discovery (tests): TestCreateGuild
 	"GET internal/guilds/{id}/avatar":                {who: "HMSGAPLK", skip: true}, // requires discovery; TestLogicalGuild

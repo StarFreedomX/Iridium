@@ -1071,7 +1071,7 @@ func (c *chat) loadChannels() {
 	}, c.fail)
 }
 
-// loadInvite reads whom /invite lists: the agents, the roles, the bots.
+// loadInvite reads whom /invite lists: the agents and bots.
 func (c *chat) loadInvite() {
 	if c.pal.lists == nil {
 		c.pal.lists = map[string][]item{}
@@ -1086,13 +1086,6 @@ func (c *chat) loadInvite() {
 				}
 				kind := a.Agent
 				list = append(list, item{label: string(kind), desc: a.Name, run: func() { c.invite(api.NewMember{Agent: kind}) }})
-			}
-		}
-		var roles []api.Role
-		if err := c.e.do("GET", "/v1/internal/roles", nil, &roles); err == nil {
-			for _, r := range roles {
-				name := r.Name
-				list = append(list, item{label: name, desc: "角色 · " + string(r.Agent), run: func() { c.invite(api.NewMember{Role: name}) }})
 			}
 		}
 		var apps api.Apps
@@ -1179,7 +1172,7 @@ func (c *chat) setting(session, what, v string) {
 	}, c.fail)
 }
 
-// invite brings an agent or a role into the channel (POST …/members).
+// invite brings an agent into the channel (POST …/members).
 func (c *chat) invite(m api.NewMember) {
 	c.async(func() error {
 		return c.e.do("POST", "/v1/internal/channels/"+url.PathEscape(c.ch)+"/members", m, nil)

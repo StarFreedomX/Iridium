@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -470,7 +471,7 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 func (x linkLocal) ServeSessions(ctx context.Context, l serverlink.Link, c sessions.Conn) error {
 	s := x.s
 	peer := linkPeer{s: s, l: l}
-	local := localSessions{Manager: s.m, s: s, allowsRole: func(r store.Role) bool { return r.Agent == "" || s.linkHasAgent(peer.now(), r.Agent) }}
+	local := localSessions{Manager: s.m, s: s}
 	err := sessions.Serve(ctx, c, local, s.feed, s.hub, peer, s.self, s.logf)
 	s.stood(l.App, nil, err)
 	return err
@@ -917,10 +918,11 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 			cwd = dir
 		}
 		// Started as one of this Iridium's own is (create: a role named, one B's people see here
-		// as they list the roles, readsChoices), of the kind shared, in that folder at this
+		// as they read the card libraries, readsChoices), of the kind shared, in that folder at this
 		// computer; nothing of B's place (its session, workspace, channel). Its name and card are
 		// here, where it runs (docs/link.md).
 		start.UsedColors = o.UsedColors
+		start.ColorScope = agentcolor.LinkScope(app, o.ChannelID, o.Channel)
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
 		start.Caller, start.Workspace, start.Members, start.Node, start.Text = "", 0, nil, "", ""
 		host := caller{Identity: gate.HostIdentity}

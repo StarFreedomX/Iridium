@@ -2,14 +2,8 @@ package channel
 
 import (
 	"cmp"
-	"math/rand/v2"
-	"slices"
-	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
-	"github.com/kumoSleeping/iridium/internal/deliver"
-	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
 // Name is the name session's agent chose ("" none yet). One another Iridium runs: the one it
@@ -80,62 +74,4 @@ func (s *Service) Named(channel string) ([]Member, error) {
 		}
 	}
 	return ms, nil
-}
-
-// SetName changes the name where the agent runs. Empty removes it.
-func (s *Service) SetName(session, name string) error {
-	if name != "" && !deliver.NickSyntax(name) {
-		return ErrNick
-	}
-	if _, far := s.far(session); far {
-		return ErrFarNick
-	}
-	defer s.changed()
-	return s.st.SetAgentCalled(session, name)
-}
-
-// SetMemberNick changes only the name used in this channel. Empty uses the agent's own name.
-func (s *Service) SetMemberNick(channel, session, nick string) error {
-	if nick != "" && !deliver.NickSyntax(nick) {
-		return ErrNick
-	}
-	if !s.In(channel, session) {
-		return ErrNoMember
-	}
-	if nick == s.Name(session) {
-		nick = ""
-	}
-	defer s.changed()
-	return s.st.SetMemberNick(channel, ident.AgentOf(s.st.Node(), session), nick)
-}
-
-// TakenNames lists the node's active names once, in a stable order for prompts.
-func (s *Service) TakenNames() []string {
-	names, err := s.st.ActiveNames()
-	if err != nil {
-		s.logf("channel: listing names: %v", err)
-		return nil
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, n := range names {
-		k := gate.NameKey(n.Name)
-		if k != "" && !seen[k] {
-			out = append(out, n.Name)
-			seen[k] = true
-		}
-	}
-	slices.Sort(out)
-	return out
-}
-
-const choices = "Aki Akane Anzu Aoi Aya Botan Chie Chise Ema Emi En Fumi Fuyu Hana Haru Hina Hiro Hoshi Iori Itsuki Izumi Jun Kaede Kai Kana Kei Ken Kiri Kiyo Koto Kou Kuro Mai Maki Masa Mei Mika Mina Mio Mirai Mitsu Momiji Nagi Nao Natsu Nene Noa Rei Ren Riku Rin Rina Ritsu Rui Ryo Sakura Saki Sena Shima Shin Shun Sora Sumire Taki Tama Tetsu Toki Tsubaki Umi Wakaba Yoru Yui Yuki Yuna Zen"
-
-// PickNames suggests up to n free names. The agent chooses its own.
-func PickNames(taken []string, n int) []string {
-	free := slices.DeleteFunc(strings.Fields(choices), func(name string) bool {
-		return slices.ContainsFunc(taken, func(t string) bool { return strings.EqualFold(t, name) })
-	})
-	rand.Shuffle(len(free), func(i, j int) { free[i], free[j] = free[j], free[i] })
-	return free[:min(n, len(free))]
 }

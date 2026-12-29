@@ -1,6 +1,6 @@
 package api
 
-// Profiles and roles (docs/channels.md "资料", "角色").
+// Profiles and cards (docs/channels.md "资料", "模板与外观").
 
 // The kinds of card.
 const (
@@ -44,31 +44,31 @@ type Profile struct {
 type FaceFrom string
 
 const (
-	FaceFromOwn   FaceFrom = "own"
-	FaceFromRole  FaceFrom = "role"
-	FaceFromModel FaceFrom = "model"
-	FaceFromNone  FaceFrom = ""
+	FaceFromOwn        FaceFrom = "own"
+	FaceFromAppearance FaceFrom = "appearance"
+	FaceFromModel      FaceFrom = "model"
+	FaceFromNone       FaceFrom = ""
 )
 
-// FaceInfo reports which layer supplies an agent's avatar and the role/model targets for changing
+// FaceInfo reports which layer supplies an agent's avatar and the appearance/model targets for changing
 // defaults. Absent (nil) on replies from older nodes that do not distinguish layers.
 type FaceInfo struct {
-	From  FaceFrom `json:"from"`
-	Role  string   `json:"role,omitempty"`
-	Model string   `json:"model,omitempty"`
+	From       FaceFrom `json:"from"`
+	Appearance string   `json:"appearance,omitempty"`
+	Model      string   `json:"model,omitempty"`
 }
 
 // ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
 // Avatar: an image (a data: URL or
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
-// Role: copy a role's label and persona without renaming the agent. Color: its session's
-// colour tag, set as the list's row sets it (SessionPatch.Color).
+// Template changes the label and persona. Appearance changes the followed avatar.
 type ProfilePatch struct {
-	Name    *string `json:"name,omitempty"`
-	Role    *string `json:"role,omitempty"`
-	Persona *string `json:"persona,omitempty"`
-	Avatar  *string `json:"avatar,omitempty"`
-	Color   *Color  `json:"color,omitempty"`
+	Color      *Color  `json:"color,omitempty"`
+	Name       *string `json:"name,omitempty"`
+	Template   *string `json:"template,omitempty"`
+	Appearance *string `json:"appearance,omitempty"`
+	Persona    *string `json:"persona,omitempty"`
+	Avatar     *string `json:"avatar,omitempty"`
 	// Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
 	// or an agent's alone.
 	Packs *[]string `json:"packs,omitempty"`
@@ -198,40 +198,6 @@ type MemberCard struct {
 	Access   *MemberAccess `json:"access,omitempty"`
 }
 
-// RoleKind distinguishes a role card (behaviour + optional runtime preset + optional default
-// appearance) from a decoration card (appearance only: agentName, color, avatar, folder).
-type RoleKind string
-
-const (
-	RoleKindRole  RoleKind = "role"
-	RoleKindDecor RoleKind = "decor"
-)
-
-// Role is a card kept to start sessions from (docs/channels.md "角色"): Kind ""/"role" is a role
-// card, Kind "decor" is a decoration card (appearance only, overlayable onto any model or role
-// card at start). On a role card, Name is its label (职位: one line, at most 32 characters, may be
-// empty; cards may share one), Agent/Model/Effort/Preset/Attach its optional runtime preset
-// (Agent "": generic role card), Persona its behaviour prompt, and AgentName/Color/Avatar its
-// optional default appearance. On a decor card, only AgentName, Color, Avatar and Folder are kept.
-// Used: when the caller last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
-type Role struct {
-	ID        string   `json:"id"`
-	Kind      RoleKind `json:"kind,omitempty"`
-	Name      string   `json:"name"`
-	AgentName string   `json:"agentName,omitempty"`
-	Agent     Agent    `json:"agent"`
-	Model     string   `json:"model,omitempty"`
-	ModelName string   `json:"modelName,omitempty"`
-	Effort    string   `json:"effort,omitempty"`
-	Preset    string   `json:"preset,omitempty"`
-	Attach    string   `json:"attach,omitempty"`
-	Color     Color    `json:"color,omitempty"`
-	Folder    string   `json:"folder,omitempty"`
-	Persona   string   `json:"persona,omitempty"`
-	Avatar    string   `json:"avatar,omitempty"`
-	Used      int64    `json:"used,omitempty"`
-}
-
 // HostPersona is a persona an agent's host has where it runs, to take as a persona of
 // Iridium's (GET internal/personas; docs/exec.md agent.personas): all of it from the host, none
 // when no host gives any. Machine: where (""; this computer), MachineName as shown; Text, the
@@ -245,31 +211,4 @@ type HostPersona struct {
 	Description string `json:"description,omitempty"`
 	Text        string `json:"text"`
 	From        string `json:"from,omitempty"`
-}
-
-// NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, start key and card as they
-// are now: copies; the session is none of the role's), else from the fields given (no Agent:
-// a generic card). Over: the role (its ID, agentName or a name one card has) the session is kept as in place of what it
-// was (its name kept unless Name is given); "" a new one.
-type NewRole struct {
-	Session string `json:"session,omitempty"`
-	Over    string `json:"over,omitempty"`
-	Role    `tstype:",extends"`
-}
-
-// RolePatch changes a role or decor card; a nil field stays. Avatar as ProfilePatch's.
-type RolePatch struct {
-	Kind      *RoleKind `json:"kind,omitempty"`
-	Agent     *Agent    `json:"agent,omitempty"`
-	Name      *string   `json:"name,omitempty"`
-	AgentName *string   `json:"agentName,omitempty"`
-	Model     *string   `json:"model,omitempty"`
-	Effort    *string   `json:"effort,omitempty"`
-	Preset    *string   `json:"preset,omitempty"`
-	Attach    *string   `json:"attach,omitempty"`
-	Color     *Color    `json:"color,omitempty"`
-	Folder    *string   `json:"folder,omitempty"`
-	Persona   *string   `json:"persona,omitempty"`
-	Avatar    *string   `json:"avatar,omitempty"`
-	Sort      *float64  `json:"sort,omitempty"`
 }

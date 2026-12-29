@@ -21,7 +21,7 @@ import { useQuery } from "../api/query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, queryClient } from "../api/client";
 import { reduced } from "../motion";
-import { HomeOnlineMax, type Agent, type HomeLogin, type HomeWindow, type Role, type Session } from "../api/types.gen";
+import { HomeOnlineMax, type Agent, type HomeLogin, type HomeWindow, type Appearance, type Session } from "../api/types.gen";
 import { t, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
 import { providerName, useQuota } from "../quota";
@@ -29,7 +29,7 @@ import { openSettings, openUsage } from "../route";
 import { BookOpen } from "lucide-react";
 import { useCarried, useList } from "../store";
 import { personPattern } from "../who";
-import { useRoles } from "../roles";
+import { useAppearances } from "../libraries";
 import { agentName, cn, keep, kept, Logo, PHONE, TerminalIcon, tokens, useMedia } from "../ui";
 import { CompactQuota, DockFolderIcon, DockPadIcon, MobileDockBar, pagesOf, quotaByAgent, useHomeDock, type DockExtras } from "../mobiledock";
 import { usageAhead, usageQ } from "../usage";
@@ -307,7 +307,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   const enabled = useFun();
   const fun = useChoices().walkers && enabled;
   const faces = useCarried<Record<string, string>>("faces");
-  const roles = useRoles();
+  const roles = useAppearances();
   const [seed] = useState(() => Math.random());
   // Asked anew as the list changes; the faces walking are not set back by it (Climbers keeps them).
   const online = sums?.online;
@@ -564,7 +564,7 @@ export { waveHue } from "../wavehue";
  *  carried faces; a role's); then an agent's logo, one a kind (a session whose face is its logo).
  *  seed: the order of those that are not people among themselves, the same while the page is
  *  open. */
-export function walkersOf(list: Session[], faces: Record<string, string> | undefined, roles: Role[], online: HomeLogin[], seed: number): Walker[] {
+export function walkersOf(list: Session[], faces: Record<string, string> | undefined, roles: Appearance[], online: HomeLogin[], seed: number): Walker[] {
   const out: Walker[] = [];
   const had = new Set<string>();
   // A picture's version: the same picture is the same version, wherever it is kept.

@@ -13,8 +13,9 @@ import { t, useLang } from "../i18n";
 import { LinkDot, useLinkStatus } from "../link";
 import { setCUScreenMode } from "./channel/custream";
 import { back as goBack, openChat } from "../route";
+import { SaveCards, prefetchSaveCards } from "./channel/savecards";
 import { openRoles } from "../rolesopen";
-import { rolesBoardAhead } from "../roles";
+import { rolesBoardAhead } from "../libraries";
 import { allReadItem, MenuItems, Rename, sessionActions, SideKey, useInboxData } from "../sidebar";
 import { badge } from "../unread";
 import { sessionTags } from "../colors";
@@ -143,7 +144,7 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, o
   const canCU = useCUAccess();
   // Desktop ⋯ holds only the session's own actions and colour tags; no 新建会话 here (kumo, 2026-12-05).
   // A phone's ⋯ puts 待办 first, its count a mark on ⋯ (kumo #223: "把右上角的收件箱改成那个三个点
-  // ... 加个那个右上角的角标就行"), then 小电脑, 角色卡 and 全部已读 above them.
+  // ... 加个那个右上角的角标就行"), then 小电脑, 模板与外观 and 全部已读 above them.
   const { n: needN, doneN } = useInboxData();
   const linkStatus = useLinkStatus();
   const mark = onInbox ? needN || doneN : 0;
@@ -157,6 +158,8 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, o
         ]
       : []),
   ];
+  const qc = useQueryClient();
+  useAhead(full && s && !s.channel && !s.subagent ? () => prefetchSaveCards(qc, s.id) : undefined, [qc, full, s?.id, s?.channel, s?.subagent]);
   const acts = s ? [...sessionActions(s, () => setRenamingId(s.id), full)] : [];
   return (
     <header data-app-drag className="glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
@@ -234,7 +237,9 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, o
               </Tip>
               <MenuPortal>
                 <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-                  <MenuItems lead={lead} items={acts} tags={sessionTags(s, full)} className="min-w-56" paged />
+                  <MenuItems lead={lead} items={acts} tags={sessionTags(s, full)} className="min-w-56" paged>
+                    {full && !s.channel && !s.subagent && <SaveCards session={s.id} />}
+                  </MenuItems>
                 </Menu.Positioner>
               </MenuPortal>
             </Menu.Root>

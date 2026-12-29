@@ -69,7 +69,7 @@ type Model struct {
 	Avatar string `json:"avatar,omitempty"`
 }
 
-// KindUse is a person's last-used non-role launch configuration for an agent (local or at a
+// KindUse is a person's last-used launch configuration for an agent (local or at a
 // linked node) and model, used to restore exact model, thinking effort, preset, start key and
 // avatar in the empty channel's hand (kumo, 2026-12-13).
 type KindUse struct {
@@ -80,7 +80,6 @@ type KindUse struct {
 	Preset string `json:"preset,omitempty"`
 	Attach string `json:"attach,omitempty"`
 	Avatar string `json:"avatar,omitempty"`
-	Role   string `json:"role,omitempty"`
 	Hidden bool   `json:"hidden,omitempty"`
 	Used   int64  `json:"used"`
 }

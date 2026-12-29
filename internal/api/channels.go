@@ -12,6 +12,7 @@ import "encoding/json"
 // a channel called is said in that channel. Seen: the number of the last message the agent was
 // given.
 type ChannelMember struct {
+	Color   Color  `json:"color,omitempty"`
 	Member  string `json:"member"`
 	Session string `json:"session,omitempty"`
 	Agent   Agent  `json:"agent,omitempty"`
@@ -117,21 +118,27 @@ type NewMember struct {
 	Preset  string    `json:"preset,omitempty"`
 	Attach  string    `json:"attach,omitempty"`
 	Nick    string    `json:"nick,omitempty"`
-	Color   Color     `json:"color,omitempty"`
 	On      []Trigger `json:"on,omitempty"`
 	// App, Login: Node and Agent as the server settles them (agent "link", an agent another
 	// Iridium runs: that Iridium as an app here, and the login it shares); never sent.
 	App   string `json:"-"`
 	Login string `json:"-"`
 	// FromArchive marks an old nickname, never a choice by the caller.
-	FromArchive bool `json:"-"`
-	// Role: start it as this role (its id or name), as NewSession.Role. Decor: overlay this
-	// decoration card's appearance (agentName, color, avatar). Persona, Avatar: its card
-	// (ProfilePatch).
-	Role    string `json:"role,omitempty"`
-	Decor   string `json:"decor,omitempty"`
-	Persona string `json:"persona,omitempty"`
-	Avatar  string `json:"avatar,omitempty"`
+	FromArchive bool  `json:"-"`
+	Color       Color `json:"color,omitempty"`
+	// Unreserved hand previews. The host checks availability at creation.
+	PreviewNick  string `json:"previewNick,omitempty"`
+	PreviewColor Color  `json:"previewColor,omitempty"`
+	// Colours selected on other cards in the same hand, for automatic assignment.
+	HandColors map[Color]bool `json:"-"`
+	// Card sources are relative to the accepting node. Empty means its own library.
+	Template       string `json:"template,omitempty"`
+	TemplateNode   string `json:"templateNode,omitempty"`
+	Appearance     string `json:"appearance,omitempty"`
+	AppearanceNode string `json:"appearanceNode,omitempty"`
+	RoleLabel      string `json:"roleLabel,omitempty"`
+	Persona        string `json:"persona,omitempty"`
+	Avatar         string `json:"avatar,omitempty"`
 	// Text: its first words, said in the channel by the one inviting it as "@nick text" once it
 	// is in (one call: no @ before it has joined). Given, it does not greet.
 	Text string `json:"text,omitempty"`

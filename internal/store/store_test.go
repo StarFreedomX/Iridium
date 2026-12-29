@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -393,32 +392,6 @@ func TestMoveAgentProfile(t *testing.T) {
 	if a, b, c, x := s.Now("a"), s.Now("b"), s.Now("c"), s.Now("x"); a != "c" || b != "c" || c != "c" || x != "x" {
 		t.Errorf("now: a %s, b %s, c %s, x %s", a, b, c, x)
 	}
-	// Kept as a role: its fields and per-login last use are preserved.
-	if err := s.PutRole(Role{ID: "r1", Name: "fish", Agent: "dsh", Model: "flash", Effort: "high", Preset: "ptc", Attach: "omd.ultra.workflow"}); err != nil {
-		t.Fatal(err)
-	}
-	if rs, _ := s.Roles(); len(rs) != 1 || rs[0].Model != "flash" || rs[0].Effort != "high" || rs[0].Preset != "ptc" || rs[0].Attach != "omd.ultra.workflow" {
-		t.Errorf("the role as kept: %+v", rs)
-	}
-	if err := s.PutRole(Role{ID: "r2", Name: "Fish", AgentName: "Mio"}); err != nil {
-		t.Errorf("two roles of one name: %v", err)
-	}
-	if err := s.PutRole(Role{ID: "r3", Name: "Bird", AgentName: "mio"}); !errors.Is(err, ErrAgentName) {
-		t.Errorf("two roles of one agentName: %v", err)
-	}
-	// A session started as it: its last use noted, each login's own.
-	if u, err := s.RoleUses("p:a/x"); err != nil || len(u) != 0 {
-		t.Errorf("never used: %v %v", u, err)
-	}
-	if err := s.RoleUsed("p:a/x", "r1"); err != nil {
-		t.Fatal(err)
-	}
-	if u, _ := s.RoleUses("p:a/x"); u["r1"] == 0 {
-		t.Errorf("used: %v", u)
-	}
-	if u, _ := s.RoleUses("p:a/y"); len(u) != 0 {
-		t.Errorf("another's: %v", u)
-	}
 	// Named: the first unread one stays; one that names the reader takes the place of "everyone".
 	_ = s.AddChannelAt("ch", "web/u", 5, true)
 	_ = s.AddChannelAt("ch", "web/u", 7, false)
@@ -433,94 +406,38 @@ func TestMoveAgentProfile(t *testing.T) {
 	}
 }
 
-// Migration 103: appearance-only cards (agent='', name='', empty persona, with agentName/color/avatar)
-// upgrade to kind='decor'; cards with agent, label or persona stay role cards. CopyDecor overlays
-// face only without touching role_name or persona.
-func TestDecorCardMigrationAndCopy(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "iridium.db")
-	db := openAt(t, path, 102)
-	for _, q := range []string{
-		// Pure appearance card (name + color + folder) -> decor
-		`INSERT INTO roles (id, name, agent_name, agent, color, folder, created_at) VALUES ('d1', '', 'Haruka', '', '#e22b30', '765PRO', 1)`,
-		// Pure avatar card -> decor
-		`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES ('d2', '', '', '', 2)`,
-		`INSERT INTO avatars (key, image, version, at) VALUES ('r:d2', x'89504e47', 'v2', 2)`,
-		// Bound role card with color -> stays role
-		`INSERT INTO roles (id, name, agent_name, agent, color, created_at) VALUES ('r1', '', '', 'claude', '#014b13', 3)`,
-		// Generic card with persona -> stays role
-		`INSERT INTO roles (id, name, agent_name, agent, color, created_at) VALUES ('r2', 'Lead', 'Chihaya', '', '#2743d2', 4)`,
-		`INSERT INTO profiles (key, role_name, persona, avatar, at) VALUES ('r:r2', 'Lead', 'steady', '🎵', 4)`,
-		// Completely empty card -> stays role
-		`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES ('r3', '', '', '', 5)`,
-	} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatal(q, err)
-		}
+func TestSplitCards(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cards.db")
+	db := openAt(t, path, 123)
+	_, err := db.Exec(`INSERT INTO roles(id,kind,name,agent_name,agent,created_at) VALUES ('both','','Review','Mio','claude',1),('pic','decor','','Mio2','',2);
+ INSERT INTO profiles(key,persona,avatar,face_role,at) VALUES ('r:both','read this','','',1),('r:pic','','🧁','',1),('c:one','','','both',1);
+ INSERT INTO avatars(key,image,large,version,at) VALUES ('r:both',x'12',x'3456','v1',1);
+ INSERT INTO role_uses(login,role,at) VALUES ('me','both',44)`)
+	if err != nil {
+		t.Fatal(err)
 	}
 	db.Close()
-
-	st, err := Open(path)
+	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
-	rs, err := st.Roles()
-	if err != nil {
-		t.Fatal(err)
+	defer s.Close()
+	ts, err := s.Templates("me")
+	if err != nil || len(ts) != 1 || ts[0].Name != "Review" || ts[0].Persona != "read this" || ts[0].Used != 44 {
+		t.Fatalf("templates: %+v %v", ts, err)
 	}
-	kinds := map[string]string{}
-	for _, r := range rs {
-		kinds[r.ID] = r.Kind
+	pics, err := s.Appearances("me")
+	if err != nil || len(pics) != 2 || pics[0].Used != 44 || s.Profile("a:pic").Avatar != "🧁" || s.Profile("c:one").FaceAppearance != "both" {
+		t.Fatalf("appearances: %+v %v", pics, err)
 	}
-	if kinds["d1"] != RoleKindDecor || kinds["d2"] != RoleKindDecor {
-		t.Fatalf("expected appearance-only cards to upgrade to decor: %+v", kinds)
+	if _, large, v, ok, err := s.AvatarPair("a:both"); err != nil || !ok || v != "v1" || len(large) != 2 {
+		t.Fatal("lost avatar", err)
 	}
-	if kinds["r1"] != "" || kinds["r2"] != "" || kinds["r3"] != "" {
-		t.Fatalf("expected role cards to stay role: %+v", kinds)
+	if err := s.DeleteAppearance("both"); err != nil || s.Profile("c:one").FaceAppearance != "" {
+		t.Fatal("still followed", err)
 	}
-	// Reserved names include decor cards (even when name is empty).
-	pool, err := st.NamePool()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.AddNamePool([]string{"Haruka"}); err != nil {
-		t.Fatal(err)
-	}
-	pool, err = st.NamePool()
-	if err != nil {
-		t.Fatal(err)
-	}
-	foundReserved := false
-	for _, e := range pool {
-		if e.Name == "Haruka" && e.Reserved == "Haruka" {
-			foundReserved = true
-		}
-	}
-	if !foundReserved {
-		t.Fatalf("expected decor agentName Haruka to be marked reserved in NamePool")
-	}
-	// CopyRole then CopyDecor preserves role_name and persona while overlaying decor image.
-	var r2, d2 Role
-	for _, r := range rs {
-		if r.ID == "r2" {
-			r2 = r
-		}
-		if r.ID == "d2" {
-			d2 = r
-		}
-	}
-	if err := st.CopyRole(r2, "c:s1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.CopyDecor(d2, "c:s1"); err != nil {
-		t.Fatal(err)
-	}
-	p := st.Profile("c:s1")
-	if p.Role != "Lead" || p.Persona != "steady" || p.Avatar != "" {
-		t.Fatalf("profile after CopyDecor: %+v", p)
-	}
-	if img, v, ok, err := st.Avatar("c:s1"); err != nil || !ok || v != "v2" || len(img) == 0 {
-		t.Fatalf("avatar after CopyDecor: ok=%v v=%q len=%d err=%v", ok, v, len(img), err)
+	if _, ok, err := s.Template("both"); !ok || err != nil {
+		t.Fatal("template lost", err)
 	}
 }
 
@@ -607,11 +524,8 @@ func TestRolesNoLink(t *testing.T) {
 			t.Errorf("%s's memory: %+v", id, ms)
 		}
 	}
-	if ms := memTexts(RoleProfileKey("r1")); len(ms) != 2 {
+	if ms := memTexts("r:r1"); len(ms) != 2 {
 		t.Errorf("the role's memory: %+v", ms)
-	}
-	if rs, _ := s.Roles(); len(rs) != 1 || rs[0].Name != "fish" {
-		t.Errorf("roles: %+v", rs)
 	}
 	var n int
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'session_roles'`).Scan(&n); err != nil || n != 0 {

@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Agent } from "../api/types.gen";
 import { useFaceSrc } from "../chat/channel/face";
-import { useRoles } from "../roles";
+import { useAppearances } from "../libraries";
 import { AGENTS, cn, PHONE, useMedia } from "../ui";
 import { splash, type Splash as Engine } from "./engine";
 import type { Cast } from "./slice";
@@ -42,8 +42,8 @@ export function Splash({ show = true, fig = null, scene = "", className }: { sho
   const faceRef = useRef(face);
   faceRef.current = face;
   useEffect(() => fitRef.current(), [face]);
-  const roles = useRoles();
-  useEffect(() => eng.current?.cast([...roles.filter((r) => r.avatar).slice(0, 6).map((r) => ({ src: r.avatar!, agent: r.agent })), ...MARKS]), [roles, there, still, phone]);
+  const roles = useAppearances();
+  useEffect(() => eng.current?.cast([...roles.filter((r) => r.avatar).slice(0, 6).map((r) => ({ src: r.avatar! })), ...MARKS]), [roles, there, still, phone]);
   // Before the frame it is first in: one band going as another comes (the empty pane's, a new
   // channel's) is the same characters with no frame between them.
   useLayoutEffect(() => {

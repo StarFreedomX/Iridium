@@ -438,7 +438,7 @@ func (s *Service) channelCreate(ctx context.Context, c Caller, body []byte) (any
 		} `json:"data"`
 		Ext api.NewSession `json:"_data"`
 	}
-	if err := decode(body, &req); err != nil {
+	if err := decodeCreate(body, &req); err != nil {
 		return nil, err
 	}
 	n := req.Ext

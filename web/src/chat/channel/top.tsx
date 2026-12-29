@@ -9,11 +9,10 @@ import { useQuery } from "../../api/query";
 import { Archive, Bot, Check, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, farPeopleOf, rawPeople, setFarPeople } from "../../api/client";
-import { TypeBot, type Agent, type AgentChoices, type App, type Apps, type ChannelBot, type ChannelMember, type ChannelMembers, type Script, type Viewer } from "../../api/types.gen";
-import { agentsAt, appsAt, canUseAll, isComputer, readsNames, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
-import { namePoolQ } from "../../namepoolopen";
+import { TypeBot, type Agent, type AgentChoices, type App, type ChannelBot, type ChannelMember, type ChannelMembers, type Script, type Viewer } from "../../api/types.gen";
+import { agentsAt, appsAt, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
 import { t, useLang } from "../../i18n";
-import { rolesNowQ } from "../../roles";
+import { prefetchChannelCards } from "../../libraries";
 import { getCarried, rowIn, useCarried, useList, useSession } from "../../store";
 import type { SessionState as LiveSession } from "../../api/types.gen";
 import { choicesQ, HERE, type At } from "../choices";
@@ -21,19 +20,21 @@ import { isAway } from "../../stream";
 import { errText, toast } from "../../toast";
 import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
-import { Marked, useAgentColor } from "../../colors";
+import { useAgentColor } from "../../agentcolor";
+import { Marked } from "../../marked";
 import { Face, MemberFace, MemberPic } from "./face";
 import { appPrefixAt, isAgent, localSession, oneID, pairOf, recordOf } from "../../who";
 import { nodeStateAhead, sessionQuotaQ } from "../../chats";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers, useStates } from "./gate";
-import { farShared } from "../../agentkinds";
+import { availableAgents, invitePeers, sharedKinds } from "../../agentkinds";
 import { AddAgents, farAt, FarRows, intendFarChoices, ITEM, POPUP, type Wake } from "./invite";
 import { Deeper, PageOf, Paged, SUB, usePaged, usePages } from "./pages";
 import { onAskAdd, onPressAdd, takeAdd } from "./adding";
 import { intendChoices } from "./pick";
 import { ahead as prefetchAhead, lately, useAhead } from "../../prefetch";
 import { agentRow, farAgentRow, type AgentRow } from "./lib";
+import { prefetchSaveCards } from "./savecards";
 import { MemberAsks, MemberItems, type Ask } from "./members";
 import { ScriptFace, ScriptPop, scriptState, useScripts, type ScriptPage } from "./script";
 import { ruleLine } from "./scripts";
@@ -120,10 +121,6 @@ function oneViewers(vs: Viewer[]): Viewer[] {
 /** The linked logins' faces fetched ahead already (TopRight). */
 const facesAsked = new Set<string>();
 
-/** Linked Iridiums whose shared agents the caller can invite into a channel (own or far). */
-export const invitePeers = (d: Apps | null | undefined, full: boolean, far: boolean) =>
-  (d?.apps ?? []).filter((a) => (full || (!far && a.linkGrant)) && !isComputer(a) && a.type === "iridium" && farShared(a, d?.logins ?? []).length > 0);
-
 /** The bar's right (the user, 2026-11-13): who is looking now, their faces, pressed their names;
  *  the members, a key with the faces and the count of who is looking, opening the list of them. */
 export function TopRight({ id }: { id: string }) {
@@ -131,19 +128,14 @@ export function TopRight({ id }: { id: string }) {
   const qc = useQueryClient();
   // A node's channel: the kinds that node has (docs/link.md "对方 agent 的操作").
   const info = useQuery(agentsAt(id)).data;
-  const kinds = (info ?? []).filter((a) => !a.missing && !a.denied).map((a) => a.agent);
   const members = useMembers(id);
-  // Its agents' own model menus too (members.tsx MemberItems). A guest of the channel adds
-  // agents of this Iridium and sets theirs as a member does (docs/access.md "成员"); no Bot, no
-  // Iridium linked: those not asked ahead for it.
+  // The channel host's offers and this login's local quota access are independent.
   const full = useHostAccess();
   const apps = useAppsAt(id).data;
-  // A node's channel: what is added is that node's — its roles, kinds, Bots and linked Iridiums
+  // A node's channel: what is added is that node's — its libraries, kinds, Bots and linked Iridiums
   // (docs/link.md "对方 agent 的操作": 远端和本地一样).
   const far = isFar(id);
-  const me = useMe().data;
-  const pool = readsNames(me), farPool = canUseAll(me);
-  const peers = invitePeers(apps, full, far);
+  const { kinds, peers, noAgents } = availableAgents(info, apps, full, far);
   // open: the page merely open (prefetch.ts lately); else its keys pointed at or pressed.
   const ahead = (open = false) => {
     const ask = (q: { queryKey: readonly unknown[] }) => {
@@ -155,9 +147,7 @@ export function TopRight({ id }: { id: string }) {
       if (qc.getQueryData<AgentChoices>(q.queryKey)?.models.length === 0) void qc.prefetchQuery(q);
       else ask(q);
     };
-    ask(rolesNowQ(farNode(id)));
-    // The names held (a generic card's chip 已占用 in a kind's menu: invite.tsx usePoolFor).
-    if (far || pool) ask(namePoolQ(farNode(id)));
+    prefetchChannelCards(id, qc, open);
     if (far) ask(agentsAt(id));
     for (const k of kinds) choices(k, { channel: id });
     for (const m of members?.members ?? []) if (isAgent(m.member) && m.agent) choices(m.agent as Agent, far ? { channel: id } : HERE);
@@ -170,12 +160,10 @@ export function TopRight({ id }: { id: string }) {
       if (far) ask(appsAt(id));
     }
     const ch = far ? id : undefined;
-    // What each Iridium linked shares here, its roles and models asked of it (InviteBody's tabs).
+    // What each Iridium linked shares here, its models asked of it (InviteBody's tabs).
     for (const a of peers)
       if (a.far) {
-        ask(rolesNowQ(a.id, ch));
-        if (farPool) ask(namePoolQ(a.id));
-        for (const l of farShared(a, apps?.logins ?? [])) {
+        for (const l of sharedKinds(a, apps?.logins ?? [])) {
           choices("link" as Agent, farAt(a.id, l.id, ch));
           // Its face too (kumo, 2026-12-06: four blank faces on a slow network): fetched ahead,
           // kept by this device (public/sw.js), drawn at once as the tab opens.
@@ -214,7 +202,6 @@ export function TopRight({ id }: { id: string }) {
   const [script, setScript] = useState<ScriptPage | null>(null);
   // The + open by itself on a channel just made with no agent (create.tsx), once it may be
   // pressed (its members known). A guest too, of a channel it is in; a node's channel's too.
-  const noAgents = !full && info !== undefined && apps !== undefined && kinds.length === 0 && peers.length === 0;
   const may = mayAct(members) && !members?.limited;
   const canInvite = may && !noAgents;
   const [adding, setAdding] = useState(false);
@@ -510,9 +497,10 @@ function AgentSub({ id, a, may, call, record, ask, done }: { id: string; a: Agen
       ? () => {
           if (!here) void nodeStateAhead(rec);
           if (full) void qc.prefetchQuery(sessionQuotaQ(rec, st?.model));
+          if (full && may) prefetchSaveCards(qc, rec, id);
         }
       : undefined,
-    [here, full, rec, st?.model, qc],
+    [here, full, may, id, rec, st?.model, qc],
   );
   const icon = <MemberPic member={a.member} name={a.nick} avatar={a.avatar} agent={a.agent || undefined} size={16} />;
   const lead = <ContextMark session={rec} summary={st?.context} />;

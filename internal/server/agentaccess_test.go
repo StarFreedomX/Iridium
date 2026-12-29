@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http"
-	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -159,29 +158,7 @@ func TestHarnessVisibilityAndFarWake(t *testing.T) {
 		}
 	}
 
-	// 2. GET /v1/internal/roles hides bound roles outside the caller's Harness locally and via ?channel= over a Link.
-	client.want(200, "socket", "POST", "/v1/internal/roles", api.NewRole{Name: "LocalClaude", Agent: api.AgentClaude, Persona: "p"}, nil)
-	var guestRoles []api.Role
-	if code := client.asLogin(client.s.webToken, guest, "GET", "/v1/internal/roles", nil, &guestRoles); code != 200 {
-		t.Fatalf("guest GET roles: %d", code)
-	}
-	if len(guestRoles) != 0 {
-		t.Fatalf("guest should see no bound local roles without host Harness, got %+v", guestRoles)
-	}
-
-	provider.want(200, "socket", "POST", "/v1/internal/roles", api.NewRole{Name: "AllowedClaude", Agent: api.AgentClaude, Persona: "p"}, nil)
-	provider.want(200, "socket", "POST", "/v1/internal/roles", api.NewRole{Name: "BlockedCodex", Agent: api.AgentCodex, Persona: "p"}, nil)
-	pch := provider.create(200, "socket", api.NewSession{Cwd: atHost(provider.work), Workspace: pg})
-	var chRoles []api.Role
-	qCh := "?channel=" + url.QueryEscape(nodeProvider+"/"+pch)
-	if code := client.asLogin(client.s.webToken, guest, "GET", "/v1/internal/roles"+qCh, nil, &chRoles); code != 200 {
-		t.Fatalf("guest GET remote channel roles: %d", code)
-	}
-	if len(chRoles) != 1 || chRoles[0].Name != "AllowedClaude" {
-		t.Fatalf("remote ?channel= roles must still filter by Link Harness, got %+v", chRoles)
-	}
-
-	// 3. Waking a linked peer's agent in a local channel follows what that peer's Link grants the caller
+	// 2. Waking a linked peer's agent in a local channel follows what that peer's Link grants the caller
 	// (claude allowed, codex refused), while waking a local client agent still requires host Harness.
 	ch := client.create(200, "web", api.NewSession{Cwd: atHost(client.work), Workspace: g})
 	var localMs api.ChannelMembers
@@ -240,7 +217,7 @@ func TestHarnessVisibilityAndFarWake(t *testing.T) {
 	}
 	client.waitSaid("web", ch, "ok: #", "guest-woke-far")
 
-	// 4. When the peer's LinkAccess is unknown (e.g. right after restart or while offline),
+	// 3. When the peer's LinkAccess is unknown (e.g. right after restart or while offline),
 	// waking falls back to local mayStart instead of refusing an Admin with a false peer-Harness 403.
 	savedAccess, hadAccess := client.s.receivedAccess.Load(provider.s.self)
 	if !hadAccess {
@@ -254,7 +231,7 @@ func TestHarnessVisibilityAndFarWake(t *testing.T) {
 	}
 	client.s.receivedAccess.Store(provider.s.self, savedAccess)
 
-	// 5. Full end-to-end channel script and local agent-turn waking a linked far agent,
+	// 4. Full end-to-end channel script and local agent-turn waking a linked far agent,
 	// while mayWakeKind refuses a script or agent turn whose holder lacks peer Harness on provider.
 	farShown := client.s.ch.ShownIn(ch, farClaude.Session)
 	scriptPath := "/v1/internal/channels/" + ch + "/scripts"
@@ -317,7 +294,7 @@ func TestHarnessVisibilityAndFarWake(t *testing.T) {
 	client.wantSat(200, "agent-in:"+localSid, "message.create", map[string]any{"channel_id": ch, "content": `<at id="` + farClaude.Member + `"/> from-agent-turn`}, nil)
 	client.waitSaid("web", ch, "ok: #", "from-agent-turn")
 
-	// 6. GET /v1/internal/me carries the caller's host Harness so live Harness changes refresh client caches.
+	// 5. GET /v1/internal/me carries the caller's host Harness so live Harness changes refresh client caches.
 	if err := client.s.setHostAccess(guest, store.Access{Guilds: []int64{g}, Harness: []string{"claude", "agy"}}); err != nil {
 		t.Fatal(err)
 	}

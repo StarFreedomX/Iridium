@@ -553,14 +553,14 @@ func (e *env) then(c *apiCall, raw []byte) int {
 			_ = json.Unmarshal(j, &b)
 		}
 		// An agent that started one with no card: how to give it one (ir api help profile).
-		if d := b.Data; e.agent && d.Agent != "" && d.Role == "" && d.Nick == "" && d.Avatar == "" {
+		if d := b.Data; e.agent && d.Agent != "" && d.Template == "" && d.Nick == "" && d.Avatar == "" {
 			fmt.Fprintln(e.err, "its card can be given at the start: _data.nick=<nick> _data.avatar=<emoji> (ir api help profile)")
 		}
 		text := b.Data.Text
 		// What is made is a channel; the agent started for it (its first member) is what is
 		// waited on. None: a channel with no agent, nothing to wait for.
 		agent := ""
-		if b.Data.Agent != "" || b.Data.Role != "" {
+		if b.Data.Agent != "" {
 			agent = e.firstAgent(made.ID)
 		}
 		switch {

@@ -311,15 +311,16 @@ describe("far channel + invite tabs", () => {
     expect(appPrefixAt({ id: "otae", web: true }, "otae")).toBe("otae");
   });
 
-  test("shows only node tabs, reads roles/choices via channel+node, and adds peer agent", async () => {
+  test.each([true, false])("invites a peer model through the channel host's grant (local Bash %s)", async (full) => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    qc.setQueryData(["me"], ME);
-    qc.setQueryData(["apps"], { apps: [HOST_APP, ...APPS], logins: [] as Login[], invites: [] });
+    qc.setQueryData(["me"], { ...ME, admin: full, bash: full });
+    const localApps = APPS.map((a) => a.id === "otae" ? { ...a, linkGrant: { all: true, bash: true } } : a);
+    qc.setQueryData(["apps"], { apps: [HOST_APP, ...localApps], logins: [] as Login[], invites: [] });
     qc.setQueryData(appsAt(FAR).queryKey, { apps: FAR_APPS, logins: FAR_LOGINS, invites: [] });
     qc.setQueryData<ChannelMembers>(["members", FAR], setFarPeople({ ...MEMBERS }, ["*"]));
     qc.setQueryData(agentsAt(FAR).queryKey, [{ agent: "claude", version: "2" }]);
-    qc.setQueryData(["roles", "at", "otae"], []);
-    const rolesSpy = vi.spyOn(api, "roles").mockResolvedValue([]);
+    vi.spyOn(api, "appearances").mockResolvedValue([]);
+    const rolesSpy = vi.spyOn(api, "templates").mockResolvedValue([]);
     const choicesSpy = vi.spyOn(api, "agentChoices").mockResolvedValue({ models: [], efforts: [] });
     const addSpy = vi.spyOn(api, "addMember").mockResolvedValue({ channel: FAR, joined: true, members: [{ member: "starfx/agent:s2" }], apps: [], logins: [] });
 
@@ -349,9 +350,9 @@ describe("far channel + invite tabs", () => {
     expect(tabBtn("Bot")).toBeUndefined();
     expect(tabBtn("starfx")).toBeTruthy();
 
-    // Switch to starfx tab: queries roles and choices with channel=FAR and node=starfx.
+    // The model selector asks the channel host about its peer.
     await act(async () => tabBtn("starfx")!.click());
-    await until(() => expect(rolesSpy).toHaveBeenCalledWith("starfx", FAR));
+    await until(() => expect(choicesSpy).toHaveBeenCalled());
     expect(choicesSpy).toHaveBeenCalledWith("claude", { channel: FAR, node: "starfx" }, false);
 
     // A peer with an empty model list still requires confirmation.
@@ -359,6 +360,9 @@ describe("far channel + invite tabs", () => {
     await until(() => expect(claudeItem()).toBeTruthy());
     await act(async () => claudeItem()!.click());
     expect(addSpy).not.toHaveBeenCalled();
+    const next = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el=>el.textContent===t("cards.next"))!;
+    await act(async()=>next.click());
+    await until(()=>expect(rolesSpy).toHaveBeenCalled());
     const invite = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === t("channel.invite"))!;
     await act(async () => invite.click());
     expect(addSpy).toHaveBeenCalledWith(FAR, expect.objectContaining({ node: "starfx", agent: "claude", greet: true }));
@@ -372,7 +376,6 @@ describe("far channel + invite tabs", () => {
     qc.setQueryData(appsAt(FAR).queryKey, { apps: FAR_APPS, logins: FAR_LOGINS, invites: [] });
     qc.setQueryData<ChannelMembers>(["members", FAR], setFarPeople({ ...MEMBERS }, ["*"]));
     qc.setQueryData(agentsAt(FAR).queryKey, [{ agent: "claude", version: "2" }]);
-    qc.setQueryData(["roles", "at", "otae"], []);
     const setPeopleSpy = vi
       .spyOn(api, "setPeople")
       .mockResolvedValueOnce({ channel: FAR, joined: true, members: [{ member: "*" }, { member: "otae/bot:k1" }], apps: [], logins: [], bots: [{ app: "bot:k1", id: "bot:k1", name: "Scout", member: "otae/bot:k1", node: "otae", online: true, createdAt: 100 }] })

@@ -35,7 +35,7 @@ import { RecordPage } from "../src/chat/recordwindow";
 import type { NodeRows, Session, SessionState } from "../src/api/types.gen";
 import { useQuery } from "../src/api/query";
 import { agentsAt } from "../src/data";
-import { useRoles } from "../src/roles";
+import { useTemplates } from "../src/libraries";
 import { farNode } from "../src/node";
 import { ChannelCard } from "../src/chat/channel/channelcard";
 import { TopRight } from "../src/chat/channel/top";
@@ -401,7 +401,7 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
       const url = String(u);
       asked.push(url);
       sent.push({ method: init?.method ?? "GET", url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
-      if (/\/roles$/.test(url) && (init?.method ?? "GET") === "GET") return new Response("[]", { headers: { "content-type": "application/json" } });
+      if (/\/templates$/.test(url) && (init?.method ?? "GET") === "GET") return new Response("[]", { headers: { "content-type": "application/json" } });
       if (url.endsWith("/v1/internal/sessions/otae%2Fk1")) return new Response(JSON.stringify(state("otae/k1", { node: "otae" })), { headers: { "content-type": "application/json" } });
       if (/\/members(\/|$)/.test(url)) return new Response(JSON.stringify({ channel: "otae/c1", joined: true, members: [] }), { headers: { "content-type": "application/json" } });
       return new Response("{}", { headers: { "content-type": "application/json" } });
@@ -417,7 +417,10 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     });
     client.setQueryData(["members", "c1"], { channel: "c1", joined: true, members: [{ member: "home/agent:s1", session: "s1", agent: "claude", nick: "Mio", on: [] }] });
     client.setQueryData(["agents"], []);
-    client.setQueryData(["roles", 0], []);
+    client.setQueryData(["templates", 0, "", ""], []);
+    client.setQueryData(["appearances", 0, "", ""], []);
+    client.setQueryData(["profile", "c1", "s1"], { name: "Mio", persona: "Check the draft" });
+    client.setQueryData(["profile", "otae/c1", "otae/k1"], { name: "Kaede", persona: "Check the draft" });
   });
   afterEach(() => {
     setCarried("session:otae/k1", undefined);
@@ -425,7 +428,7 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
   });
   const item = (items: HTMLElement[], label: string) => items.find((i) => (i.textContent ?? "").startsWith(label))!;
 
-  test("a Link agent in this channel saves a role here by its local session ID", async () => {
+  test("a Link agent in this channel saves a template here by its local session ID", async () => {
     const row = { ...kaede, session: "s1", member: "home/agent:s1", nick: "Mio" };
     setCarried("session:s1", state("s1", { node: "otae" }));
     const host = await draw(<AgentFace channel="c1" a={row} may />);
@@ -434,7 +437,7 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     const save = item([...document.querySelectorAll<HTMLElement>("[role=menuitem]")], t("profile.roleSave"));
     expect(save).toBeDefined();
     await act(async () => save.click());
-    expect(sent.find((x) => x.method === "POST" && x.url.endsWith("/v1/internal/roles"))?.body).toEqual({ session: "s1" });
+    expect(sent.find((x) => x.method === "POST" && x.url.endsWith("/v1/internal/templates"))?.body).toEqual({ session: "s1" });
   });
 
   test("each done there, by otae/k1, otae/agent:k1, otae/c1; nothing asked by k1 as this one's", async () => {
@@ -460,7 +463,7 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     await until(() => sent.some((x) => x.url.endsWith("/interrupt")));
     expect(sent.filter((x) => x.url.endsWith("/interrupt")).map((x) => x.url)).toEqual(["/v1/internal/sessions/otae%2Fk1/interrupt"]);
     await press(t("profile.roleSave"));
-    const role = () => sent.find((x) => x.method === "POST" && x.url.endsWith("/v1/internal/roles"));
+    const role = () => sent.find((x) => x.method === "POST" && x.url.endsWith("/v1/internal/templates"));
     await until(role);
     expect(role()?.body).toEqual({ session: "otae/k1" });
     // Its model, from the model menu its state there gives.
@@ -515,7 +518,7 @@ describe("a node's channel", () => {
       asked.push(url);
       sent.push({ method: init?.method ?? "GET", url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
       if (url.startsWith("/v1/internal/agents?channel=otae%2Fc1")) return json([{ agent: "claude", name: "Claude Code" }]);
-      if (url.startsWith("/v1/internal/roles?node=otae")) return json([{ id: "r1", name: "Sora", agent: "claude" }]);
+      if (url.startsWith("/v1/internal/templates?node=otae")) return json([{ id: "r1", name: "Sora", agent: "claude" }]);
       if (url.endsWith("/v1/internal/channels/otae%2Fc1/profile")) return json({ id: "otae/c1", kind: "channel", name: "room", mine: true });
       if (/\/members(\/|$)/.test(url)) return json({ channel: "otae/c1", joined: true, members: [] });
       return json({});
@@ -536,7 +539,7 @@ describe("a node's channel", () => {
     const top = await draw(<TopRight id="otae/c1" />);
     expect(top.querySelector(`button[aria-label="${t("channel.invite")}"]`)).toBeTruthy();
     const kinds = await renderHook(() => useQuery(agentsAt("otae/c1")).data);
-    const roles = await renderHook(() => useRoles(farNode("otae/c1")));
+    const roles = await renderHook(() => useTemplates(farNode("otae/c1")));
     await until(() => kinds.value()?.length && roles.value().length);
     expect(kinds.value()?.map((k) => k.agent)).toEqual(["claude"]);
     expect(roles.value().map((r) => r.name)).toEqual(["Sora"]);
@@ -545,7 +548,7 @@ describe("a node's channel", () => {
     expect(card.textContent).not.toContain(t("profile.edit"));
     expect(card.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeTruthy();
     expect(asked).toContain("/v1/internal/channels/otae%2Fc1/profile");
-    expect(asked.some((u) => u === "/v1/internal/agents" || u === "/v1/internal/roles")).toBe(false);
+    expect(asked).not.toContain("/v1/internal/agents");
   });
 
   // kumo, 2026-12-15: the members' list is its agents; a person is called by typing @.

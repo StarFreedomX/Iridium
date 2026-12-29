@@ -4,7 +4,7 @@
 
 - `ir cli`：先选服务器（知道不止一台时），再选群组、频道。
 - `ir cli -c <频道>`：进那个频道（id、id 的开头或名字）。
-- `ir cli --agent claude`：新建一个带这个 agent 的频道；`--agent`、`--role`、`--bot` 可以写多个。
+- `ir cli --agent claude` 新建带 Agent 的频道。用 `--template <ID>`、`--appearance <ID>` 选择模板和外观。`--agent`、`--bot` 可以写多个。
 - `ir cli --server <名字>`：进已通过 `ir login <地址>` 登录的那个 Iridium（名字或地址；`local` 是本机的）。
 
 ## 服务器和身份

@@ -1,23 +1,24 @@
 package api
 
-// NamePoolEntry is one name of the pool: built in (Builtin) or added. Reserved: the name of the
-// role card that keeps it as its agentName (no draw gives it). UsedEver: an agent went by it
-// (archived ones too). Active: an agent or login goes by it now; Session, Agent, Model, ActiveColor
-// and Role (its card's label) say whose.
-type NamePoolEntry struct {
-	Name        string `json:"name"`
-	Builtin     bool   `json:"builtin,omitempty"`
-	Reserved    string `json:"reserved,omitempty"`
-	UsedEver    bool   `json:"usedEver,omitempty"`
-	Active      bool   `json:"active,omitempty"`
-	Session     string `json:"session,omitempty"`
-	Agent       Agent  `json:"agent,omitempty"`
-	Model       string `json:"model,omitempty"`
-	ActiveColor Color  `json:"activeColor,omitempty"`
-	Role        string `json:"role,omitempty"`
+// NamePreview is a free name at draw time, empty if none are available.
+type NamePreview struct {
+	Name string `json:"name,omitempty"`
 }
 
-// NamePool is GET /v1/internal/utils/names. Free: the names a draw may give (not active, not reserved).
+// NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
+// Active means a login, active agent or explicit channel nickname holds the name.
+type NamePoolEntry struct {
+	Name     string `json:"name"`
+	Builtin  bool   `json:"builtin,omitempty"`
+	UsedEver bool   `json:"usedEver,omitempty"`
+	Active   bool   `json:"active,omitempty"`
+	// Only a full list identifies the agent holding an active name.
+	Agent Agent  `json:"agent,omitempty"`
+	Model string `json:"model,omitempty"`
+	Role  string `json:"role,omitempty"`
+}
+
+// NamePool is GET /v1/internal/utils/names. Free counts names available for assignment.
 type NamePool struct {
 	Node    string          `json:"node,omitempty"`
 	Entries []NamePoolEntry `json:"entries"`

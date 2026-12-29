@@ -6,14 +6,14 @@ import (
 )
 
 // Faces is what the faces are drawn by, read at once: the glyph (an emoji or a colour) and
-// followed role card id (Roles) of each profile that has one, and the version of each image, by
+// followed appearance id (Appearances) of each profile that has one, and the version of each image, by
 // key. A session's state carries its face's version (the server's SetFaced), and a batch of states
 // (a start's thousand sessions) asks it of each: read once, kept till a face or a profile changes
 // here (facesChanged, after each write of profiles or avatars). Its maps are not to be changed.
 type Faces struct {
-	Glyphs   map[string]string
-	Roles    map[string]string
-	Versions map[string]string
+	Glyphs      map[string]string
+	Appearances map[string]string
+	Versions    map[string]string
 }
 
 // faceCache is Faces as last read, and the count of changes it was read at.
@@ -44,8 +44,8 @@ func (s *Store) Faces() (Faces, error) {
 	if r := c.read.Load(); r != nil && r.gen == gen {
 		return r.f, nil
 	}
-	f := Faces{Glyphs: map[string]string{}, Roles: map[string]string{}}
-	rows, err := s.db.Query(`SELECT key, avatar, face_role FROM profiles WHERE avatar != '' OR face_role != ''`)
+	f := Faces{Glyphs: map[string]string{}, Appearances: map[string]string{}}
+	rows, err := s.db.Query(`SELECT key, avatar, face_appearance FROM profiles WHERE avatar != '' OR face_appearance != ''`)
 	if err != nil {
 		return Faces{}, err
 	}
@@ -59,7 +59,7 @@ func (s *Store) Faces() (Faces, error) {
 			f.Glyphs[k] = g
 		}
 		if role != "" {
-			f.Roles[k] = role
+			f.Appearances[k] = role
 		}
 	}
 	if err := rows.Err(); err != nil {

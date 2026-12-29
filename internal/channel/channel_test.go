@@ -11,6 +11,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/activity"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
@@ -251,6 +252,7 @@ func TestUpgradeCachedNames(t *testing.T) {
 // Agent names belong to a node. An explicit channel nickname stays in its channel.
 func TestSubscriptions(t *testing.T) {
 	s, r, st := rig(t)
+	names := namepool.New(st)
 	for _, id := range []string{"a", "b", "c"} {
 		r.blocks[id] = nil
 		if _, err := st.Show("claude", id); err != nil {
@@ -292,14 +294,17 @@ func TestSubscriptions(t *testing.T) {
 	if len(ms) != 3 || ms[0].Member != Everyone || ms[1].Session != "b" || ms[2].Nick != "" || ms[2].Session != "a" || ms[2].Shown() != "Opus 5.5" {
 		t.Fatalf("members: %+v", ms)
 	}
-	if err := s.SetName("b", "Rin"); err != nil {
+	if err := names.Rename("b", "Rin", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetName("a", "rin"); !errors.Is(err, ErrNickTaken) || s.Name("a") != "" {
+	if err := names.Rename("a", "rin", false); !errors.Is(err, ErrNickTaken) || s.Name("a") != "" {
 		t.Fatalf("duplicate name: %v", err)
 	}
-	if err := s.SetName("a", "Haku"); err != nil {
+	if err := names.Rename("a", "Haku", false); err != nil {
 		t.Fatal(err)
+	}
+	if got := s.ShownIn("x", "a"); got != "Haku" {
+		t.Fatalf("cached name after rename: %q", got)
 	}
 	if _, err := s.Join("y", "a", EveryoneOn, "", false); err != nil {
 		t.Fatal(err)
@@ -313,11 +318,14 @@ func TestSubscriptions(t *testing.T) {
 	if _, err := s.Join("x", "c", nil, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetMemberNick("x", "c", "RIN"); !errors.Is(err, ErrNickTaken) {
+	if err := names.RenameInChannel("x", "c", s.Name("c"), "RIN", false); !errors.Is(err, ErrNickTaken) {
 		t.Fatalf("taking another name: %v", err)
 	}
-	if err := s.SetMemberNick("x", "c", "Rin-5"); err != nil {
+	if err := names.RenameInChannel("x", "c", s.Name("c"), "Rin-5", false); err != nil {
 		t.Fatal(err)
+	}
+	if got := s.ShownIn("x", "c"); got != "Rin-5" {
+		t.Fatalf("cached nickname after rename: %q", got)
 	}
 	if err := s.Leave("x", ident.AgentOf(st.Node(), "b")); err != nil {
 		t.Fatal(err)
@@ -328,11 +336,14 @@ func TestSubscriptions(t *testing.T) {
 	if _, err := s.Join("x", "b", nil, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetMemberNick("x", "c", ""); err != nil {
+	if err := names.RenameInChannel("x", "c", s.Name("c"), "", false); err != nil {
 		t.Fatal(err)
 	}
 	// One another Iridium runs: its name is that one's, none set here; its name in a channel
 	// here is this one's, as anyone's.
+	if err := st.Keep("far:c", "peer"); err != nil {
+		t.Fatal(err)
+	}
 	s.Far = func(id string) (*api.SessionState, bool) {
 		if id != "c" {
 			return nil, false
@@ -342,13 +353,16 @@ func TestSubscriptions(t *testing.T) {
 	if s.Name("c") != "Haku" || s.ShownIn("x", "c") != "Haku" || s.ShownIn("y", "c") != "Kai" {
 		t.Errorf("another Iridium's: %q %q %q", s.Name("c"), s.ShownIn("x", "c"), s.ShownIn("y", "c"))
 	}
-	if err := s.SetName("c", "Kai"); !errors.Is(err, ErrFarNick) {
+	if err := names.Rename("c", "Kai", false); !errors.Is(err, ErrFarNick) {
 		t.Errorf("set here: %v", err)
 	}
-	if err := s.SetMemberNick("x", "c", "Mio"); err != nil || s.ShownIn("x", "c") != "Mio" {
+	if err := names.RenameInChannel("x", "c", s.Name("c"), "Mio", false); err != nil || s.ShownIn("x", "c") != "Mio" {
 		t.Errorf("its name here: %v", err)
 	}
 	s.Far = nil
+	if err := st.ForgetKept("far:c"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Leave("x", ident.AgentOf(s.st.Node(), "c")); err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +473,7 @@ func TestLeaveUnsubscribes(t *testing.T) {
 		{Message: &api.MessageTrigger{From: []string{b}, Words: []string{"hey"}}},
 		{Message: &api.MessageTrigger{Words: []string{"all"}}},
 	}
-	if _, err := s.Change("x", a, nil, &on, nil); err != nil {
+	if _, err := s.Change("x", a, &on, nil); err != nil {
 		t.Fatal(err)
 	}
 	froms := func() string {

@@ -1005,7 +1005,7 @@ func (w *accessWorld) wakeNone(t *testing.T, chs ...string) {
 		}
 		for _, m := range ms {
 			if m.Agent() {
-				if _, err := w.l.s.ch.Change(ch, m.Member, nil, &none, nil); err != nil {
+				if _, err := w.l.s.ch.Change(ch, m.Member, &none, nil); err != nil {
 					t.Fatal(err)
 				}
 			}

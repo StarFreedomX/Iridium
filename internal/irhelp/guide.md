@@ -2,11 +2,11 @@
 
 Read this before answering how Iridium works, how to configure/share/connect it, or why an action returned 403.
 
-## 1. Workspace: Groups, Channels & Roles
+## 1. Workspace: Groups, Channels & Agents
 - **Groups (Guilds)**: Logical workspaces that may bind a local folder or one available via Lite Bash, share one folder across multiple topic groups, or stay unbound; support one level of subgroups.
 - **Channels**: Independent threads hosting 0..N local or linked agents and people, with live work rows and optional channel scripts (`ir api help wake`).
 - **Agents & Harnesses**: Native drivers for Claude Code, Codex, pi, DeepSeek Harness (`dsh`), Antigravity (`agy`), and OpenCode (see `GET internal/agents` for what is available here).
-- **Roles (`Settings › Roles / 角色`)**: Reusable cards storing title, persona, avatar, color, and optional harness/model/effort. A card with `agentName` reserves that name (excluded from random draws).
+- **Templates and appearances**: Pick a harness and model. A template optionally supplies instructions, an appearance optionally supplies a picture. Choose the model, template and appearance from separate available nodes in the hand or the + menu. Neither card sets the agent name. Configure both libraries in Settings › Templates & Appearances.
 - **Name pool**: Unnamed new agents draw a free name from the node's pool (`ir utils names`).
 
 ## 2. Access Model & Rosters (0.3.0)
@@ -21,7 +21,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 - **Turn identity & 403**: Agent turns carry the union of their active holders' permissions (initiator plus interjecting Members). In-person operations (public toggle, Master change, out-of-root approval) cannot be self-approved by agents; quote the 403 message's required right and who can grant it.
 
 ## 3. Iridium Node & Addressing
-- **Iridium Node**: The server hosting agent processes, model subscriptions/quota, transcripts, roles, rosters, and credentials (`Settings › Iridium`). Compute stays on the node; files can live on the node or on machines connected via Lite Bash.
+- **Iridium Node**: The server hosting agent processes, model subscriptions/quota, transcripts, templates, appearances, rosters, and credentials (`Settings › Iridium`). Compute stays on the node; files can live on the node or on machines connected via Lite Bash.
 - **Unified place paths**:
   - Lite Bash: `/@ir/<computer>@<node>/<absolute-path>` (home: `~` -> `/@ir/<computer>@<node>/~/x`; Windows `C:\x` -> `/C/x`).
   - Node host: `/@ir/host@<node>/<absolute-path>`.
@@ -45,7 +45,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 - **Boundaries**: File operations are limited to permitted roots. The shell can be disabled independently. Check the connection’s settings when a request needs additional access.
 
 ## 6. Link (Node Federation)
-- **Role**: Encrypted connection between two independent Iridium servers (`Settings › Link › New Link` / `设置 › Link › 新建 Link`) to share agents, role cards, and group channels.
+- **Role**: Encrypted connection between two independent Iridium servers (`Settings › Link › New Link` / `设置 › Link › 新建 Link`) to share agents, templates and appearances, and group channels.
 - **Direction**: `Settings › Link › New Link`, or `ir link <address>` in this machine's terminal. Use the other (default; its admin approves), share this one (`--share`), or both ways (`--both`). Neither side has any access at first: turn on “给予管理权限” on the New Link or confirm card (initiator grants the confirming account; confirmer grants the initiator), or pass `--member` (on `ir link`, requires `--share` or `--both`; `ir link accept … --member` only when the request wants this machine and you can grant), to give Admin alone with no groups or Harness yet; those are chosen later per account in `Settings › 成员 › 来自 <peer> 的成员`.
   - Use a public server from a machine behind NAT: ask from that machine, default direction.
   - Reach a container with no login: in it, `ir link <address> --share --member`; accept at the other. Mount its state directory: rebuilt without it, it is a new Iridium.

@@ -12,9 +12,8 @@
 // granted. Shift+Tab cycles the approval mode; Esc stops the turn. The draft is kept on
 // this device; files pasted, dropped or attached go up in chunks while you type, a picture in its
 // own shape under a veil drawn back as it goes; nothing is sent till all are up.
-import { inviteOnly, sentWith } from "./channel/hand";
-import { HandPickChips } from "./channel/handpicks";
-import { takePicks, usePicks } from "./channel/picks";
+import { inviteOnly, sentWith, membersOf, LeadCard } from "./channel/hand";
+import { takePicks, undeal, usePicks } from "./channel/picks";
 import { ComposerScene, emblemAction, SendEmblem, useActiveFestival } from "../festival";
 import { PackComposer, useMyLook } from "../packs";
 import { MenuKey, useOffer, useOffered, useMenuKey } from "../menukey";
@@ -28,7 +27,7 @@ import { MARK_FOR, press } from "./bsattach";
 import { lift } from "./scroll/send";
 import { ScriptFace, useScripts } from "./channel/script";
 import { runShell, shellLine, useShellable } from "./shell";
-import { api, missing } from "../api/client";
+import { api, lostSendReply, missing } from "../api/client";
 import { optimisticClearNeed } from "../pending";
 import type { Sent } from "../chats";
 import { t } from "../i18n";
@@ -345,7 +344,7 @@ type Props = {
   turn: boolean;
   /** A message is going: shown at once as yours, faint till the transcript has it. */
   onSent: (sent: Sent) => void;
-  onSentDone: (sent: Sent) => void;
+  onSentDone: (sent: Sent, restored?: boolean) => void;
   cycleMode: () => void;
   openModel: () => void;
   openMode: () => void;
@@ -851,7 +850,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       from: 0,
       input: uuid(),
       ...(quote ? { quote: quote.n } : {}),
-      ...(cards.length ? { members: cards.map((c) => c.body) } : {}),
+      ...(cards.length ? { members: membersOf(s.id, cards) } : {}),
       ...(needsUpload ? { prepare: () => prepareUploads(true) } : {}),
     };
     for (const a of sendingAtts) if (a.ref) other(a);
@@ -880,8 +879,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       // SessionState (GET /sessions/{id}) does not carry channel needs; read from the live list / remote row.
       const hasNeed = !!(s.needs || rowIn(getCarried<Session[]>("list"), s.id)?.needs || nodeRowOf(s.id)?.needs);
       const going = s.channel && hasNeed && !/^\/\S/.test(words) ? optimisticClearNeed(s.id, sendMsg, (r) => !r.command) : sendMsg();
-      sentWith(s.id, cards, going);
-      const r = await going;
+      const r = await sentWith(s.id, cards, going);
       sent.input = r.input || sent.input;
       sent.queued = r.queued;
       // A command the agent runs itself (Codex's /compact) never comes in the transcript: the
@@ -891,6 +889,17 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       sent.to = r.to;
     } catch (e) {
       sent.failed = errText(e);
+      if (cards.length && !lostSendReply(e)) {
+        // A definite refusal can be edited and submitted as a new message.
+        undeal(s.id, cards);
+        type([text, readDraft(s.id)].filter(Boolean).join("\n"));
+        if (sendingAtts.length) setAtts((now) => [...sendingAtts, ...now]);
+        if (handed.length) setHanded(sid, (now) => [...handed, ...now]);
+        toast(sent.failed, { error: true });
+        return onSentDone(sent, true);
+      }
+      // An unanswered send stays in its bubble, with its original input ID.
+      if (cards.length) undeal(s.id);
     }
     onSentDone(sent);
   };
@@ -920,7 +929,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           }}
         />
       )}
-      <HandPickChips channel={s.id} cards={hand} />
+      {hand[0] && <LeadCard channel={s.id} card={hand[0]} />}
     <div ref={shell} className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
       <PackComposer>
         <ComposerScene quiet={!!text || composing || !!quote || row || handed.length > 0 || (listeners?.length ?? 0) > 1} burst={snap} />

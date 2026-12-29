@@ -290,13 +290,13 @@ const zh: GuideContent = {
       id: "home",
       title: "Iridium 能做什么",
       tag: "功能全景",
-      summary: "频道协作、角色卡、工作行追踪、文件与终端、公网访问与多端入口。",
-      highlights: ["多 Agent 频道", "角色卡预设", "全端同步"],
+      summary: "频道协作、模板与外观、工作行追踪、文件与终端、公网访问与多端入口。",
+      highlights: ["多 Agent 频道", "模板与外观", "全端同步"],
       lead: "把不同平台的编程 Agent 放进同一套频道、工作目录与权限体系中协同工作，过程全程透明、状态多端实时同步。",
-      actions: [{ target: "roles", label: "前往「设置 › 角色」" }],
+      actions: [{ target: "roles", label: "前往「设置 › 模板与外观」" }],
       sections: [
         {
-          title: "频道、群组与角色卡",
+          title: "频道、群组、模板与外观",
           points: [
             {
               title: "频道协作",
@@ -307,8 +307,8 @@ const zh: GuideContent = {
               detail: "群组用于组织一组主题频道，可绑定本机、Link 节点或轻量 Bash 连接的工作目录（同一目录可建多个群组，也可不绑目录），支持一级子群组。",
             },
             {
-              title: "角色卡预设",
-              detail: "把 Agent 种类、模型、思考强度、头像与系统设定保存为角色卡，新建会话或邀请时一键复用；未命名的 Agent 自动从节点命名池取名。",
+              title: "模板与外观",
+              detail: "从下排选模型放到上排，点 Agent 卡给它选模板和外观。模板带入系统设定，外观只换头像。点名字可以改称呼。",
             },
           ],
         },
@@ -418,7 +418,7 @@ const zh: GuideContent = {
       id: "node",
       title: "Iridium 节点",
       tag: "计算节点",
-      summary: "运行 Agent、承载订阅与额度的核心服务端，负责会话、频道、角色卡与凭据。",
+      summary: "运行 Agent、承载订阅与额度的核心服务端，负责会话、频道、模板、外观与凭据。",
       highlights: ["算力与工作区分离", "地点 host@<节点>"],
       lead: "每个运行中的 Iridium 实例都是一台独立的计算节点：Agent 在哪里运行、消耗哪里的模型订阅与额度，就由节点决定。",
       actions: [{ target: "ir", label: "前往「设置 › Iridium」" }],
@@ -426,7 +426,7 @@ const zh: GuideContent = {
         {
           title: "什么是计算节点",
           text: [
-            "节点是实际运行 Iridium 服务端的机器。所有 Agent 进程都在节点上启动与执行，使用的是这台机器上登录的订阅账号、API 额度与本地算力；会话记录、频道、角色卡、权限名单与凭据也由节点统一托管。",
+            "节点是实际运行 Iridium 服务端的机器。所有 Agent 进程都在节点上启动与执行，使用的是这台机器上登录的订阅账号、API 额度与本地算力；会话记录、频道、模板与外观、权限名单与凭据也由节点统一托管。",
             "Agent 可以在节点上运行，通过 Link 或轻量 Bash 连接读写另一台机器上的文件。",
           ],
         },
@@ -439,7 +439,7 @@ const zh: GuideContent = {
             },
             {
               title: "多节点 Link 协同",
-              detail: "不同机器或不同团队成员各自运行节点，通过 Link 互借 Agent、角色卡与订阅额度，在同一个频道里配合工作。",
+              detail: "不同机器或不同团队成员各自运行节点，通过 Link 互借 Agent 与订阅额度，在同一个频道里配合工作。",
             },
           ],
         },
@@ -527,7 +527,7 @@ const zh: GuideContent = {
       id: "link",
       title: "Link",
       tag: "跨节点互联",
-      summary: "连接另一台独立运行的 Iridium 节点，跨节点共享 Agent、角色卡、群组频道与文件。",
+      summary: "连接另一台独立运行的 Iridium 节点，跨节点共享 Agent、群组频道与文件。",
       highlights: ["双向互联", "跨节点共享 Agent", "互借额度"],
       lead: "Link 把两台独立运行的 Iridium 节点连在一起。对方节点上的成员与 Agent 直接作为协作方进入当前界面，无需在对方节点重新注册账号。",
       actions: [{ target: "new:link", label: "新建 Link" }],
@@ -536,8 +536,8 @@ const zh: GuideContent = {
           title: "可以共享什么",
           points: [
             {
-              title: "Agent 与角色卡",
-              detail: "对方共享的 Agent 与角色卡可直接邀请进本地频道，@ 唤醒、查看工作行、中断或切换模型均与本机一致。",
+              title: "邀请远端 Agent",
+              detail: "对方共享的 Agent 可直接邀请进本地频道，@ 唤醒、查看工作行、中断或切换模型均与本机一致。",
             },
             {
               title: "群组、频道与工作目录",
@@ -897,13 +897,13 @@ const en: GuideContent = {
       id: "home",
       title: "What Iridium does",
       tag: "Overview",
-      summary: "Channels, role cards, work traces, files and terminals, external access and every client.",
-      highlights: ["Multi-agent channels", "Role presets", "Every device"],
+      summary: "Channels, templates and appearances, work traces, files and terminals, external access and every client.",
+      highlights: ["Multi-agent channels", "Templates and appearances", "Every device"],
       lead: "Bring coding agents from different providers into one set of channels, workspaces and permissions—transparent in progress and synced everywhere.",
-      actions: [{ target: "roles", label: "Open Settings › Roles" }],
+      actions: [{ target: "roles", label: "Open Settings › Templates & appearances" }],
       sections: [
         {
-          title: "Channels, groups and role cards",
+          title: "Channels, groups, templates and appearances",
           points: [
             {
               title: "Shared channels",
@@ -914,8 +914,8 @@ const en: GuideContent = {
               detail: "Groups organize channels and optionally bind a folder on this host, a Link node, or a Lite Bash connection (multiple groups can share one folder, or stay unbound), with one level of subgroups.",
             },
             {
-              title: "Role cards",
-              detail: "Save an agent kind, model, reasoning effort, avatar and system prompt as a reusable preset for starting or inviting agents in one click; unnamed agents draw from the node's name pool.",
+              title: "Templates and appearances",
+              detail: "Pick a model, then select its agent card to apply a prompt template or an avatar. Click the name to change it.",
             },
           ],
         },
@@ -1033,7 +1033,7 @@ const en: GuideContent = {
         {
           title: "What a compute node is",
           text: [
-            "A node is the machine running the Iridium server. Agent processes run on that machine using its logged-in subscriptions, API quota and compute; sessions, channels, role cards, access rosters and credentials live there too.",
+            "A node is the machine running the Iridium server. Agent processes run on that machine using its logged-in subscriptions, API quota and compute; sessions, channels, templates and appearances, access rosters and credentials live there too.",
             "Agents can run on one node and work on files elsewhere over Link or Lite Bash.",
           ],
         },
@@ -1046,7 +1046,7 @@ const en: GuideContent = {
             },
             {
               title: "Multi-node Link federation",
-              detail: "Run separate nodes across machines or teammates, then Link them to share agents, role cards and quota inside the same channels.",
+              detail: "Run separate nodes across machines or teammates, then Link them to share agents and quota inside the same channels.",
             },
           ],
         },
@@ -1133,7 +1133,7 @@ const en: GuideContent = {
       id: "link",
       title: "Link",
       tag: "Node federation",
-      summary: "Connect another independent Iridium node to share agents, role cards, group channels and files.",
+      summary: "Connect another independent Iridium node to share agents, group channels and files.",
       highlights: ["Two-way federation", "Cross-node agents", "Shared quota"],
       lead: "Link connects two independent Iridium nodes. Members and agents from the peer node appear directly in your workspace with no separate account required there.",
       actions: [{ target: "new:link", label: "New Link" }],
@@ -1142,7 +1142,7 @@ const en: GuideContent = {
           title: "What can be shared",
           points: [
             {
-              title: "Agents and role cards",
+              title: "Inviting a remote agent",
               detail: "Invite the peer's shared agents into local channels: @ them, inspect work lines, stop turns or switch models just like local agents.",
             },
             {

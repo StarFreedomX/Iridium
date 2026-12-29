@@ -89,7 +89,7 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 	}
 	// An agent is driven by the Iridium of its own computer alone (kumo, 2026-12-04): none is
 	// started at another one from here.
-	if machine != "" && (req.Agent != "" || req.Role != "") {
+	if machine != "" && (req.Agent != "" || req.Template != "" || req.Appearance != "") {
 		return fmt.Errorf("%w: agents run on this Iridium's own computer, not at %s: its own Iridium offers them here by a server connection (docs/link.md)", session.ErrBadRequest, machine)
 	}
 	own := hasBase && bm == machine

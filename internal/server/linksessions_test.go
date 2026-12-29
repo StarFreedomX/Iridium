@@ -299,11 +299,7 @@ func TestFarMember(t *testing.T) {
 	}
 }
 
-// One of A's roles added in a channel of B's own, as B's + panel adds it: listed at B as A lists
-// it (GET internal/roles?node=), started at A as a session of A's own started as that role is (its
-// model, copy of its persona). A role of a kind A does not share: refused there. Its
-// card and its face read and changed from B are A's, none kept at B.
-func TestFarMemberRole(t *testing.T) {
+func TestFarMemberCards(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	_, node := pairBoth(t, a, b)
@@ -315,19 +311,15 @@ func TestFarMemberRole(t *testing.T) {
 		}
 		a.s.publishLinkAccess(lid)
 	}
-	var role, other api.Role
-	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Sora", Agent: api.AgentClaude, Model: "haiku", Persona: "quiet"}}, &role)
-	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Kai", Agent: api.AgentCodex, Persona: "brisk"}}, &other)
-	var roles []api.Role
-	b.want(200, "web", "GET", "/v1/internal/roles?node="+url.QueryEscape(node), nil, &roles)
-	if !slices.ContainsFunc(roles, func(r api.Role) bool { return r.ID == role.ID && r.Model == "haiku" }) {
-		t.Fatalf("A's roles at B: %+v", roles)
-	}
+	var role api.Template
+	b.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Review", Persona: "quiet"}, &role)
+	var app api.Appearance
+	b.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cake", Avatar: "🧁"}, &app)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	own := b.agentOf(ch)
 	var ms api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Role: role.ID, Nick: "sora-1"}, &ms)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Template: role.ID, Appearance: app.ID, Model: "haiku", Nick: "sora-1"}, &ms)
 	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
 	if i < 0 || ms.Members[i].Node != node {
 		t.Fatalf("members: %+v", ms.Members)
@@ -337,23 +329,15 @@ func TestFarMemberRole(t *testing.T) {
 	if err != nil || st.Pick != "haiku" {
 		t.Fatalf("its model at A: %+v %v", st, err)
 	}
-	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "quiet" {
+	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "quiet" || p.Avatar != "🧁" {
 		t.Fatalf("its persona at A: %q", p.Persona)
 	}
-	if code := b.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Role: other.ID}, nil); code != 400 {
-		t.Fatalf("a role of a kind not shared: %d", code)
-	}
-
 	// Its card at B is A's, where it runs (sessions.Sessions.Card): read, changed, kept as a role.
 	member := ident.AgentOf(b.s.self, far)
 	var card api.MemberCard
 	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
 	if card.Persona != "quiet" || card.Role != role.Name {
 		t.Fatalf("its card at B: %+v", card.Profile)
-	}
-	// Switching the live card observes the same offer as launching it.
-	if code := b.do("web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Role: &other.ID}, nil); code != 400 {
-		t.Fatalf("switched to an unshared template: %d", code)
 	}
 	loud, name, glyph := "loud", "Sora", "🌸"
 	b.want(200, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name, Persona: &loud, Avatar: &glyph}, nil)
@@ -375,23 +359,13 @@ func TestFarMemberRole(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" {
 		t.Fatalf("its face at B: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
-	var kept api.Role
-	b.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: far}, &kept)
-	if kept.Persona != "loud" || kept.Model != "haiku" {
-		t.Fatalf("its role kept at B: %+v", kept)
-	}
-
-	// Local caller's recent use of A's role and kind is overlaid on GET internal/roles?node= and
-	// returned by GET internal/roles?used=kinds, isolated per caller.
-	var afterRoles []api.Role
-	b.want(200, "web", "GET", "/v1/internal/roles?node="+url.QueryEscape(node), nil, &afterRoles)
-	roleIdx := slices.IndexFunc(afterRoles, func(r api.Role) bool { return r.ID == role.ID })
-	otherIdx := slices.IndexFunc(afterRoles, func(r api.Role) bool { return r.ID == other.ID })
-	if roleIdx < 0 || afterRoles[roleIdx].Used <= 0 || (otherIdx >= 0 && afterRoles[otherIdx].Used != 0) {
-		t.Fatalf("overlaid role uses at B: %+v", afterRoles)
+	var kept api.Template
+	b.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Session: far}, &kept)
+	if kept.Persona != "loud" {
+		t.Fatal(kept)
 	}
 	var kindUses map[string]int64
-	b.want(200, "web", "GET", "/v1/internal/roles?used=kinds", nil, &kindUses)
+	b.want(200, "web", "GET", "/v1/internal/model-uses?used=kinds", nil, &kindUses)
 	if kindUses[node+"/claude"] <= 0 {
 		t.Fatalf("far kind uses at B: %+v", kindUses)
 	}
@@ -405,28 +379,8 @@ func TestFarMemberRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherHdr := http.Header{"Cookie": {(&http.Cookie{Name: webapp.LocalLoginCookie, Value: otherTok}).String()}}
-	// Opening a peer role by its Name (not ID) still normalizes to canonical ID on write so
-	// GET internal/roles?node= overlays Used via the single ID key.
-	var namedRole api.Role
-	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Name: "Mio", Agent: api.AgentClaude, Persona: "calm"}, &namedRole)
-	var byName api.ChannelMembers
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: node, Agent: "claude", Role: namedRole.Name}, &byName)
-	var afterByName []api.Role
-	b.want(200, "web", "GET", "/v1/internal/roles?node="+url.QueryEscape(node), nil, &afterByName)
-	namedAfter := slices.IndexFunc(afterByName, func(r api.Role) bool { return r.ID == namedRole.ID })
-	if namedAfter < 0 || afterByName[namedAfter].Used <= 0 {
-		t.Fatalf("peer role opened by name did not record canonical ID usage: %+v", afterByName)
-	}
-
-	var otherRoles []api.Role
-	if code := b.doWith("bare-web", "GET", "/v1/internal/roles?node="+url.QueryEscape(node), nil, &otherRoles, otherHdr); code != 200 {
-		t.Fatalf("other login roles: %d", code)
-	}
-	if i := slices.IndexFunc(otherRoles, func(r api.Role) bool { return r.ID == role.ID }); i < 0 || otherRoles[i].Used != 0 {
-		t.Fatalf("other login saw caller's role use: %+v", otherRoles)
-	}
 	var otherKindUses map[string]int64
-	if code := b.doWith("bare-web", "GET", "/v1/internal/roles?used=kinds", nil, &otherKindUses, otherHdr); code != 200 {
+	if code := b.doWith("bare-web", "GET", "/v1/internal/model-uses?used=kinds", nil, &otherKindUses, otherHdr); code != 200 {
 		t.Fatalf("other login kind uses: %d", code)
 	}
 	if otherKindUses[node+"/claude"] != 0 {
@@ -933,7 +887,7 @@ func TestFarAskOrigin(t *testing.T) {
 	}
 }
 
-// Another Iridium's agent in a channel here, as one of this one's: renamed and coloured there, as the person here, its state saying them here; archived
+// Another Iridium's agent in a channel here, as one of this one's: renamed there, its state carrying both name and colour here; archived
 // out of the channel and brought back, that Iridium carrying it on for this one again.
 func TestFarAgentCard(t *testing.T) {
 	t.Parallel()
@@ -981,32 +935,15 @@ func TestFarAgentCard(t *testing.T) {
 	if code := b.do("web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Name: &bad}, nil); code != 400 {
 		t.Fatalf("a name that is none: %d", code)
 	}
-	// Its colour: its card's and its row's tag, kept at A alone, said here as A says it.
-	red, blue := api.ColorRed, api.ColorBlue
-	b.want(200, "web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Color: &red}, nil)
-	var card api.Profile
-	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
-	if a.s.st.Overlay(far).Color != string(red) || b.s.st.Overlay(far).Color != "" || card.Color != red {
-		t.Fatalf("colour at A %q, here %q, its card %q", a.s.st.Overlay(far).Color, b.s.st.Overlay(far).Color, card.Color)
+	// The two hosting nodes supply distinct automatic colours to the same channel.
+	var initial api.Profile
+	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &initial)
+	local := b.s.st.SessionColor(own)
+	if len(local) != 7 || len(initial.Color) != 7 || string(initial.Color) == local {
+		t.Fatalf("initial colours: local %q, linked %q", local, initial.Color)
 	}
-	b.want(200, "web", "PATCH", "/v1/internal/sessions/"+far, api.SessionPatch{Color: &blue}, nil)
-	if a.s.st.Overlay(far).Color != string(blue) {
-		t.Fatalf("row's colour at A: %q", a.s.st.Overlay(far).Color)
-	}
-	if st, err := b.s.ss.State(far); err != nil || st.Color != blue {
-		t.Fatalf("B's state: %+v %v", st, err)
-	}
-	// Set at A (its agent's own): here as its state says it.
-	green := api.ColorGreen
-	if err := a.s.patch(context.Background(), far, api.SessionPatch{Color: &green}); err != nil {
-		t.Fatal(err)
-	}
-	a.s.m.Refresh([]string{far})
-	farColor := func() api.Color { st, _ := b.s.ss.State(far); return st.Color }
-	for deadline := time.Now().Add(10 * time.Second); farColor() != green; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("A's colour here: %q", farColor())
-		}
+	if st, err := b.s.ss.State(far); err != nil || st.Color != initial.Color || a.s.st.SessionColor(far) != string(initial.Color) || b.s.st.SessionColor(far) != "" {
+		t.Fatalf("linked colour: state %+v, profile %q, err %v", st, initial.Color, err)
 	}
 
 	// Archived out of the channel: A is done with it; kept here, listed as archived.

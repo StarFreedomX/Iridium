@@ -123,7 +123,6 @@ describe("SettingsWindow with Link drag-to-reorder", () => {
     queryClient.setQueryData(["settings"], settings);
     queryClient.setQueryData(["apps"], apps);
     queryClient.setQueryData(["agents"], []);
-    queryClient.setQueryData(["roles", 0], []);
 
     const putSpy = vi.spyOn(api, "putSettings").mockImplementation(async (patch) => ({ ...settings, linkOrder: patch.linkOrder ?? [] }));
     vi.spyOn(api, "apps").mockImplementation(async () => queryClient.getQueryData<Apps>(["apps"]) ?? apps);

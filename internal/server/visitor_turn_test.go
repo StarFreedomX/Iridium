@@ -125,7 +125,7 @@ func TestVisitorTurnThreeNodeMatrix(t *testing.T) {
 	wantChC := c.s.self + "/" + chc
 	wantAgC := c.s.self + "/" + agc
 
-	// Bound visitor turn: reads/writes C, choices/roles/quota/apps/HERE add far all succeed with real content.
+	// Bound visitor turn: reads/writes C, choices/templates/appearances/quota/apps/HERE add far all succeed with real content.
 	var gl satori.List[satori.Guild]
 	if code, raw := vtSatCall(t, b, asB, "guild.list", map[string]any{}, &gl); code != 200 || !slices.ContainsFunc(gl.Data, func(g satori.Guild) bool { return g.ID == wantGC }) {
 		t.Fatalf("bound guild.list missing %s: %d %s", wantGC, code, raw)
@@ -149,7 +149,8 @@ func TestVisitorTurnThreeNodeMatrix(t *testing.T) {
 		"/v1/internal/channels/" + url.PathEscape(wantChC) + "/members",
 		"/v1/internal/channels/" + url.PathEscape(wantChC) + "/profile",
 		"/v1/internal/channels/" + url.PathEscape(wantChC) + "/scripts",
-		"/v1/internal/roles?node=" + url.QueryEscape(c.s.self),
+		"/v1/internal/templates?node=" + url.QueryEscape(c.s.self),
+		"/v1/internal/appearances?node=" + url.QueryEscape(c.s.self),
 		"/v1/internal/agents/claude/choices?node=" + url.QueryEscape(c.s.self),
 		"/v1/internal/sessions/" + url.PathEscape(wantAgC) + "/quota",
 	} {
@@ -929,8 +930,10 @@ func TestVisitorTurnNodeSettings(t *testing.T) {
 
 	// Bound visitor turn: reads/writes allowed as agent; roster/needs list refused (403); secret queued (202).
 	b.want(200, asBound, "GET", atC+"guilds", nil, nil)
-	b.want(200, asBound, "GET", atC+"roles", nil, nil)
-	b.want(200, asBound, "POST", atC+"roles", map[string]any{"name": "vtrole", "persona": "helper"}, nil)
+	b.want(200, asBound, "GET", atC+"templates", nil, nil)
+	b.want(200, asBound, "POST", atC+"templates", api.NewTemplate{Name: "Review", Persona: "helper"}, nil)
+	b.want(200, asBound, "GET", atC+"appearances", nil, nil)
+	b.want(200, asBound, "POST", atC+"appearances", api.NewAppearance{Name: "Cake", Avatar: "🧁"}, nil)
 	b.want(403, asBound, "GET", atC+"needs", nil, nil)
 	b.want(403, asBound, "PUT", atC+"machines/host/access/"+url.PathEscape(b.s.personID(x1)), full, nil)
 	var asked api.Pending

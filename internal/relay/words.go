@@ -38,9 +38,6 @@ type Facts interface {
 	// Session is what session's agent is told of itself, for the session's ledger to be held to;
 	// false: not known here (another Iridium runs it).
 	Session(session string) (SessionFacts, bool)
-	// AgentColors are the colours of channel ch's agents that have one, by session; false: ch is
-	// not known here (another Iridium's).
-	AgentColors(ch string) (map[string]string, bool)
 	// Computers are the computers the turns of person may use, as session's agent is told them
 	// (docs/inputs.md "电脑"): whom (their name), which; false: none to tell (not a person of
 	// this Iridium's: no one, an app's login, another Iridium's person).
@@ -80,9 +77,8 @@ func (f logFacts) Members(ch string) []assemble.Member { return f.r.agentMembers
 func (f logFacts) ChannelName(ch string) (string, assemble.Member) {
 	return f.r.host.ChannelName(ch), assemble.Member{}
 }
-func (f logFacts) Guild(string) (assemble.Guild, bool)          { return assemble.Guild{}, false }
-func (f logFacts) Session(string) (SessionFacts, bool)          { return SessionFacts{}, false }
-func (f logFacts) AgentColors(string) (map[string]string, bool) { return nil, false }
+func (f logFacts) Guild(string) (assemble.Guild, bool) { return assemble.Guild{}, false }
+func (f logFacts) Session(string) (SessionFacts, bool) { return SessionFacts{}, false }
 func (f logFacts) Computers(string, gate.Identity) (string, []assemble.Computer, bool) {
 	return "", nil, false
 }
@@ -703,12 +699,10 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 			personaChanged = true
 		}
 	}
-	// A ledger predating colour tags has no baseline for a change.
 	if had && l.Color != nil && *l.Color != f.Self.Color {
 		w.Changed = append(w.Changed, assemble.ChangedColor(f.Self.Color))
 	}
-	color := f.Self.Color
-	l.Color = &color
+	l.Color = new(f.Self.Color)
 	compacted := l.Compacted
 	// Re-inject <role> after compaction if the persona was edited since the process's system prompt
 	// was created (KeepsPrompt sessions keep their initial system prompt across resumes).
@@ -844,8 +838,7 @@ func (r *Relay) own(id string, what ...string) {
 		case "persona":
 			l.Persona = now.Persona
 		case "color":
-			color := f.Self.Color
-			l.Color = &color
+			l.Color = new(f.Self.Color)
 		}
 	}
 	if err := r.ledger.PutSessionLedger(id, l); err != nil {

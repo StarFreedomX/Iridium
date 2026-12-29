@@ -361,31 +361,30 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	}
 }
 
-// A Bot's colour: made with one, from a decor card (its agentName, colour and picture, what the
-// request says winning), changed by PUT …/color, gone with the Bot.
-func TestBotColorAndDecor(t *testing.T) {
+// An appearance supplies only the Bot's avatar.
+func TestBotColorAndAppearance(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	pic := botTestPNG(color.RGBA{R: 30, G: 90, B: 200, A: 255})
-	var decor api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{
-		Kind: api.RoleKindDecor, AgentName: "Kobayashi", Color: "blue",
+	var appearance api.Appearance
+	l.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{
+		Name:   "Cake",
 		Avatar: "data:image/png;base64," + base64.StdEncoding.EncodeToString(pic),
-	}}, &decor)
+	}, &appearance)
 
 	var made api.App
-	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Decor: decor.ID}, &made)
-	if made.Name != "Kobayashi" || made.Color != "blue" || made.Avatar == "" {
-		t.Fatalf("Bot from a decor card: %+v", made)
+	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Kobayashi", Appearance: appearance.ID}, &made)
+	if made.Name != "Kobayashi" || made.Color != "" || made.Avatar == "" {
+		t.Fatalf("Bot from an appearance: %+v", made)
 	}
 	if img, _ := l.s.gate().AvatarOf(made.ID); img == nil {
-		t.Fatal("the decor card's picture was not given to the Bot")
+		t.Fatal("the appearance's picture was not given to the Bot")
 	}
 
 	var other api.App
-	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Tohru", Color: "red", Decor: decor.ID}, &other)
+	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Tohru", Color: "red", Appearance: appearance.ID}, &other)
 	if other.Name != "Tohru" || other.Color != "red" {
-		t.Fatalf("name and colour said lose to the card's: %+v", other)
+		t.Fatalf("explicit Bot name or colour lost: %+v", other)
 	}
 	l.want(400, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Kanna", Color: "nope"}, nil)
 

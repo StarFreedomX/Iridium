@@ -167,7 +167,7 @@ func (s *Server) enforce(change accessChange) {
 		if len(keep) == len(on) {
 			continue
 		}
-		if _, err := s.ch.Change(m.Channel, m.Member, nil, &keep, nil); err != nil {
+		if _, err := s.ch.Change(m.Channel, m.Member, &keep, nil); err != nil {
 			s.logf("server: removing cron: %v", err)
 			continue
 		}

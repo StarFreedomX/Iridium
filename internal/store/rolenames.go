@@ -84,12 +84,16 @@ func (s *Store) rolesBefore() (map[string]string, error) {
 // rolesByMemory: session → the name of the one role whose memory (not none) the session holds
 // whole; a session two roles' would fit, or none, is left out.
 func (s *Store) rolesByMemory() (map[string]string, error) {
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='memories'`).Scan(&n); err != nil || n == 0 {
+		return nil, err
+	}
 	type role struct {
 		name string
 		mem  map[string]bool
 	}
 	var roles []role
-	rows, err := s.db.Query(`SELECT r.name, m.owner, m.text FROM roles r JOIN memories m ON m.owner = 'r:' || r.id WHERE r.name != '' ORDER BY m.owner`)
+	rows, err := s.db.Query(`SELECT role_name, owner, text FROM memories WHERE role_name != '' ORDER BY owner`)
 	if err != nil {
 		return nil, err
 	}

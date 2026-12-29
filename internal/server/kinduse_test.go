@@ -96,34 +96,16 @@ func TestKindUseRecentAndModelAvatar(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulate a linked-node role session (farRow.Role != ""): must NOT be backfilled as a bare kind card.
-	farRoleSess := "far-role-1"
-	if err := l.s.st.SetOpener(farRoleSess, meID); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.st.Keep(farPrefix+farRoleSess, `{"app":"starfx","login":"agy","role":"naimao"}`); err != nil {
-		t.Fatal(err)
-	}
-	roleState, _ := json.Marshal(api.SessionState{
-		Session: api.Session{ID: farRoleSess, Agent: api.Agent("agy"), UpdatedAt: 2500},
-		Pick:    "hydrogen",
-		Effort:  "low",
-		Face:    "vrole",
-	})
-	if err := l.s.st.Keep(farStatePrefix+farRoleSess, string(roleState)); err != nil {
-		t.Fatal(err)
-	}
-
 	var recent []api.KindUse
-	l.want(200, "web", "GET", "/v1/internal/roles?used=recent", nil, &recent)
+	l.want(200, "web", "GET", "/v1/internal/model-uses?used=recent", nil, &recent)
 	if len(recent) != 3 {
 		t.Fatalf("expected 3 recent KindUse entries, got %+v", recent)
 	}
 	// Ordered by Used descending: carbon (2000) -> backfilled neon (1500) -> local dsh pro (1000).
-	if recent[0].Node != "starfx" || recent[0].Model != "carbon" || recent[0].Effort != "high" || recent[0].Avatar == "" {
+	if recent[0].Node != "starfx" || recent[0].Model != "carbon" || recent[0].Effort != "high" || recent[0].Avatar != "" {
 		t.Fatalf("unexpected recent[0]: %+v", recent[0])
 	}
-	if recent[1].Node != "starfx" || recent[1].Model != "neon" || recent[1].Effort != "medium" || recent[1].Avatar == "" {
+	if recent[1].Node != "starfx" || recent[1].Model != "neon" || recent[1].Effort != "medium" || recent[1].Avatar != "" {
 		t.Fatalf("unexpected backfilled recent[1]: %+v", recent[1])
 	}
 	if recent[2].Node != "" || recent[2].Agent != api.AgentDsh || recent[2].Model != "pro" || recent[2].Effort != "high" || recent[2].Preset != "ptc" {
@@ -131,14 +113,12 @@ func TestKindUseRecentAndModelAvatar(t *testing.T) {
 	}
 
 	// Deleting a backfilled linked-node KindUse removes it and suppresses backfill via a hidden tombstone.
-	l.want(200, "web", "DELETE", "/v1/internal/roles?node=starfx&agent=agy&model=neon", nil, nil)
+	l.want(200, "web", "DELETE", "/v1/internal/model-uses?node=starfx&agent=agy&model=neon", nil, nil)
 	// Deleting a saved KindUse also removes it and records a hidden tombstone.
-	l.want(200, "web", "DELETE", "/v1/internal/roles?node=starfx&agent=agy&model=carbon", nil, nil)
-	// Hiding a linked-node role card records a role tombstone.
-	l.want(200, "web", "DELETE", "/v1/internal/roles?node=starfx&agent=agy&role=naimao", nil, nil)
+	l.want(200, "web", "DELETE", "/v1/internal/model-uses?node=starfx&agent=agy&model=carbon", nil, nil)
 
 	var afterDelete []api.KindUse
-	l.want(200, "web", "GET", "/v1/internal/roles?used=recent", nil, &afterDelete)
+	l.want(200, "web", "GET", "/v1/internal/model-uses?used=recent", nil, &afterDelete)
 	var active, hidden []api.KindUse
 	for _, u := range afterDelete {
 		if u.Hidden {
@@ -150,8 +130,8 @@ func TestKindUseRecentAndModelAvatar(t *testing.T) {
 	if len(active) != 1 || active[0].Agent != api.AgentDsh || active[0].Model != "pro" {
 		t.Fatalf("expected only local dsh/pro active after deletes, got %+v", active)
 	}
-	if len(hidden) != 3 {
-		t.Fatalf("expected 3 hidden tombstones, got %+v", hidden)
+	if len(hidden) != 2 {
+		t.Fatalf("expected 2 hidden tombstones, got %+v", hidden)
 	}
 
 	// Re-launching carbon explicitly clears its hide tombstone and restores it.
@@ -159,7 +139,7 @@ func TestKindUseRecentAndModelAvatar(t *testing.T) {
 		t.Fatal("noteKindUse restore failed")
 	}
 	var afterRestore []api.KindUse
-	l.want(200, "web", "GET", "/v1/internal/roles?used=recent", nil, &afterRestore)
+	l.want(200, "web", "GET", "/v1/internal/model-uses?used=recent", nil, &afterRestore)
 	foundCarbon := false
 	for _, u := range afterRestore {
 		if u.Node == "starfx" && u.Model == "carbon" {

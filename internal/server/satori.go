@@ -18,8 +18,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -439,7 +437,7 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	// and still wakes the newly invited agents (kumo, 2026-12-13).
 	var beforeWake func()
 	if o.Members != nil {
-		st, err := s.validateBringIn(cl, id, *o.Members)
+		st, err := s.validateBringIn(ctx, cl, id, o.Members)
 		if err != nil {
 			return satori.SendResult{}, err
 		}
@@ -699,7 +697,7 @@ func (b satoriBackend) UserOf(id string) (satori.User, bool) {
 
 // validateBringIn checks setup and permissions for message.create's _data.members before the
 // message is written; returns the channel state when there are agents to invite (nil if empty).
-func (s *Server) validateBringIn(c caller, ch string, setup api.ChannelSetup) (*api.SessionState, error) {
+func (s *Server) validateBringIn(ctx context.Context, c caller, ch string, setup *api.ChannelSetup) (*api.SessionState, error) {
 	if len(setup.People) > 0 || setup.Nick != "" || len(setup.On) > 0 {
 		return nil, fmt.Errorf("%w: message.create's _data.members takes agents only; people: PUT internal/channels/{id}/people", session.ErrBadRequest)
 	}
@@ -726,9 +724,12 @@ func (s *Server) validateBringIn(c caller, ch string, setup api.ChannelSetup) (*
 			}
 		}
 	}
-	for _, a := range setup.Agents {
-		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
-			return nil, fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)
+	if err := s.validateHand(ch, setup.Agents); err != nil {
+		return nil, err
+	}
+	for i := range setup.Agents {
+		if err := s.prepareAgent(ctx, c, ch, &setup.Agents[i]); err != nil {
+			return nil, err
 		}
 	}
 	return st, nil
@@ -750,10 +751,7 @@ func (s *Server) doBringIn(ctx context.Context, c caller, ch string, st *api.Ses
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	for _, a := range setup.Agents {
-		err := s.memberNode(&a)
-		if err == nil {
-			_, _, err = s.inviteAgent(ctx, c, ch, st, a)
-		}
+		_, _, err := s.inviteAgent(ctx, c, ch, st, a)
 		if err != nil {
 			s.notIn(c, ch, a, err)
 		}

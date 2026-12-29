@@ -110,8 +110,7 @@ type GuildOrder struct {
 }
 
 // SessionPatch changes what lies over a session; a field left out stays. Name "" takes the name
-// off. Workspace moves it (0: none), and it is never moved by discovery again. Color "" takes the
-// colour tag off. ByAgent: Name is the session's agent's (ir rename from a session), which does
+// off. Workspace moves it (0: none), and it is never moved by discovery again. Color applies only to channels ("" clears the tag). ByAgent: Name is the session's agent's (ir rename from a session), which does
 // not replace a name the user gave (409) and is cleaned as a title line is. Order: the key it was
 // dragged to among those beside it (Session.Order); 0 takes it off. Archived archives (or brings
 // back) the sessions hung under it too, all the way down. Detach takes it out from under its

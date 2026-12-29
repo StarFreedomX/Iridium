@@ -2,8 +2,10 @@ package server
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,8 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// onlyNames leaves keep alone free in l's pool, every other built-in name reserved by a generic
-// role card of its own.
+// onlyNames leaves keep alone free in l's pool, every other built-in name held by a different active session.
 func onlyNames(t *testing.T, l *live, keep ...string) {
 	t.Helper()
 	var pool api.NamePool
@@ -26,7 +27,11 @@ func onlyNames(t *testing.T, l *live, keep ...string) {
 			if !e.Builtin || slices.Contains(keep, e.Name) {
 				continue
 			}
-			if _, err := tx.Exec(`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES (?, 'Held', ?, '', ?)`, "held-"+e.Name, e.Name, i); err != nil {
+			id := "pool-" + strconv.Itoa(i)
+			if _, err := tx.Exec(`INSERT INTO shown(agent,session,shown,size,quiet_until,at) VALUES ('claude',?,1,0,0,0)`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO agent_names(session,name) VALUES (?,?)`, id, e.Name); err != nil {
 				return err
 			}
 		}
@@ -64,19 +69,15 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 
 	// Creating a channel agent draws a free name; few being left, it is asked to add names, and
 	// not to name itself.
-	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-auto"); err != nil {
-		t.Fatal(err)
+	l.s.ch.GiveName = nil
+	create := func() string {
+		return l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}))
 	}
-	if err := l.s.assignPoolNameAndColor("sess-auto", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
-		t.Fatal(err)
-	}
-	if got := l.s.ch.Name("sess-auto"); got != "FallbackStar" && got != "Sakura" {
+	first := create()
+	if got := l.s.ch.Name(first); got != "FallbackStar" && got != "Sakura" {
 		t.Fatalf("drawn %q", got)
 	}
-	if got := l.s.st.Overlay("sess-auto").Color; got == "" {
-		t.Fatalf("expected auto-assigned color")
-	}
-	led, ok := l.s.st.SessionLedger("sess-auto")
+	led, ok := l.s.st.SessionLedger(first)
 	if !ok || !slices.ContainsFunc(led.Notes, func(s string) bool {
 		return strings.Contains(s, "--node "+pool.Node) && !strings.Contains(s, "PATCH internal/self")
 	}) {
@@ -90,22 +91,12 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if rm.Removed != 1 || !slices.Equal(rm.Builtin, []string{"sakura"}) || rm.Total != pool.Total {
 		t.Fatalf("remove: %+v", rm)
 	}
-	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-x"); err != nil {
-		t.Fatal(err)
+	create()
+	empty := create()
+	if got := l.s.ch.Name(empty); got != "" {
+		t.Fatalf("empty pool: %q", got)
 	}
-	if err := l.s.assignPoolNameAndColor("sess-x", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-empty"); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
-		t.Fatal(err)
-	}
-	if got := l.s.ch.Name("sess-empty"); got != "" {
-		t.Fatalf("expected empty pool to leave agent unnamed for self-naming, got %q", got)
-	}
-	ledEmpty, ok := l.s.st.SessionLedger("sess-empty")
+	ledEmpty, ok := l.s.st.SessionLedger(empty)
 	if !ok || !slices.ContainsFunc(ledEmpty.Notes, func(s string) bool {
 		return strings.Contains(s, "PATCH internal/self name=<name>") && strings.Contains(s, "--node "+pool.Node)
 	}) {
@@ -113,67 +104,175 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	}
 }
 
-// A role's agentName is its agents' name and no draw's; taken by another, a start is refused
-// (409 nick_taken), as is a nick taken. A role change on a live agent copies the card's label and
-// persona, and keeps the agent's name and colour.
-func TestRolePoolIdentity(t *testing.T) {
+// With all built-ins taken, the only suggestion is the custom name. Asking
+// for a different name must leave it free until the agent chooses it.
+func TestNameConflictSuggestions(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	onlyNames(t, l)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "Keeper"})
+	id := l.agentOf(ch)
+	l.want(200, "web", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"OnlyCustom"}}, nil)
+	var refusal api.Error
+	l.want(409, "agent-in:"+id, "PATCH", "/v1/internal/self", api.ProfilePatch{Name: strp("Hina")}, &refusal)
+	if refusal.Code != "nick_taken" || !strings.Contains(refusal.Message, "OnlyCustom") {
+		t.Fatalf("name conflict: %+v", refusal)
+	}
+	// A rejected nickname must not turn off the agent's existing wake rule.
+	member := ident.AgentOf(l.s.self, id)
+	before, _ := l.s.memberRow(ch, member)
+	refusal = api.Error{}
+	l.want(409, "agent-in:"+id, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("Hina"), On: &[]api.Trigger{}}, &refusal)
+	after, _ := l.s.memberRow(ch, member)
+	if refusal.Code != "nick_taken" || !strings.Contains(refusal.Message, "OnlyCustom") || before.Triggers != after.Triggers {
+		t.Fatalf("nickname conflict: %+v; triggers %q -> %q", refusal, before.Triggers, after.Triggers)
+	}
+	var pool api.NamePool
+	l.want(200, "web", "GET", "/v1/internal/utils/names", nil, &pool)
+	if pool.Free != 1 || l.s.ch.Name(id) != "Keeper" {
+		t.Fatalf("after suggestions: %d free, name %q", pool.Free, l.s.ch.Name(id))
+	}
+}
+
+// The node hosting the agent checks its name and supplies the choices,
+// even when the caller and the channel are elsewhere.
+func TestLinkedNameConflictSuggestions(t *testing.T) {
+	t.Parallel()
+	host, room := start(t), start(t)
+	_, node := pairBoth(t, host, room)
+	onlyNames(t, host)
+	host.want(200, "web", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"HostOnly"}}, nil)
+	ch := room.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(room.work), Nick: "Caller"})
+	own := room.agentOf(ch)
+	var ms api.ChannelMembers
+	room.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Nick: "Guest"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 {
+		t.Fatal("missing linked agent")
+	}
+	path := "/v1/internal/members/" + url.PathEscape(ms.Members[i].Member)
+	var refusal api.Error
+	room.want(409, "agent-in:"+own, "PATCH", path, api.ProfilePatch{Name: strp("Hina")}, &refusal)
+	if refusal.Code != "nick_taken" || !strings.HasSuffix(refusal.Message, "Suggestions: HostOnly") {
+		t.Fatalf("remote conflict: %+v", refusal)
+	}
+	room.want(409, "web", "PATCH", path, api.ProfilePatch{Name: strp("Hina")}, &refusal)
+	if refusal.Code != "nick_taken" || strings.Contains(refusal.Message, "Suggestions:") {
+		t.Fatalf("person's conflict: %+v", refusal)
+	}
+}
+
+// Reusing a picture or a template never claims its name.
+func TestIndependentAgentIdentity(t *testing.T) {
+	l := start(t)
+	l.s.ch.GiveName = nil
+	onlyNames(t, l, "Hina", "Sakura")
+	var tpl api.Template
+	var face api.Appearance
+	l.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Hina", Persona: "review changes"}, &tpl)
+	l.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Hina", Avatar: "🧁"}, &face)
+	var pool api.NamePool
+	l.want(200, "web", "GET", "/v1/internal/utils/names", nil, &pool)
+	if pool.Free != 2 {
+		t.Fatal("cards reserved a name")
+	}
+	req := api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude, Model: "haiku", Template: tpl.ID, Appearance: face.ID, Nick: "Hina"}
+	first := l.agentOf(l.create(200, "web", req))
+	if got := l.createFault(409, "web", req); got != "nick_taken" {
+		t.Fatal(got)
+	}
+	req.Nick = ""
+	second := l.agentOf(l.create(200, "web", req))
+	for id, want := range map[string]string{first: "Hina", second: "Sakura"} {
+		a := l.s.selfText(id)
+		if a.Name != want || a.Role != "Hina" || a.Persona != "review changes" || len(a.Color) != 7 || l.s.st.Profile(store.ChannelProfileKey(id)).FaceAppearance != face.ID {
+			t.Fatalf("unexpected card %+v", a)
+		}
+	}
+}
+
+// A partial local grant can preview a linked model without naming the
+// local channel. A shared channel can reach both its host and that host's peers.
+func TestHandPreviewsAtRuntime(t *testing.T) {
+	t.Parallel()
+	entry, host, peer := start(t), start(t), start(t)
+	node, ch, _ := remoteRoom(t, host, entry)
+	target := pairBothNamed(t, peer, host, "Channel", "Peer")
+	onlyNames(t, host, "Hina")
+	onlyNames(t, peer, "Sakura")
+	login := entry.addGuest("picker")
+	group, err := entry.s.st.AddWorkspace("local", entry.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := entry.s.setHostAccess(login, store.Access{Guilds: []int64{group}}); err != nil {
+		t.Fatal(err)
+	}
+	preview := func(user, query, want string) api.Color {
+		t.Helper()
+		var name api.NamePreview
+		var color api.ColorPreview
+		if status := entry.asLogin(entry.s.webToken, user, "GET", "/v1/internal/name-preview?"+query, nil, &name); status != 200 || name.Name != want {
+			t.Fatalf("name at %s: %d %+v", query, status, name)
+		}
+		if status := entry.asLogin(entry.s.webToken, user, "GET", "/v1/internal/color-preview?"+query, nil, &color); status != 200 || color.Color == "" {
+			t.Fatalf("colour at %s: %d %+v", query, status, color)
+		}
+		return color.Color
+	}
+	preview(login, "node="+node, "Hina")
+	via := node + "/" + ch
+	preview(entry.s.meID(), "channel="+url.QueryEscape(via), "Hina")
+	color := preview(entry.s.meID(), "channel="+url.QueryEscape(via)+"&node="+target, "Sakura")
+	var ms api.ChannelMembers
+	entry.want(200, "web", "POST", "/v1/internal/channels/"+url.PathEscape(via)+"/members", api.NewMember{Agent: api.AgentClaude, Node: target, PreviewNick: "sakura", PreviewColor: color}, &ms)
+	id := host.agentOf(ch)
+	if peer.s.ch.Name(id) != "Sakura" || peer.s.agentColors.Get(id) != color {
+		t.Fatalf("preview changed: %s %s", peer.s.ch.Name(id), peer.s.agentColors.Get(id))
+	}
+}
+
+// A preview is a preference. An explicit name is a claim.
+func TestHandPreviewTaken(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.s.ch.GiveName = nil
-	const names = "/v1/internal/utils/names"
-	const roles = "/v1/internal/roles"
 	onlyNames(t, l, "Hina", "Sakura")
-	var role api.Role
-	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: "Review", Agent: api.AgentClaude, AgentName: "Hina", Color: "#7BD", Persona: "review changes"}}, &role)
-	first := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
-	a := l.s.selfText(first)
-	if a.Name != "Hina" || a.Color != "#77bbdd" {
-		t.Fatalf("from the role: %+v", a)
+	var name api.NamePreview
+	var color api.ColorPreview
+	l.want(200, "web", "GET", "/v1/internal/name-preview?exclude=sakura", nil, &name)
+	l.want(200, "web", "GET", "/v1/internal/color-preview", nil, &color)
+	if name.Name != "Hina" || color.Color == "" {
+		t.Fatalf("preview: %+v %+v", name, color)
 	}
-	if !strings.Contains(a.Section("self"), `name="Hina" color="#77bbdd" role="Review"`) ||
-		!strings.Contains(a.Section("role"), "<role name=\"Review\">\nreview changes\n</role>") {
-		t.Fatalf("initial prompt: %s %s", a.Section("self"), a.Section("role"))
+	l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: name.Name})
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	path := "/v1/internal/channels/" + ch + "/members"
+	card := api.NewMember{Agent: api.AgentClaude, Nick: name.Name, PreviewNick: name.Name, PreviewColor: color.Color}
+	var refusal api.Error
+	l.want(409, "web", "POST", path, card, &refusal)
+	if refusal.Code != "nick_taken" {
+		t.Fatal(refusal)
 	}
-	if got := l.createFault(409, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}); got != "nick_taken" {
-		t.Fatalf("second start of the role: %q", got)
+	card.Nick = ""
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", path, card, &ms)
+	id := l.agentOf(ch)
+	m, ok := l.s.memberRow(ch, ident.AgentOf(l.s.self, id))
+	if !ok || l.s.ch.Name(id) != "Sakura" || l.s.agentColors.Get(id) != color.Color || !slices.ContainsFunc(m.On(), func(on api.Trigger) bool { return on.Message != nil && slices.Contains(on.Message.From, ms.Me) }) {
+		t.Fatalf("redrawn lead: %+v", m)
 	}
-	if got := l.createFault(409, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude, Nick: "hina"}); got != "nick_taken" {
-		t.Fatalf("taken nick: %q", got)
+	card.Nick = "HandNick"
+	l.want(200, "web", "POST", path, card, &ms)
+	for _, m := range ms.Members {
+		if m.Session != "" && m.Session != id {
+			if assigned := l.s.agentColors.Get(m.Session); m.Shown != "HandNick" || assigned == color.Color || assigned == "" {
+				t.Fatalf("second agent: %+v", m)
+			}
+			return
+		}
 	}
-	// A draw skips the reserved name.
-	drawn := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude}))
-	if got := l.s.selfText(drawn); got.Name != "Sakura" {
-		t.Fatalf("draw: %+v", got)
-	}
-	// Switching to a different template does not import its agent name or colour.
-	ref := "Write"
-	var other api.Role
-	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: ref, Agent: api.AgentClaude, AgentName: "Other", Color: "purple", Persona: "write docs"}}, &other)
-	l.want(200, "agent-in:"+first, "PATCH", roles+"/"+other.ID, api.RolePatch{Color: new(api.Color("#F0A"))}, &other)
-	if other.Color != "#ff00aa" || other.AgentName != "Other" {
-		t.Fatalf("edited role: %+v", other)
-	}
-	l.want(200, "web", "PATCH", "/v1/internal/members/"+drawn, api.ProfilePatch{Role: &ref}, nil)
-	if now := l.s.selfText(drawn); now.Role != ref || now.Persona != "write docs" || now.Name != "Sakura" {
-		t.Fatalf("after role change: %+v", now)
-	}
-	l.want(200, "agent-in:"+first, "DELETE", roles+"/"+other.ID, nil, nil)
-	if err := l.s.ss.Archive(t.Context(), drawn, true); err != nil {
-		t.Fatal(err)
-	}
-	var pool api.NamePool
-	l.want(200, "web", "GET", names, nil, &pool)
-	i := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Sakura" })
-	j := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Hina" })
-	if i < 0 || j < 0 {
-		t.Fatal("missing names")
-	}
-	if e := pool.Entries[i]; e.Active || !e.UsedEver || !e.Builtin || pool.Free != 1 {
-		t.Fatalf("released name: %+v, free %d", e, pool.Free)
-	}
-	if e := pool.Entries[j]; !e.Active || e.Reserved != "Review" || e.Session != first || e.Role != "Review" {
-		t.Fatalf("reserved name: %+v", e)
-	}
+	t.Fatal("missing second agent")
 }
 
 // A linked login that can start an offered agent needs to avoid names in
@@ -194,19 +293,35 @@ func TestNamePoolForLinkedAgent(t *testing.T) {
 	if err := provider.s.st.ChangeAccess("link:"+link, viewer.s.personID(login), "", &grant); err != nil {
 		t.Fatal(err)
 	}
-	provider.create(200, "web", api.NewSession{Agent: api.AgentCodex, Cwd: atHost(provider.work), Nick: "Hina"})
+	var tpl api.Template
+	provider.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Reviewer", Persona: "Check the draft"}, &tpl)
+	provider.create(200, "web", api.NewSession{Agent: api.AgentCodex, Model: "fake-model", Cwd: atHost(provider.work), Nick: "Hina", Template: tpl.ID})
+	var full api.NamePool
+	provider.want(200, "web", "GET", "/v1/internal/utils/names", nil, &full)
+	j := slices.IndexFunc(full.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Hina" })
+	if j < 0 {
+		t.Fatal("missing name in full list")
+	}
+	if e := full.Entries[j]; !e.Active || e.Agent != api.AgentCodex || e.Model != "fake-model" || e.Role != "Reviewer" {
+		t.Fatalf("full list missing holder details: %+v", e)
+	}
 	path := "/v1/internal/utils/names?node=" + url.QueryEscape(node)
-	var pool api.NamePool
+	var pool struct {
+		Entries []map[string]json.RawMessage `json:"entries"`
+	}
 	if code := viewer.asLogin(viewer.s.webToken, login, "GET", path, nil, &pool); code != 200 {
 		t.Fatalf("offered agent: GET names = %d", code)
 	}
-	i := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Hina" })
-	if i < 0 || !pool.Entries[i].Active {
+	i := slices.IndexFunc(pool.Entries, func(e map[string]json.RawMessage) bool { return string(e["name"]) == `"Hina"` })
+	if i < 0 || string(pool.Entries[i]["active"]) != "true" {
 		t.Fatal("the private session's name was available")
 	}
-	e := pool.Entries[i]
-	if e.Session != "" || e.Agent != "" || e.Model != "" || e.ActiveColor != "" || e.Role != "" {
-		t.Fatalf("private session disclosed: %+v", e)
+	for field := range pool.Entries[i] {
+		switch field {
+		case "name", "builtin", "usedEver", "active":
+		default:
+			t.Fatalf("unexpected holder details: %s", field)
+		}
 	}
 
 	// Withdraw the login's Harness: GET names is refused.
@@ -328,7 +443,7 @@ func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
 		t.Fatalf("far1 name on A = %q, want SolePeerName", got)
 	}
 	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
-	if pool.Active != 1 || pool.Free != 0 {
+	if pool.Free != 0 {
 		t.Fatalf("pool while far1 active: %+v", pool)
 	}
 
@@ -339,7 +454,7 @@ func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
 		t.Fatalf("far1 on A after Close: archived=%v err=%v", st1.Archived, err)
 	}
 	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
-	if pool.Active != 0 || pool.Free != 1 {
+	if pool.Free != 1 {
 		t.Fatalf("pool after far1 closed: active=%d free=%d", pool.Active, pool.Free)
 	}
 
@@ -381,7 +496,7 @@ func TestUpgradeArchiveReleasedPeerSessions(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "peer-leaked"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.ch.SetName("peer-leaked", "LeakedPoolName"); err != nil {
+	if err := l.s.namePool.Rename("peer-leaked", "LeakedPoolName", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.st.Keep(droveKey("peer-leaked", "peerB"), "1"); err != nil {
@@ -392,7 +507,7 @@ func TestUpgradeArchiveReleasedPeerSessions(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "peer-held"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.ch.SetName("peer-held", "HeldPoolName"); err != nil {
+	if err := l.s.namePool.Rename("peer-held", "HeldPoolName", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.st.Keep(droveKey("peer-held", "peerB"), "1"); err != nil {

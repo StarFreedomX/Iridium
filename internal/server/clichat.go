@@ -26,7 +26,7 @@ var chatRoutes = func() *http.ServeMux {
 		"GET /v1/internal/me",
 		"GET /v1/internal/apps",
 		"GET /v1/internal/agents",
-		"GET /v1/internal/roles",
+		"GET /v1/internal/templates", "GET /v1/internal/appearances", "GET /v1/internal/model-uses",
 		"POST /v1/internal/button",
 		"POST /v1/internal/block.list",
 		"POST /v1/internal/block.get",

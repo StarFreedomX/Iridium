@@ -10,7 +10,7 @@
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { t } from "../i18n";
-import { useRoles } from "../roles";
+import { useAppearances } from "../libraries";
 import { splash } from "../splash/engine";
 import type { Cast } from "../splash/slice";
 import { AGENTS, cn, IconKey, PHONE, useMedia } from "../ui";
@@ -28,9 +28,9 @@ let back: number | undefined;
 export default function GameLayer() {
   const cv = useRef<HTMLCanvasElement>(null);
   const phone = useMedia(PHONE);
-  const roles = useRoles();
+  const roles = useAppearances();
   const castRef = useRef<Cast[]>([]);
-  castRef.current = [...roles.filter((r) => r.avatar).slice(0, 6).map((r) => ({ src: r.avatar!, agent: r.agent })), ...MARKS];
+  castRef.current = [...roles.filter((r) => r.avatar).slice(0, 6).map((r) => ({ src: r.avatar! })), ...MARKS];
   // shown: the veil and the code there (false the first frame, so they come; false again going).
   const [shown, setShown] = useState(false);
   const quit = useRef(() => {});

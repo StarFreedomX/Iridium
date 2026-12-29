@@ -1095,7 +1095,7 @@ func TestArchivedBack(t *testing.T) {
 	if taken == "" {
 		t.Fatal("no name to release")
 	}
-	if err := l.s.ch.SetName(other, taken); err != nil {
+	if err := l.s.namePool.Rename(other, taken, false); err != nil {
 		t.Fatal(err)
 	}
 	var card api.MemberCard
@@ -1130,7 +1130,7 @@ func TestArchivedBack(t *testing.T) {
 	member := ident.AgentOf(l.s.self, second)
 	l.want(200, "web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Name: strp("Mio")}, nil)
 	l.want(200, "web", "DELETE", path+"/members/"+member+"?archive=1", nil, nil)
-	if err := l.s.ch.SetMemberNick(ch, other, "kiri"); err != nil {
+	if err := l.s.namePool.RenameInChannel(ch, other, l.s.ch.Name(other), "kiri", false); err != nil {
 		t.Fatal(err)
 	}
 	var conflict map[string]any
@@ -1171,10 +1171,10 @@ func TestContinueArchived(t *testing.T) {
 	l, ch, id := two(t)
 	l.s.ch.GiveName = nil
 	other := l.s.ch.Agents(ch)[0]
-	if err := l.s.ch.SetName(id, "Mio"); err != nil {
+	if err := l.s.namePool.Rename(id, "Mio", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.ch.SetMemberNick(ch, id, "Kai"); err != nil {
+	if err := l.s.namePool.RenameInChannel(ch, id, l.s.ch.Name(id), "Kai", false); err != nil {
 		t.Fatal(err)
 	}
 	keep := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
@@ -1184,10 +1184,10 @@ func TestContinueArchived(t *testing.T) {
 	if err := l.s.st.PutSessionLedger(id, ledger.Session{Calls: 1, NameAt: 1, Name: "Mio"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.ch.SetName(other, "mio"); err != nil {
+	if err := l.s.namePool.Rename(other, "mio", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.ch.SetMemberNick(ch, other, "kai"); err != nil {
+	if err := l.s.namePool.RenameInChannel(ch, other, l.s.ch.Name(other), "kai", false); err != nil {
 		t.Fatal(err)
 	}
 	next := l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Members: &api.ChannelSetup{Agents: []api.NewMember{{Session: id}}}})
@@ -1253,7 +1253,7 @@ func TestChannelForwardFiles(t *testing.T) {
 	}
 }
 
-// New channel agents automatically draw distinct names and colours from the node's name pool
+// New channel agents automatically draw distinct names from the node's name pool
 // (never the role's name), and never receive a self-naming <todo>. Explicit renames still
 // enforce uniqueness.
 func TestNoNameTillChosen(t *testing.T) {
@@ -1264,11 +1264,11 @@ func TestNoNameTillChosen(t *testing.T) {
 	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": atHost(l.work)}}, &made)
 	ch := made.ID
 	// Two of one role: each gets a distinct auto-drawn pool name, never the role's name.
-	var role api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "克劳德大小姐", Agent: api.AgentClaude, Persona: "优雅"}}, &role)
+	var role api.Template
+	l.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "克劳德大小姐", Persona: "优雅"}, &role)
 	var ms api.ChannelMembers
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Template: role.ID}, &ms)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Template: role.ID}, &ms)
 	var agents []api.ChannelMember
 	for _, m := range ms.Members {
 		if m.Session != "" {

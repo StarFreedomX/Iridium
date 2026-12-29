@@ -37,8 +37,6 @@ beforeEach(() => {
     invites: [],
   });
   queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude", missing: false }]);
-  queryClient.setQueryData(["roles", 0], [{ id: "r1", name: "Mr_Jun", agent: "claude", model: "claude-opus-4-6" }]);
-  setCarried("roles", 0);
   setCarried("list", []);
   setCarried("side", undefined);
   host = document.createElement("div");
@@ -73,7 +71,7 @@ test("a channel just made shows the agents to add while the server has answered 
     );
   });
 
-  expect(host.textContent).toContain("Mr_Jun");
+  expect(host.textContent).toContain("Claude");
 });
 
 test("a folded group shows one row all along: the open channel, the one being made in its place, then that one made", async () => {

@@ -20,7 +20,7 @@ const utilsUsage = `ir utils — maintenance tools (run only when asked or promp
 
 The name pool: the built-in names (common Japanese given names) and the names
 added here. A new agent without a name of its own draws a free one: no agent or
-login goes by it, and no role card keeps it as its agentName. Built-in names
+login goes by it. Built-in names
 cannot be removed. All actions accept --node <name> for a linked node (ir api
 GET internal/nodes). add reads names from stdin when none are given.
 
@@ -119,7 +119,7 @@ func cmdUtilsNamesList(e *env, node string, args []string) int {
 	}
 	entries := make([]api.NamePoolEntry, 0, len(pool.Entries))
 	for _, item := range pool.Entries {
-		if !freeOnly || !item.Active && item.Reserved == "" {
+		if !freeOnly || !item.Active {
 			entries = append(entries, item)
 		}
 	}
@@ -156,9 +156,6 @@ func cmdUtilsNamesList(e *env, node string, args []string) int {
 			}
 		case item.UsedEver:
 			state = "free (used)"
-		}
-		if item.Reserved != "" {
-			state += ", reserved by role " + item.Reserved
 		}
 		fmt.Fprintf(e.out, "  %-18s %-9s %s\n", item.Name, kind, state)
 	}

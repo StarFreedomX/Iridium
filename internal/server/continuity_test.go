@@ -72,7 +72,7 @@ func TestLinkTurnRoles(t *testing.T) {
 	}
 	who := b.s.personID(b.s.meID())
 	a.want(200, "socket", "PUT", grantPath("link:"+id, who), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
-	path := "/v1/internal/roles?node=" + a.s.self
+	path := "/v1/internal/templates?node=" + a.s.self
 	b.want(200, "web", "GET", path, nil, nil)
 	const sid = "caller-session"
 	input := session.NewInputID()

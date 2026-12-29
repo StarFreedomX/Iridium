@@ -542,7 +542,7 @@ var schema = []string{
 	);
 	ALTER TABLE channel_members ADD COLUMN nick TEXT NOT NULL DEFAULT '';
 	ALTER TABLE channel_members ADD COLUMN nick_given INTEGER NOT NULL DEFAULT 0;`,
-	// 71: a role is only a card to start sessions from (docs/channels.md "角色", kumo,
+	// 71: a role is only a card to start sessions from (docs/channels.md "模板与外观", kumo,
 	// 2026-12-06): no session is a role's any more. Each session started as one keeps a copy of
 	// what the role remembered (its memory till now) as its own; session_roles and the unread
 	// roles.machine go. One with no nick has the role's name as its own (it was shown by it).
@@ -701,7 +701,7 @@ var schema = []string{
 	// 96: a login of this node bound to one of a linked node (docs/link.md "账号绑定"): one
 	// person on both. sent: asked there; asked: asked here (ask, the request as JSON); bound.
 	bindsSchema,
-	// 97: a role card's folder (docs/channels.md "角色"): "" none, else one or two segments by "/".
+	// 97: a role card's folder (docs/channels.md "模板与外观"): "" none, else one or two segments by "/".
 	`ALTER TABLE roles ADD COLUMN folder TEXT NOT NULL DEFAULT '';`,
 	// 98: a credential's Master (docs/access.md): "<node>/<login>" of who stored it first; its
 	// roster is the access rows of machine "secret:<name>". Filled by the upgrade 0.3.0-secret-access.
@@ -839,10 +839,12 @@ var schema = []string{
 	// 123: the faces' versions, read off the index alone (AvatarVersions): in the table each is behind
 	// its images, and a start read all of those from the disk to reach it.
 	`CREATE INDEX avatars_version ON avatars(key, version);`,
+	// 124: separate reusable instructions and faces from runtime choices.
+	splitCards,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
-var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore, 73: onTrimmed}
+var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore, 73: onTrimmed, 124: retireRoles}
 
 type Store struct {
 	access accessLists

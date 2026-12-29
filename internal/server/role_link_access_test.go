@@ -10,12 +10,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// TestRoleLinkChainAndAccess verifies the unified 5-tier access model and role Link chain:
-//   - GET /v1/internal/roles?node=<peer> returns only roles of agents offered by the Link.
-//   - POST/PATCH/DELETE /v1/internal/roles?node=<peer> succeeds for Link admin within Offered,
-//     rejects unshared agent kinds (403), and rejects Link user (All: true) with 403.
-//   - Local user (All: true) reads roles/namepool and all groups, cannot edit config or use host bash.
-//   - GET /v1/internal/members/{who} returns MemberCard.Access for both local and linked users.
 func TestRoleLinkChainAndAccess(t *testing.T) {
 	t.Parallel()
 	provider, viewer := start(t), start(t)
@@ -33,9 +27,8 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 	if err := viewer.s.setHostAccess(viewerAdmin, store.Access{All: true}); err != nil {
 		t.Fatal(err)
 	}
-	var claudeRole, codexRole api.Role
-	provider.want(200, "socket", "POST", "/v1/internal/roles", api.NewRole{Name: "SharedClaude", Agent: api.AgentClaude, Persona: "p"}, &claudeRole)
-	provider.want(200, "socket", "POST", "/v1/internal/roles", api.NewRole{Name: "PrivateCodex", Agent: api.AgentCodex, Persona: "p"}, &codexRole)
+	var claudeRole api.Template
+	provider.want(200, "socket", "POST", "/v1/internal/templates", api.NewTemplate{Name: "SharedClaude", Persona: "p"}, &claudeRole)
 
 	linkMachine := "link:" + linkID
 	provider.want(200, "socket", "PUT", grantPath(linkMachine, viewer.s.personID(viewerUser)), api.MachineGrant{All: true, Harness: []string{"claude"}}, nil)
@@ -43,59 +36,39 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 
 	qNode := "?node=" + url.QueryEscape(nodeProvider)
 
-	// 1. Both Link user and Link admin see only SharedClaude (PrivateCodex is filtered out).
 	for _, login := range []string{viewerUser, viewerAdmin} {
-		var roles []api.Role
-		if code := viewer.asLogin(viewer.s.webToken, login, "GET", "/v1/internal/roles"+qNode, nil, &roles); code != 200 {
+		var roles []api.Template
+		if code := viewer.asLogin(viewer.s.webToken, login, "GET", "/v1/internal/templates"+qNode, nil, &roles); code != 200 {
 			t.Fatalf("GET roles?node by %s: %d", login, code)
 		}
-		if !slices.ContainsFunc(roles, func(r api.Role) bool { return r.ID == claudeRole.ID }) {
-			t.Fatalf("%s missing offered role %s: %+v", login, claudeRole.ID, roles)
-		}
-		if slices.ContainsFunc(roles, func(r api.Role) bool { return r.ID == codexRole.ID }) {
-			t.Fatalf("%s saw unshared role %s: %+v", login, codexRole.ID, roles)
+		if !slices.ContainsFunc(roles, func(r api.Template) bool { return r.ID == claudeRole.ID }) {
+			t.Fatalf("%s missing template %s: %+v", login, claudeRole.ID, roles)
 		}
 	}
 
 	// 2. Link user cannot create, edit, or delete provider's roles.
-	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "POST", "/v1/internal/roles"+qNode, api.NewRole{Name: "NoCreate", Agent: api.AgentClaude, Persona: "p"}, nil); code != 403 {
+	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "POST", "/v1/internal/templates"+qNode, api.NewTemplate{Name: "NoCreate", Persona: "p"}, nil); code != 403 {
 		t.Fatalf("Link user POST role?node: %d, want 403", code)
 	}
 	newName := "BlockedEdit"
-	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "PATCH", "/v1/internal/roles/"+claudeRole.ID+qNode, api.RolePatch{Name: &newName}, nil); code != 403 {
+	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "PATCH", "/v1/internal/templates/"+claudeRole.ID+qNode, api.TemplatePatch{Name: &newName}, nil); code != 403 {
 		t.Fatalf("Link user PATCH role?node: %d, want 403", code)
 	}
-	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "DELETE", "/v1/internal/roles/"+claudeRole.ID+qNode, nil, nil); code != 403 {
+	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "DELETE", "/v1/internal/templates/"+claudeRole.ID+qNode, nil, nil); code != 403 {
 		t.Fatalf("Link user DELETE role?node: %d, want 403", code)
 	}
 
-	// An offered template must not be retargeted to a private agent on this Link.
-	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "PATCH", "/v1/internal/roles/"+claudeRole.ID+qNode, api.RolePatch{Agent: new(api.AgentCodex)}, nil); code != 403 {
-		t.Fatalf("Link admin changed an offered template to a private agent: %d", code)
-	}
-
-	// 3. Link admin can create, edit, and delete roles for offered agents, but NOT for unshared Codex.
-	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "POST", "/v1/internal/roles"+qNode, api.NewRole{Name: "UnsharedCodex", Agent: api.AgentCodex, Persona: "p"}, nil); code != 403 {
-		t.Fatalf("Link admin POST unshared agent: %d, want 403", code)
-	}
-	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "PATCH", "/v1/internal/roles/"+codexRole.ID+qNode, api.RolePatch{Name: &newName}, nil); code != 403 {
-		t.Fatalf("Link admin PATCH unshared role: %d, want 403", code)
-	}
-	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "DELETE", "/v1/internal/roles/"+codexRole.ID+qNode, nil, nil); code != 403 {
-		t.Fatalf("Link admin DELETE unshared role: %d, want 403", code)
-	}
-
-	var created api.Role
-	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "POST", "/v1/internal/roles"+qNode, api.NewRole{Name: "LinkMade", Agent: api.AgentClaude, Persona: "p"}, &created); code != 200 {
-		t.Fatalf("Link admin POST offered role: %d", code)
+	var created api.Template
+	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "POST", "/v1/internal/templates"+qNode, api.NewTemplate{Name: "LinkMade", Persona: "p"}, &created); code != 200 {
+		t.Fatalf("Link admin POST template: %d", code)
 	}
 	renamed := "LinkRenamed"
-	var patched api.Role
-	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "PATCH", "/v1/internal/roles/"+created.ID+qNode, api.RolePatch{Name: &renamed}, &patched); code != 200 || patched.Name != renamed {
-		t.Fatalf("Link admin PATCH offered role: %d %+v", code, patched)
+	var patched api.Template
+	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "PATCH", "/v1/internal/templates/"+created.ID+qNode, api.TemplatePatch{Name: &renamed}, &patched); code != 200 || patched.Name != renamed {
+		t.Fatalf("Link admin PATCH template: %d %+v", code, patched)
 	}
-	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "DELETE", "/v1/internal/roles/"+created.ID+qNode, nil, nil); code != 200 {
-		t.Fatalf("Link admin DELETE offered role: %d", code)
+	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "DELETE", "/v1/internal/templates/"+created.ID+qNode, nil, nil); code != 200 {
+		t.Fatalf("Link admin DELETE template: %d", code)
 	}
 
 	// Model default avatar routes enforce Admin and offered-agent scope on the peer.
@@ -120,13 +93,13 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 	}
 
 	// 4. Local user (All: true, Admin: false) can read roles and name pool, cannot write config or run host bash.
-	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "GET", "/v1/internal/roles", nil, nil); code != 200 {
+	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "GET", "/v1/internal/templates", nil, nil); code != 200 {
 		t.Fatalf("local user GET roles: %d", code)
 	}
 	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "GET", "/v1/internal/utils/names", nil, nil); code != 200 {
 		t.Fatalf("local user GET names: %d", code)
 	}
-	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "POST", "/v1/internal/roles", api.NewRole{Name: "LocalNo", Agent: api.AgentClaude, Persona: "p"}, nil); code != 403 {
+	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "POST", "/v1/internal/templates", api.NewTemplate{Name: "LocalNo", Persona: "p"}, nil); code != 403 {
 		t.Fatalf("local user POST role: %d, want 403", code)
 	}
 	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"NoAdd"}}, nil); code != 403 {
@@ -142,7 +115,7 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 	viewerGuildUser := viewer.addGuest("guildonly")
 	for _, selfRef := range []string{viewer.s.ownName(), viewer.s.self} {
 		qSelf := "?node=" + url.QueryEscape(selfRef)
-		if code := viewer.asLogin(viewer.s.webToken, viewerUser, "POST", "/v1/internal/roles"+qSelf, api.NewRole{Name: "BypassRole", Agent: api.AgentClaude, Persona: "p"}, nil); code != 403 {
+		if code := viewer.asLogin(viewer.s.webToken, viewerUser, "POST", "/v1/internal/templates"+qSelf, api.NewTemplate{Name: "BypassRole", Persona: "p"}, nil); code != 403 {
 			t.Fatalf("local user POST roles?node=%s: %d, want 403", selfRef, code)
 		}
 		if code := viewer.asLogin(viewer.s.webToken, viewerUser, "POST", "/v1/internal/utils/names"+qSelf, api.NamePoolAdd{Names: []string{"BypassName"}}, nil); code != 403 {

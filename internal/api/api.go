@@ -126,7 +126,7 @@ type Session struct {
 	// Never of one whose computer is not connected, nor while its agent works.
 	Gone      bool  `json:"gone,omitempty"`
 	Workspace int64 `json:"workspace,omitempty"` // 0: none
-	// Color: the colour tag it was given in its menu, if any.
+	// Color: a channel's tag or an agent's assigned colour.
 	Color Color `json:"color,omitempty"`
 	// Order: the key it was dragged to in the list (ms, as UpdatedAt), sorted by in place of
 	// UpdatedAt; 0 none.
@@ -680,10 +680,6 @@ type FullText struct {
 	Text string `json:"text"`
 }
 
-// NoneOfRole, as a start's Model, Effort, Preset or Attach (NewSession, NewMember): none of its
-// role's, the agent's own (no key).
-const NoneOfRole = "-"
-
 // NewSession starts a hosted session. Cwd must exist; none (and no session of the caller's at
 // that computer to go from): the computer's scratch folder, ~/Iridium, made if not there (kumo,
 // 2026-12-03). Text, if any, is its first message.
@@ -715,18 +711,19 @@ type NewSession struct {
 	// Members: the channel it begins as has more than itself and everyone (docs/channels.md):
 	// more agents, started in the same folder; its people chosen.
 	Members *ChannelSetup `json:"members,omitempty"`
-	// Role: start it as this role (its id or name): the role's agent, model, effort (while its
-	// model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
-	// those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-	// agent's own. Decor: overlay this decoration card's appearance (agentName, color, avatar) over
-	// the role's without altering its label, persona or runtime settings. Nick, Color, Persona,
-	// Avatar: explicit overrides over both.
-	Role    string `json:"role,omitempty"`
-	Decor   string `json:"decor,omitempty"`
-	Nick    string `json:"nick,omitempty"`
-	Color   Color  `json:"color,omitempty"`
-	Persona string `json:"persona,omitempty"`
-	Avatar  string `json:"avatar,omitempty"`
+	Color   Color         `json:"color,omitempty"`
+	// Unreserved hand previews. The host checks availability at creation.
+	PreviewNick  string `json:"previewNick,omitempty"`
+	PreviewColor Color  `json:"previewColor,omitempty"`
+	// Card sources are relative to the accepting node. Empty means its own library.
+	Template       string `json:"template,omitempty"`
+	TemplateNode   string `json:"templateNode,omitempty"`
+	Appearance     string `json:"appearance,omitempty"`
+	AppearanceNode string `json:"appearanceNode,omitempty"`
+	RoleLabel      string `json:"roleLabel,omitempty"`
+	Nick           string `json:"nick,omitempty"`
+	Persona        string `json:"persona,omitempty"`
+	Avatar         string `json:"avatar,omitempty"`
 	// Name: the name channel.create gives it (its data.name), for one an agent starts to be
 	// called by in its channel when it gives no Nick. Not of the JSON: set by the Satori side.
 	Name string `json:"-"`
@@ -738,6 +735,8 @@ type NewSession struct {
 	JoinTo string `json:"-"`
 	// UsedColors: channel colours to avoid when drawing on the hosting node.
 	UsedColors map[Color]bool `json:"-"`
+	// ColorScope: channel key for per-channel auto-colour stepping (JoinTo locally, "<peer>/<channel>" over Link).
+	ColorScope string `json:"-"`
 	// Input: the id Text is given under (not of the JSON; set by the server, which notes whose
 	// it is first); "": one is made.
 	Input string `json:"-"`

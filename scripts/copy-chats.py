@@ -10,7 +10,7 @@ written to must be stopped. Other harnesses' records (pi, Codex, dsh) are not co
 import glob, os, shutil, sqlite3, sys
 
 # Never copied, whatever their columns.
-NEVER = {"secrets", "secret_uses", "logins", "web_sessions", "apps", "devices", "permissions", "push_rules", "push_subscriptions", "invites", "machines", "allow_rules", "outbox", "memories", "meta", "usage", "public_links", "assignments", "roles", "session_roles", "channel_scripts", "script_runs", "sqlite_sequence"}
+NEVER = {"secrets", "secret_uses", "logins", "web_sessions", "apps", "devices", "permissions", "push_rules", "push_subscriptions", "invites", "machines", "allow_rules", "outbox", "memories", "meta", "usage", "public_links", "assignments", "templates", "template_uses", "appearances", "appearance_uses", "roles", "session_roles", "channel_scripts", "script_runs", "sqlite_sequence"}
 
 def main():
     src_db, src_claude, dst_db, dst_claude, *channels = sys.argv[1:]

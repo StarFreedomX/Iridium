@@ -14,7 +14,7 @@ import { confRows, confShelf } from "./device/store";
 import { NODE_TYPE } from "./node";
 import { programsQ } from "./programs";
 import { publicQ } from "./publicaccess";
-import { rolesAheadAt } from "./roles";
+import { rolesAheadAt } from "./libraries";
 import { storageQ } from "./storage";
 
 /** What the settings of any server are drawn from first, and is kept. */

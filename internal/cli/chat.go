@@ -28,11 +28,11 @@ import (
 // ir cli at a terminal is the chat, experimental (docs/chat.md): a channel's conversation in the normal
 // screen, as the page has it, through the same calls (Satori, /v1/internal), as the host.
 
-const chatUsage = `usage: ir cli [-c <channel>] [--agent <agent>]... [--role <role>]... [--bot <Bot>]...
+const chatUsage = `usage: ir cli [-c <channel>] [--agent <agent>]... [--template <id>] [--appearance <id>] [--bot <Bot>]...
           [--model m] [--effort e] [--mode m] [--cwd dir] [--server s]
   ir cli                  experimental: a channel picked from the list
   ir cli -c <channel>     that channel (its id, the start of it, or its name)
-  ir cli --agent claude   a new channel with that agent; --agent, --role, --bot again for more;
+  ir cli --agent claude   a new channel with that agent; --agent, --bot again for more;
                           --cwd /@ir/<computer>@<node>/<path> its folder (else this one, at
                           the host)
   ir cli --server <name>  an Iridium this terminal is logged in to (ir login <address>; its name
@@ -50,7 +50,8 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 // chatOpts are the chat's flags.
 type chatOpts struct {
 	channel                  string
-	agents, roles, bots      multi
+	template, appearance     string
+	agents, bots             multi
 	model, effort, mode, cwd string
 	server                   string
 }
@@ -61,7 +62,8 @@ func parseChat(args []string, stderr io.Writer) (chatOpts, error) {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&o.channel, "c", "", "")
 	fs.Var(&o.agents, "agent", "")
-	fs.Var(&o.roles, "role", "")
+	fs.StringVar(&o.template, "template", "", "")
+	fs.StringVar(&o.appearance, "appearance", "", "")
 	fs.Var(&o.bots, "bot", "")
 	fs.StringVar(&o.model, "model", "", "")
 	fs.StringVar(&o.effort, "effort", "", "")
@@ -74,8 +76,11 @@ func parseChat(args []string, stderr io.Writer) (chatOpts, error) {
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("%q is not a flag of the chat", fs.Arg(0))
 	}
-	if o.channel != "" && (len(o.agents) > 0 || len(o.roles) > 0) {
-		return o, errors.New("-c or --agent/--role, not both")
+	if len(o.agents) == 0 && (o.template != "" || o.appearance != "") {
+		return o, errors.New("--template and --appearance need --agent")
+	}
+	if o.channel != "" && (len(o.agents) > 0) {
+		return o, errors.New("-c or --agent, not both")
 	}
 	return o, nil
 }
@@ -288,7 +293,7 @@ func (c *chat) leave() {
 
 // ---- the server ----
 
-// start opens the channel o names (made new with --agent, --role, --bot), else lists the channels.
+// start opens the channel o names (made new with --agent, --bot), else lists the channels.
 func (c *chat) start(o chatOpts) {
 	switch {
 	case o.channel != "":
@@ -299,7 +304,7 @@ func (c *chat) start(o chatOpts) {
 			return
 		}
 		c.open(id)
-	case len(o.agents) > 0 || len(o.roles) > 0 || len(o.bots) > 0:
+	case len(o.agents) > 0 || len(o.bots) > 0:
 		c.note = "新建中"
 		c.async(func() error {
 			id, err := c.create(o)
@@ -397,7 +402,7 @@ func (c *chat) findChannel(arg string) (string, error) {
 	return "", fmt.Errorf("%d 个频道叫 %s", len(hit), arg)
 }
 
-// create makes the channel o asks for: its first agent or role the channel's own, the rest
+// create makes the channel o asks for: its first agent the channel's own, the rest
 // invited with it, the bots among its people (channel.create _data.members, as the page's 新建).
 func (c *chat) create(o chatOpts) (string, error) {
 	cwd := o.cwd
@@ -412,16 +417,13 @@ func (c *chat) create(o chatOpts) (string, error) {
 	}
 	var lineup []api.NewMember
 	for _, a := range o.agents {
-		lineup = append(lineup, api.NewMember{Agent: api.Agent(a), Model: o.model, Effort: o.effort, Mode: o.mode})
-	}
-	for _, r := range o.roles {
-		lineup = append(lineup, api.NewMember{Role: r, Effort: o.effort, Mode: o.mode})
+		lineup = append(lineup, api.NewMember{Agent: api.Agent(a), Model: o.model, Effort: o.effort, Mode: o.mode, Template: o.template, Appearance: o.appearance})
 	}
 	data := map[string]any{"cwd": cwd}
 	setup := map[string]any{}
 	if len(lineup) > 0 {
 		first := lineup[0]
-		data["agent"], data["model"], data["effort"], data["mode"], data["role"] = first.Agent, first.Model, first.Effort, first.Mode, first.Role
+		data["agent"], data["model"], data["effort"], data["mode"], data["template"], data["appearance"] = first.Agent, first.Model, first.Effort, first.Mode, first.Template, first.Appearance
 		if len(lineup) > 1 {
 			setup["agents"] = lineup[1:]
 		}

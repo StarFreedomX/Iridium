@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -26,6 +25,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/deliver"
@@ -50,14 +50,28 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/self/ran-away", s.ranAway)
 	mux.HandleFunc("GET /v1/internal/members/{who...}", s.memberCardGet)
 	mux.HandleFunc("PATCH /v1/internal/members/{who...}", s.nonGuestOr(func(c caller, r *http.Request) bool {
-		return s.panel(c) || s.itselfOrLinked("who")(c, r)
+		return s.panel(c) || s.itselfOrLinked("who")(c, r) || s.guestColorOnly(c, r)
 	}, s.memberCardPatch))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/profile", s.channelProfileGet)
 	mux.HandleFunc("PATCH /v1/internal/channels/{id}", s.nonGuestOr(func(c caller, r *http.Request) bool {
 		return s.guestHere(c, r) || s.itself("id")(c, r) || s.needOnlyInChannel(c, r)
 	}, s.channelProfilePatch))
 	mux.HandleFunc("POST /v1/internal/recall", s.recall)
-	s.roleRoutes(mux)
+	s.cardRoutes(mux)
+}
+
+// A guest may tag an agent in a shared channel, without editing the rest of its profile.
+func (s *Server) guestColorOnly(c caller, r *http.Request) bool {
+	var raw map[string]json.RawMessage
+	if !peekJSON(r, &raw) || len(raw) != 1 || raw["color"] == nil {
+		return false
+	}
+	who := r.PathValue("who")
+	if _, _, remote := s.remoteID(who); remote {
+		return false
+	}
+	id, _, err := s.who(r.Context(), c, who)
+	return err == nil && id != "" && s.guestSteers(c, id)
 }
 
 // needOnlyInChannel reports whether r is a need-only channel PATCH ({"need": ...}) by a member
@@ -178,7 +192,7 @@ func (l liveFaces) drawnSize() int {
 type knownFaces store.Faces
 
 func (k knownFaces) profile(key string) store.Profile {
-	return store.Profile{Avatar: k.Glyphs[key], FaceRole: k.Roles[key]}
+	return store.Profile{Avatar: k.Glyphs[key], FaceAppearance: k.Appearances[key]}
 }
 func (k knownFaces) avatar(key string) ([]byte, string, bool) {
 	v, ok := k.Versions[key]
@@ -215,27 +229,27 @@ func faceIn(src faceSrc, key string, fallback string) (img []byte, version strin
 }
 
 // agentFaceIn resolves an agent's avatar across the three layers in order:
-// own (c:<id>) -> followed role card's own avatar (r:<face_role>) -> model default (m:<agent>:<model>).
-// roleID is always returned from the session's face_role regardless of which layer supplied the image.
-// faceGlyph is populated only when from == api.FaceFromRole and the role card uses a glyph.
-func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, version string, from api.FaceFrom, roleID, faceGlyph string, ok bool) {
+// own (c:<id>) -> followed appearance's own avatar (a:<face_appearance>) -> model default (m:<agent>:<model>).
+// appearanceID is always returned from the session's face_appearance regardless of which layer supplied the image.
+// faceGlyph is populated only when from == api.FaceFromAppearance and the appearance uses a glyph.
+func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, version string, from api.FaceFrom, appearanceID, faceGlyph string, ok bool) {
 	ckey := store.ChannelProfileKey(id)
-	roleID = src.profile(ckey).FaceRole
+	appearanceID = src.profile(ckey).FaceAppearance
 	if img, v, found := faceIn(src, ckey, ""); found {
-		return img, v, api.FaceFromOwn, roleID, "", true
+		return img, v, api.FaceFromOwn, appearanceID, "", true
 	}
-	if roleID != "" {
-		rkey := store.RoleProfileKey(roleID)
+	if appearanceID != "" {
+		rkey := store.AppearanceProfileKey(appearanceID)
 		if img, v, found := faceIn(src, rkey, ""); found {
-			return img, v, api.FaceFromRole, roleID, src.profile(rkey).Avatar, true
+			return img, v, api.FaceFromAppearance, appearanceID, src.profile(rkey).Avatar, true
 		}
 	}
 	if mkey := modelAvatarKey(st); mkey != "" {
 		if img, v, found := src.avatar(mkey); found {
-			return img, v, api.FaceFromModel, roleID, "", true
+			return img, v, api.FaceFromModel, appearanceID, "", true
 		}
 	}
-	return nil, "", api.FaceFromNone, roleID, "", false
+	return nil, "", api.FaceFromNone, appearanceID, "", false
 }
 
 // serveFace answers with an image and its version. Asked for under that version (?v=, as the
@@ -325,7 +339,7 @@ func (s *Server) faceValue(c caller, v string, dir place.Place) (glyphOf string,
 
 // setFace writes the face a patch gives (avatar; nil: none given) into the profile under key
 // (p, changed in place). When large is true, both 128px and 512px variants are stored (for agents,
-// role cards and models). It says what changed ("avatar").
+// appearances and models). It says what changed ("avatar").
 func (s *Server) setFace(c caller, key string, p *store.Profile, avatar *string, dir place.Place, large bool) (what []string, err error) {
 	if avatar == nil {
 		return nil, nil
@@ -578,13 +592,12 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	}
 	// A person or an app must have the right to use the session too (an agent of a channel it
 	// is in need not).
-	if c.session == "" {
+	// A guest can tag a member without opening the underlying session.
+	colorOnly := p.Color != nil && p == (api.ProfilePatch{Color: p.Color})
+	if c.session == "" && !(colorOnly && s.guestSteers(c, id)) {
 		if _, err := s.using(c, id); err != nil {
 			return err
 		}
-	}
-	if !p.Color.Normalize() {
-		return errColor
 	}
 	var what []string
 	// Its own name (docs/channels.md "称呼").
@@ -596,13 +609,24 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	}
 	// What its card is, where it runs (sessions.Sessions.PatchAgent): its name (its state carries
 	// it), its persona and its face, as the one who asks has given them.
-	var patch sessions.AgentPatch
+	patch := sessions.AgentPatch{ByAgent: c.byAgent()}
+	if p.Color != nil {
+		unlock, err := s.prepareRecolor(ctx, c, id, *p.Color, &patch)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	if name != nil && *name != was {
 		patch.Name = name
 		what = append(what, "nick")
 	}
-	if p.Role != nil {
-		patch.Role = p.Role
+	if p.Appearance != nil {
+		patch.Appearance = p.Appearance
+		what = append(what, "avatar")
+	}
+	if p.Template != nil {
+		patch.Template = p.Template
 		what = append(what, "role")
 	}
 	if p.Persona != nil {
@@ -614,7 +638,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		if err != nil {
 			return err
 		}
-		if v != card.Persona || p.Role != nil {
+		if v != card.Persona || p.Template != nil {
 			patch.Persona = &v
 			what = append(what, "persona")
 		}
@@ -627,17 +651,16 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		patch.Avatar = &a
 		what = append(what, "avatar")
 	}
-	if patch.Name != nil || patch.Role != nil || patch.Persona != nil || patch.Avatar != nil {
+	if patch.Color != nil || patch.Name != nil || patch.Template != nil || patch.Appearance != nil || patch.Persona != nil || patch.Avatar != nil {
 		if err := s.ss.PatchAgent(ctx, id, patch); err != nil {
-			if c.byAgent() && errors.Is(err, channel.ErrNickTaken) {
-				free := channel.PickNames(s.ch.TakenNames(), 6)
-				return fmt.Errorf("%w. Choose another with ir api PATCH internal/self name=<name>. Suggestions: %s", err, strings.Join(free, ", "))
-			}
 			return err
 		}
-	}
-	if err := s.colorAgent(ctx, c, id, p.Color); err != nil {
-		return err
+		if patch.Color != nil {
+			if c.session == id {
+				s.relay.Own(id, "color")
+			}
+			s.membersChanged()
+		}
 	}
 	if p.Packs != nil {
 		if err := s.wearPacks(ident.AgentOf(s.self, id), *p.Packs); err != nil {
@@ -669,32 +692,11 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	for _, ch := range s.noteChannels(c, id, in) {
 		s.profileNote(c, ch, ident.AgentOf(s.self, id), s.ch.ShownIn(ch, id), what)
 	}
-	s.cardsChanged(patch.Avatar != nil || patch.Role != nil)
+	s.cardsChanged(patch.Avatar != nil || patch.Template != nil || patch.Appearance != nil)
 	return nil
 }
 
 var errColor = fmt.Errorf("%w: color: a preset, #rgb, #rrggbb, rgb(r,g,b) or \"\"", session.ErrBadRequest)
-
-// colorAgent gives session id's agent the colour color (nil: none asked; "" takes it off): its
-// session's colour tag, set as the list's row sets it (patchAs: who may, the list carried again;
-// where it runs: Sessions.PatchAgent; docs/channels.md "称呼"). Not a line in its channels (a
-// row's tag is none); its own change it is not told back (relay.Own), a person's it is
-// (<changed>).
-func (s *Server) colorAgent(ctx context.Context, c caller, id string, color *api.Color) error {
-	if color == nil {
-		return nil
-	}
-	if st, err := s.ss.State(id); err == nil && st.Color == *color {
-		return nil
-	}
-	if err := s.patchAs(ctx, c, id, api.SessionPatch{Color: color}); err != nil {
-		return err
-	}
-	if c.session == id {
-		s.relay.Own(id, "color")
-	}
-	return nil
-}
 
 // noteChannels are the channels a change to session id's agent's card is said in: in, if it
 // is one the agent is in; else the one c's agent works in, if the agent is there; else every
@@ -1154,11 +1156,11 @@ func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) rela
 }
 
 func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
+	if p.Color != nil {
+		return agentcolor.ErrInvalidColor
+	}
 	if !s.inPerson(c) {
 		return &access.Denied{What: "changing another person's card", Rule: "a person's card is their own to change"}
-	}
-	if p.Color != nil {
-		return fmt.Errorf("%w: color: an agent's alone", session.ErrBadRequest)
 	}
 	if p.Packs != nil {
 		return s.wearPacks(s.memberOf(c), *p.Packs)

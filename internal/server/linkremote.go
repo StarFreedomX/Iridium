@@ -102,12 +102,18 @@ func (s *Server) satoriEntry(w http.ResponseWriter, r *http.Request, method stri
 	if !linked && !(record && c.Bot) || c.Login == "" && !record || r.Body == nil {
 		return r, true
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody))
+	var body []byte
+	var err error
+	if linked && (method == "message.create" || method == "channel.create") {
+		r, body, err = satori.ReadCardBody(w, r, method)
+	} else {
+		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody))
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
 	if err != nil {
 		refuse(w, fault.BadRequest, "the body: "+err.Error())
 		return r, false
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
 	var req struct {
 		ChannelID string `json:"channel_id"`
 		GuildID   string `json:"guild_id"`
@@ -574,6 +580,14 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 		} `json:"_data"`
 	}
 	_ = json.Unmarshal(body, &ch)
+	var used []api.NewSession
+	if method == "message.create" || method == "channel.create" {
+		var err error
+		body, used, err = s.forwardCards(ctx, c, app, ch.ChannelID, method, body)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// The composer sends content and edits _data.text. Store both relative to
 	// the channel's node, so a later reader can translate them the same way.
 	if method == "message.create" || method == "message.update" {
@@ -617,6 +631,13 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(used) > 0 {
+		if who, ok := s.userOf(c, ""); ok {
+			for _, u := range used {
+				s.noteCards(who, u)
+			}
+		}
 	}
 	out := s.fromNode(n, method, raw)
 	// Into its own work channel in its turn, where its output is said by itself: said, and told

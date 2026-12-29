@@ -48,7 +48,7 @@ func TestNodeSettings(t *testing.T) {
 	}
 
 	grant(store.Access{Admin: true, Bash: true})
-	for _, p := range append(reads, "secrets", "actors", "agents", "roles", "github", "update") {
+	for _, p := range append(reads, "secrets", "actors", "agents", "templates", "appearances", "model-uses", "github", "update") {
 		if code := a.do("web", "GET", at+p, nil, nil); code != 200 {
 			t.Errorf("%s as a Member: %d, want 200", p, code)
 		}
@@ -138,7 +138,7 @@ func TestNodeSettingsAgent(t *testing.T) {
 			t.Fatal("the agent does not read the settings there")
 		}
 	}
-	for _, p := range []string{"secrets", "machines/host/access", "apps", "actors", "roles", "guilds", "update"} {
+	for _, p := range []string{"secrets", "machines/host/access", "apps", "actors", "templates", "appearances", "model-uses", "guilds", "update"} {
 		if code := b.do(as, "GET", at+p, nil, nil); code != 200 {
 			t.Errorf("%s: %d, want 200", p, code)
 		}

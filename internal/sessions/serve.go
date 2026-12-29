@@ -41,6 +41,8 @@ type Open struct {
 	Only bool `json:"only,omitempty"`
 	// Channel: where it is a member there (this Iridium's list of what it runs for others).
 	Channel string `json:"channel,omitempty"`
+	// ChannelID: the calling node's channel ID, keying per-channel state here per peer channel.
+	ChannelID string `json:"channelId,omitempty"`
 	// UsedColors is a set of tags, without the channel's member IDs.
 	UsedColors map[api.Color]bool `json:"usedColors,omitempty"`
 	// New: one made anew, as that Iridium starts a session of its own (its role, model, effort,
