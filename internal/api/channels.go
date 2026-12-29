@@ -12,6 +12,7 @@ import "encoding/json"
 // a channel called is said in that channel. Seen: the number of the last message the agent was
 // given.
 type ChannelMember struct {
+	Color   Color  `json:"color,omitempty"`
 	Member  string `json:"member"`
 	Session string `json:"session,omitempty"`
 	Agent   Agent  `json:"agent,omitempty"`
@@ -123,10 +124,13 @@ type NewMember struct {
 	App   string `json:"-"`
 	Login string `json:"-"`
 	// FromArchive marks an old nickname, never a choice by the caller.
-	FromArchive bool `json:"-"`
+	FromArchive bool  `json:"-"`
+	Color       Color `json:"color,omitempty"`
 	// Unreserved hand previews. The host checks availability at creation.
 	PreviewNick  string `json:"previewNick,omitempty"`
 	PreviewColor Color  `json:"previewColor,omitempty"`
+	// Colours selected on other cards in the same hand, for automatic assignment.
+	HandColors map[Color]bool `json:"-"`
 	// Card sources are relative to the accepting node. Empty means its own library.
 	Template       string `json:"template,omitempty"`
 	TemplateNode   string `json:"templateNode,omitempty"`

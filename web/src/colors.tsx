@@ -1,13 +1,13 @@
-// Colour tags for channels and folders, and the shared preset and custom colour picker.
+// Shared preset and custom colour controls for agents, channels and folders.
 import { Menu } from "@base-ui/react/menu";
-import { Check } from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import type { CSSProperties } from "react";
 import type { Color, Session } from "./api/types.gen";
 import { ColorPicker, spectrum } from "./colorwheel";
 import { colorsOf, NO_GUILDS, useGuilds, type FolderColors } from "./guilds";
 import { t } from "./i18n";
 import { patchSessions } from "./pending";
-import { COLORS, colorVar, inkOn, isPreset } from "./tagcolor";
+import { COLORS, colorVar, inkOn, isPreset, colorConflicts } from "./tagcolor";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
 
@@ -19,15 +19,20 @@ export const colorName = (c: Color) => (isPreset(c) ? t(`color.${c}`) : c);
 export const useFolderColors = (): FolderColors => colorsOf(useGuilds() ?? NO_GUILDS);
 
 /** A colour tag and how to set it ("" takes it off). */
-export type Tags = { value?: Color; set: (c: Color | "") => void };
+type ColorOptions = { used?: readonly Color[]; reroll?: () => void };
+export type Tags = ColorOptions & { value?: Color; set: (c: Color | "") => void };
 
 /** Only channel rows have editable colour tags. */
 export function sessionTags(s: Session, full = true): Tags | undefined {
   if (!s.channel || (!full && s.archived)) return undefined;
-  return { value: s.color, set: (c) => void patchSessions(s.id, { color: c as Color }).catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
+  return {
+    value: s.color,
+    set: (c) => void patchSessions(s.id, { color: c as Color }).catch((e) => toast(t("err.action"), { error: true, description: errText(e) })),
+  };
 }
 
-const DOT_KEY = "group/tag relative grid min-w-0 flex-1 cursor-pointer place-items-center rounded-md select-none outline-none data-highlighted:bg-fill focus-visible:after:absolute focus-visible:after:bottom-0 focus-visible:after:h-0.5 focus-visible:after:w-4 focus-visible:after:rounded-full focus-visible:after:bg-ink";
+const DOT_KEY =
+  "group/tag relative grid min-w-0 flex-1 cursor-pointer place-items-center rounded-md select-none outline-none data-highlighted:bg-fill focus-visible:after:absolute focus-visible:after:bottom-0 focus-visible:after:h-0.5 focus-visible:after:w-4 focus-visible:after:rounded-full focus-visible:after:bg-ink";
 
 function Dot({ color, selected, small, paint }: { color?: string; selected: boolean; small?: boolean; paint?: { fill: string; ink: string; halo?: boolean } }) {
   const fill = paint?.fill ?? (color ? colorVar(color) : spectrum);
@@ -56,16 +61,37 @@ const DOT_ROOM = 33;
 
 /** The last swatch becomes the selected solid colour, with the same outline as a preset. lead:
  *  dots before the colours, in the same row. */
-export function ColorDots({ value, onChange, onPreview, lead = [], menu = false }: { value?: Color; onChange: (color: Color) => void; onPreview?: (c: string) => void; lead?: LeadDot[]; menu?: boolean }) {
+export function ColorDots({
+  value,
+  onChange,
+  onPreview,
+  lead = [],
+  menu = false,
+  used,
+  reroll,
+}: ColorOptions & { value?: Color; onChange: (color: Color) => void; onPreview?: (c: string) => void; lead?: LeadDot[]; menu?: boolean }) {
+  const accept = (c: string) => {
+    if (!c || !used || c === value || !colorConflicts(c, used)) return true;
+    toast(t("code.color_taken"), { error: true });
+    return false;
+  };
   const custom = value?.startsWith("#") ? value : undefined;
   const keyClass = cn(DOT_KEY, menu ? "h-7 basis-7 pointer-coarse:h-9 pointer-coarse:basis-9" : "h-9 basis-8");
+  const roll = {
+    onClick: reroll,
+    title: t("color.random"),
+    "aria-label": t("color.random"),
+    className: cn(keyClass, "text-ink-2"),
+    children: <RefreshCw size={menu ? 14 : 16} />,
+  };
   return (
     <div
       className={cn("flex items-center justify-between", menu && "w-full")}
-      style={menu ? undefined : { width: `min(100%, ${(COLORS.length + 1 + lead.length) * DOT_ROOM}px)` }}
+      style={menu ? undefined : { width: `min(100%, ${(COLORS.length + 1 + lead.length + Number(!!reroll)) * DOT_ROOM}px)` }}
       role="group"
       aria-label={t("color.tags")}
     >
+      {reroll && (menu ? <Menu.Item {...roll} /> : <button type="button" {...roll} />)}
       {lead.map((d) => (
         <button key={d.key} type="button" aria-pressed={d.on} aria-label={d.label} title={d.label} className={keyClass} onClick={d.pick}>
           <Dot selected={d.on} small={menu} paint={d.paint} />
@@ -74,16 +100,18 @@ export function ColorDots({ value, onChange, onPreview, lead = [], menu = false 
       {COLORS.map((c) => {
         const on = value === c;
         const name = colorName(c);
+        const disabled = !on && !!used && colorConflicts(c, used);
         const props = {
-          className: keyClass,
+          className: cn(keyClass, disabled && "cursor-not-allowed opacity-28"),
+          disabled,
           onClick: () => onChange(on ? "" : c),
           "aria-label": on ? t("color.off", { color: name }) : t("color.tagged", { color: name }),
-          title: name,
+          title: disabled ? t("code.color_taken") : name,
           children: <Dot color={c} selected={on} small={menu} />,
         };
         return menu ? <Menu.Item key={c} {...props} /> : <button key={c} type="button" aria-pressed={on} {...props} />;
       })}
-      <ColorPicker value={custom} menu={menu} onChange={onChange} {...(onPreview ? { onPreview } : {})} className={keyClass}>
+      <ColorPicker accept={accept} value={custom} menu={menu} onChange={onChange} {...(onPreview ? { onPreview } : {})} className={keyClass}>
         <Dot color={custom} selected={!!custom} small={menu} />
       </ColorPicker>
     </div>
@@ -93,7 +121,7 @@ export function ColorDots({ value, onChange, onPreview, lead = [], menu = false 
 export function TagDots({ tags, i }: { tags: Tags; i: number }) {
   return (
     <div style={{ "--i": i } as CSSProperties} className={cn("px-1", i > 0 ? "mt-1.5 border-t border-edge pt-1.5" : "py-0.5")}>
-      <ColorDots menu value={tags.value} onChange={tags.set} />
+      <ColorDots menu value={tags.value} onChange={tags.set} used={tags.used} reroll={tags.reroll} />
     </div>
   );
 }

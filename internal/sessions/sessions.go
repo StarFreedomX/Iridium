@@ -108,6 +108,8 @@ type Sessions interface {
 
 // AgentPatch updates an agent's name, role, persona or avatar where it runs.
 type AgentPatch struct {
+	Color      *api.Color         `json:"color,omitempty"`
+	UsedColors map[api.Color]bool `json:"usedColors,omitempty"`
 	// ByAgent requests name suggestions from the node resolving a conflict.
 	ByAgent    bool    `json:"byAgent,omitempty"`
 	Template   *string `json:"template,omitempty"`

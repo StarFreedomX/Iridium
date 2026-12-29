@@ -25,6 +25,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/deliver"
@@ -49,7 +50,7 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/self/ran-away", s.ranAway)
 	mux.HandleFunc("GET /v1/internal/members/{who...}", s.memberCardGet)
 	mux.HandleFunc("PATCH /v1/internal/members/{who...}", s.nonGuestOr(func(c caller, r *http.Request) bool {
-		return s.panel(c) || s.itselfOrLinked("who")(c, r)
+		return s.panel(c) || s.itselfOrLinked("who")(c, r) || s.guestColorOnly(c, r)
 	}, s.memberCardPatch))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/profile", s.channelProfileGet)
 	mux.HandleFunc("PATCH /v1/internal/channels/{id}", s.nonGuestOr(func(c caller, r *http.Request) bool {
@@ -57,6 +58,20 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 	}, s.channelProfilePatch))
 	mux.HandleFunc("POST /v1/internal/recall", s.recall)
 	s.cardRoutes(mux)
+}
+
+// A guest may tag an agent in a shared channel, without editing the rest of its profile.
+func (s *Server) guestColorOnly(c caller, r *http.Request) bool {
+	var raw map[string]json.RawMessage
+	if !peekJSON(r, &raw) || len(raw) != 1 || raw["color"] == nil {
+		return false
+	}
+	who := r.PathValue("who")
+	if _, _, remote := s.remoteID(who); remote {
+		return false
+	}
+	id, _, err := s.who(r.Context(), c, who)
+	return err == nil && id != "" && s.guestSteers(c, id)
 }
 
 // needOnlyInChannel reports whether r is a need-only channel PATCH ({"need": ...}) by a member
@@ -577,7 +592,9 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	}
 	// A person or an app must have the right to use the session too (an agent of a channel it
 	// is in need not).
-	if c.session == "" {
+	// A guest can tag a member without opening the underlying session.
+	colorOnly := p.Color != nil && p == (api.ProfilePatch{Color: p.Color})
+	if c.session == "" && !(colorOnly && s.guestSteers(c, id)) {
 		if _, err := s.using(c, id); err != nil {
 			return err
 		}
@@ -593,6 +610,13 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	// What its card is, where it runs (sessions.Sessions.PatchAgent): its name (its state carries
 	// it), its persona and its face, as the one who asks has given them.
 	patch := sessions.AgentPatch{ByAgent: c.byAgent()}
+	if p.Color != nil {
+		unlock, err := s.prepareRecolor(ctx, c, id, *p.Color, &patch)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	if name != nil && *name != was {
 		patch.Name = name
 		what = append(what, "nick")
@@ -627,9 +651,15 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		patch.Avatar = &a
 		what = append(what, "avatar")
 	}
-	if patch.Name != nil || patch.Template != nil || patch.Appearance != nil || patch.Persona != nil || patch.Avatar != nil {
+	if patch.Color != nil || patch.Name != nil || patch.Template != nil || patch.Appearance != nil || patch.Persona != nil || patch.Avatar != nil {
 		if err := s.ss.PatchAgent(ctx, id, patch); err != nil {
 			return err
+		}
+		if patch.Color != nil {
+			if c.session == id {
+				s.relay.Own(id, "color")
+			}
+			s.membersChanged()
 		}
 	}
 	if p.Packs != nil {
@@ -1054,6 +1084,9 @@ func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) rela
 }
 
 func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
+	if p.Color != nil {
+		return agentcolor.ErrInvalidColor
+	}
 	if !s.inPerson(c) {
 		return &access.Denied{What: "changing another person's card", Rule: "a person's card is their own to change"}
 	}

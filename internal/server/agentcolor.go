@@ -1,11 +1,19 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -24,7 +32,12 @@ func (s *Server) colorPreviewGet(w http.ResponseWriter, r *http.Request) {
 	if link, _, ok := s.turnLink(callerOf(r)); ok {
 		scope = agentcolor.LinkScope(link.App, scope, "")
 	}
-	reply(w, http.StatusOK, api.ColorPreview{Color: s.agentColors.Preview(scope, used)})
+	color, err := s.agentColors.Preview(scope, used)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, api.ColorPreview{Color: color})
 }
 
 // Only the tags, not the members' identities, travel to a linked node.
@@ -55,4 +68,62 @@ func (s *Server) agentColor(id string, over map[string]store.Overlay) api.Color 
 		return api.Color(over[id].Color)
 	}
 	return s.agentColors.Get(id)
+}
+
+// A tag follows the agent across its channels. Hold those channels until
+// PatchAgent publishes the change so competing edits see the new colour.
+func (s *Server) prepareRecolor(ctx context.Context, c caller, id string, raw api.Color, patch *sessions.AgentPatch) (func(), error) {
+	channels := s.ch.Of(id)
+	scopes := channels
+	var call route.Call
+	if c.session == id {
+		call, _ = s.route.WorkChannel(id)
+		if call.Ir != "" && call.Channel != "" {
+			scopes = append(slices.Clip(scopes), agentcolor.LinkScope(call.Ir, call.Channel, ""))
+		}
+	}
+	unlock := s.agentColors.Lock(scopes...)
+	current := s.agentColor(id, nil)
+	if raw != "" && raw != current {
+		patch.UsedColors = s.usedPeerAgentColors(ctx, id, channels, call)
+	}
+	color, err := agentcolor.CheckChoice(raw, patch.UsedColors)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	if color != current {
+		patch.Color = &color
+	}
+	return unlock, nil
+}
+
+func (s *Server) usedPeerAgentColors(ctx context.Context, id string, channels []string, call route.Call) map[api.Color]bool {
+	used := map[api.Color]bool{}
+	for _, ch := range channels {
+		for _, other := range s.ch.Agents(ch) {
+			if other != id {
+				if color := s.agentColor(other, nil); color != "" {
+					used[color] = true
+				}
+			}
+		}
+	}
+	// A remote turn reads its channel as the agent over the existing turn link.
+	if call.Ir == "" || call.Channel == "" {
+		return used
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	data, err := s.callerDo(ctx, id, call.Ir, http.MethodGet, "/v1/internal/channels/"+url.PathEscape(call.Channel)+"/members", nil)
+	var members api.ChannelMembers
+	if err != nil || json.Unmarshal(data, &members) != nil {
+		return used
+	}
+	for _, m := range members.Members {
+		if m.Session != id && m.Color != "" {
+			used[m.Color] = true
+		}
+	}
+	return used
 }

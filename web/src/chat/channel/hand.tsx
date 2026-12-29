@@ -1,18 +1,20 @@
 // Each placed agent owns its launch draft.
+import { Popover } from "@base-ui/react/popover";
+import { ColorDots } from "../../colors";
 import { Menu } from "@base-ui/react/menu";
 import { Choose } from "../../choose";
 import { MenuItems } from "../../sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { ChevronLeft, Plus, PanelRightClose, Layers, Minus, ChevronRight, EyeOff } from "lucide-react";
+import { ChevronLeft, Plus, PanelRightClose, Layers, Minus, RefreshCw, ChevronRight, EyeOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { api, queryClient } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember } from "../../api/types.gen";
 import { agentsAt, canUseHost, manages, useAppsAt, useMe } from "../../data";
 import { isAgent } from "../../who";
 import { isFar } from "../../node";
-import { enqueueColorPreview } from "../../agentcolor";
-import { cardsForSend, enqueueNamePreview, handName, setHandNick } from "../../namepreview";
+import { enqueueColorPreview, handColor, handColors, setHandColor } from "../../agentcolor";
+import { withHandNames, enqueueNamePreview, handName, setHandNick } from "../../namepreview";
 import { Marked, colorVar } from "../../marked";
 import { BRAND, cardTint } from "../../hues";
 import { t, useLang } from "../../i18n";
@@ -20,7 +22,7 @@ import { useChannelTemplates, useChannelAppearances, findCard, recentKindsQ } fr
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried } from "../../store";
-import { agentName, cn, Logo, fine, MenuPortal, useLongPress, useMenuAt, usePointAnchor } from "../../ui";
+import { agentName, cn, Logo, fine, PopSurface, MenuPortal, useLongPress, useMenuAt, usePointAnchor } from "../../ui";
 import { autoIntendChoices, choicesQ, draftDefault, draftEffort, knownModel, notePicked, pickedEffort, rememberedModel } from "../choices";
 import { levelName } from "../effort";
 import { CardEffortLine, CardQuotaBars, presetName, startKeys, nextPick, featKeys } from "../meters";
@@ -42,6 +44,15 @@ const hasAgent = (ms?: ChannelMembers) => ms?.members.some((m) => m.session || i
 function firstWake(ms?: ChannelMembers) {
   if (hasAgent(ms)) return [];
   return ms?.me ? wakeOn("self", ms.me) : undefined;
+}
+
+// Send an explicit tag instead of its hidden preview, on both invitation paths.
+function cardsForSend(cards: Card[]) {
+  return withHandNames(cards).map((c) => {
+    if (!c.body.color) return c;
+    const { previewColor, ...body } = c.body;
+    return { ...c, body };
+  });
 }
 
 export function membersOf(channel: string, cards: Card[]): NewMember[] {
@@ -268,13 +279,42 @@ type Drag = { key: string; origin: number; x: number; y: number; dx: number; dy:
 const paper = "flex shrink-0 flex-col items-center rounded-2xl bg-paper text-center ring-1 ring-edge shadow-[0_5px_16px_rgba(0,0,0,.12)]";
 const tiny = "g-press grid size-6 shrink-0 place-items-center rounded-full hover:bg-fill text-ink-3";
 let serial = 0;
+function HandColor({ channel, card, cards }: { channel: string; card: Card; cards: readonly Card[] }) {
+  const [open, setOpen] = useState(false);
+  const color = handColor(card);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger type="button" className={cn(tiny, "absolute top-1 right-1")} aria-label={t("color.tags")} title={t("color.tags")}>
+        <span
+          className="size-3 rounded-full ring-1 ring-black/15 dark:ring-white/25"
+          style={{ background: color ? colorVar(color) : cardTint(BRAND[card.agent] ?? 240) }}
+        />
+      </Popover.Trigger>
+      <PopSurface side="top" align="end" sideOffset={6} className="w-[min(280px,calc(100vw-16px))] p-2">
+        <ColorDots
+          value={color}
+          used={handColors(cards, card.key)}
+          onChange={(next) => {
+            setHandColor(channel, card, next);
+            setOpen(false);
+          }}
+          reroll={() => {
+            enqueueColorPreview(channel, card.key, true);
+            setOpen(false);
+          }}
+        />
+      </PopSurface>
+    </Popover.Root>
+  );
+}
+
 export function LeadCard({ channel, card }: { channel: string; card: Card }) {
   const avatar = findCard(useChannelAppearances(channel, true), card.body.appearance, card.body.appearanceNode)?.avatar || card.avatar;
   return (
     <div className="mx-3 mb-1 flex items-center gap-1.5 text-xs text-ink-3">
       <span aria-hidden>→</span>
       {avatar ? <img alt="" src={avatar} className="size-4 rounded-face object-cover" /> : <Logo size={14} agent={card.agent} />}
-      <Marked key={card.key} color={card.body.previewColor}>
+      <Marked key={card.key} color={handColor(card)}>
         {handName(card)}
       </Marked>
     </div>
@@ -452,7 +492,7 @@ function Table({ channel }: { channel: string }) {
                 const template = findCard(templates, c.body.template, c.body.templateNode);
                 const avatar = findCard(appearances, c.body.appearance, c.body.appearanceNode)?.avatar;
                 const nick = c.body.nick || c.body.previewNick;
-                const color = c.body.previewColor;
+                const color = handColor(c);
                 const folded = step < width - 8 && i !== topIndex && !d;
                 const edge = i < topIndex ? "left" : "right";
                 return (
@@ -518,6 +558,7 @@ function Table({ channel }: { channel: string }) {
                         >
                           <Minus size={14} />
                         </button>
+                        <HandColor channel={channel} card={c} cards={cards} />
                         <div className="flex w-full shrink-0 items-center justify-center px-2 pb-1">
                           {editing === c.key ? (
                             <input
@@ -542,20 +583,31 @@ function Table({ channel }: { channel: string }) {
                               }}
                             />
                           ) : (
-                            <button
-                              type="button"
-                              className={cn("h-6 min-w-0 truncate", nick ? "text-sm font-semibold" : "text-xs text-ink-3")}
-                              title={t("hand.rename")}
-                              onClick={() => edit(c.key)}
-                            >
-                              {nick ? (
-                                <Marked color={color} inline>
-                                  {nick}
-                                </Marked>
-                              ) : (
-                                t("cards.autoName")
-                              )}
-                            </button>
+                            <div className="relative flex h-6 min-w-0 max-w-full items-center justify-center px-5">
+                              <button
+                                type="button"
+                                className={cn("h-6 min-w-0 truncate", nick ? "text-sm font-semibold" : "text-xs text-ink-3")}
+                                title={t("hand.rename")}
+                                onClick={() => edit(c.key)}
+                              >
+                                {nick ? (
+                                  <Marked color={color} inline>
+                                    {nick}
+                                  </Marked>
+                                ) : (
+                                  t("cards.autoName")
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                className={cn(tiny, "absolute right-0 size-5")}
+                                title={t("hand.reroll")}
+                                aria-label={t("hand.reroll")}
+                                onClick={() => enqueueNamePreview(channel, c.key, true)}
+                              >
+                                <RefreshCw size={12} />
+                              </button>
+                            </div>
                           )}
                         </div>
                         <Strength card={c} set={(effort) => update(c, { effort })} />
@@ -730,7 +782,7 @@ function Table({ channel }: { channel: string }) {
           >
             <header className="flex shrink-0 items-center gap-2 px-3 text-sm">
               <b className="min-w-0 flex-1 truncate">
-                <Marked key={current.key} color={current.body.previewColor} inline>
+                <Marked key={current.key} color={handColor(current)} inline>
                   {handName(current)}
                 </Marked>
               </b>

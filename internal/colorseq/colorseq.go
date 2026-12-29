@@ -17,6 +17,22 @@ type Palette struct {
 	keys []string
 }
 
+// Conflicts uses the same perceptual distance as the palette, including for presets.
+func Conflicts(c api.Color, used map[api.Color]bool) bool {
+	lab, ok := ColorToOKLab(c)
+	if !ok {
+		return false
+	}
+	for tag, inUse := range used {
+		if inUse {
+			if other, ok := ColorToOKLab(tag); ok && oklabDist(lab, other) < MinGap {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Next advances scope alone, avoiding used colours and the last draw in this scope.
 func (p *Palette) Next(scope string, used map[api.Color]bool) api.Color {
 	taken := make([][3]float64, 0, len(used))
@@ -55,7 +71,7 @@ const (
 	chromaMin      = 0.10
 	chromaSpan     = 0.05
 	hueJitter      = 10.0
-	minGap         = 0.06
+	MinGap         = 0.06
 	maxScopes      = 256
 )
 
@@ -98,16 +114,16 @@ func (q *seq) draw(taken [][3]float64) api.Color {
 	var best api.Color
 	var bestLab [3]float64
 	bestK, bestDist := 0, -1.0
-	for k := range 8 {
+	for k := range 32 {
 		cand, lab := q.at(q.step + k)
-		if q.hasLast && oklabDist(lab, q.lastLab) < minGap {
+		if q.hasLast && oklabDist(lab, q.lastLab) < MinGap {
 			continue
 		}
 		d := minOKLabDist(lab, taken)
 		if d > bestDist {
 			bestDist, best, bestLab, bestK = d, cand, lab, k
 		}
-		if d >= minGap {
+		if d >= MinGap {
 			break
 		}
 	}

@@ -63,6 +63,7 @@ type FaceInfo struct {
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
 // Template changes the label and persona. Appearance changes the followed avatar.
 type ProfilePatch struct {
+	Color      *Color  `json:"color,omitempty"`
 	Name       *string `json:"name,omitempty"`
 	Template   *string `json:"template,omitempty"`
 	Appearance *string `json:"appearance,omitempty"`

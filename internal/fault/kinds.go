@@ -99,6 +99,8 @@ var (
 	NotYet          = register(Kind{Code: "not_yet", Status: http.StatusTooEarly, Means: "it is not in the record yet"})
 	Behind          = register(Kind{Code: "behind", Status: http.StatusConflict, Means: "the channel has words the agent has not read", Told: true})
 	Named           = register(Kind{Code: "named", Status: http.StatusConflict, Means: "a person gave the name, no agent changes it"})
+	ColorTaken      = register(Kind{Code: "color_taken", Status: http.StatusConflict, Means: "another agent has a similar colour"})
+	BadColor        = register(Kind{Code: "bad_color", Status: http.StatusBadRequest, Means: "not a colour tag"})
 	NickTaken       = register(Kind{Code: "nick_taken", Status: http.StatusConflict, Means: "a member has the name"})
 	BadNick         = register(Kind{Code: "bad_nick", Status: http.StatusBadRequest, Means: "not a member's name"})
 	FarNick         = register(Kind{Code: "far_nick", Status: http.StatusUnprocessableEntity, Means: "another Iridium runs the agent, and names it"})

@@ -150,6 +150,28 @@ func TestLedgerResets(t *testing.T) {
 	}
 }
 
+func TestAgentColorNotice(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	f := g.withFacts("a")
+	g.call("c1", "a", "first")
+	set := func(c string) {
+		row := f.self["a"]
+		row.Self.Color = c
+		f.self["a"] = row
+	}
+	set("green")
+	if got := g.call("c1", "a", "after edit"); !strings.Contains(got, "a person coloured you green") {
+		t.Fatal(got)
+	}
+	set("blue")
+	g.r.Lock("a")()
+	g.r.Own("a", "color")
+	if got := g.call("c1", "a", "after own change"); strings.Contains(got, "coloured you") {
+		t.Fatal(got)
+	}
+}
+
 // Mentions (docs/inputs.md "@"): an agent writes <at name/> or Satori's <at id/>, kept as
 // <at id name/>, given as <at name/>; it wakes the named agent. One
 // naming no member is refused with the names there; an agent's plain "@b" calls no one, and it

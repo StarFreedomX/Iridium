@@ -59,3 +59,17 @@ func TestIndependentScopes(t *testing.T) {
 		t.Fatalf("unexpected step %.1f degrees", angle)
 	}
 }
+
+func TestColorConflicts(t *testing.T) {
+	for _, a := range api.Colors {
+		for _, b := range api.Colors {
+			if Conflicts(a, map[api.Color]bool{b: true}) != (a == b) {
+				t.Fatalf("preset pair %s, %s", a, b)
+			}
+		}
+	}
+	used := map[api.Color]bool{"red": true, "#336699": true}
+	if !Conflicts("#ee403d", used) || !Conflicts("#33669a", used) || Conflicts("", used) {
+		t.Fatal("unexpected custom colour match")
+	}
+}

@@ -178,6 +178,35 @@ test.each(["visible", "pending", "immediate send"])("a typed name takes priority
   expect(second).not.toHaveProperty("previewNick");
 });
 
+test("rerolls keep the other choice, a manual tag replaces its preview and blocks near colours on the next card", async () => {
+  const { el, send, rename } = await mountHand(async (url) => {
+    if (url.pathname.endsWith("/name-preview")) {
+      const held = url.searchParams.get("exclude")?.split(",") ?? [];
+      return Response.json({ name: ["Hina", "Mio", "Aoi"].find((n) => !held.includes(n)) });
+    }
+    const used = url.searchParams.get("used")?.split(",") ?? [];
+    return Response.json({ color: ["#336699", "#ee403d", "#12aa44"].find((c) => !used.includes(c)) });
+  });
+  const click = async (el: HTMLElement) => act(async () => el.click());
+  const dot = (i: number) => el(`[data-placed-card] [aria-label="${t("color.tags")}"]`, i);
+  const pick = (label: string) => document.querySelector<HTMLButtonElement>(`[role="group"] [aria-label="${label}"]`)!;
+  await click(el("[data-card-pick]"));
+  rename(0, "Rin");
+  await click(el(`[aria-label="${t("hand.reroll")}"]`));
+  expect(el("[data-placed-card]").textContent).toContain("Mio");
+  await click(dot(0));
+  await click(pick(t("color.random")));
+  await click(el("[data-card-pick]"));
+  await click(dot(1));
+  expect(pick(t("color.tagged", { color: t("color.red") })).disabled).toBe(true);
+  await click(pick(t("color.tagged", { color: t("color.blue") })));
+  const [a, b] = send();
+  expect(a).toMatchObject({ previewNick: "Mio", previewColor: "#ee403d" });
+  expect(a?.nick).toBeUndefined();
+  expect(b?.color).toBe("blue");
+  expect(b).not.toHaveProperty("previewColor");
+});
+
 test("the first successful invitation wakes on the creator's words after a refusal", async () => {
   const ch = "first-join";
   const empty = { channel: ch, me: "home/o1", joined: true, members: [], apps: [], logins: [] };

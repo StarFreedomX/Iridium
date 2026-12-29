@@ -37,6 +37,8 @@ export const FAULTS = {
   bad_approvers: { told: false },
   /** a wrong code */
   bad_code: { told: false },
+  /** not a colour tag */
+  bad_color: { told: false },
   /** not a whole ID */
   bad_id: { told: true },
   /** not a device's key */
@@ -97,6 +99,8 @@ export const FAULTS = {
   bypass_mode: { told: true },
   /** the bytes came damaged */
   checksum: { told: false },
+  /** another agent has a similar colour */
+  color_taken: { told: false },
   /** a computer is shared by its owner */
   computer_owner: { told: true },
   /** another Iridium linked here has the computer's name */

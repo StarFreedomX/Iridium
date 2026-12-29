@@ -28,6 +28,8 @@ type Session struct {
 	Model   string `json:"model,omitempty"`
 	Mode    string `json:"mode,omitempty"`
 	Persona string `json:"persona,omitempty"`
+	// Nil until the first observed colour, including an empty tag.
+	Color *string `json:"color,omitempty"`
 	// Calls: how many times it was called; NameAt: the call it was last asked for a name at (0 never; its nick's before 0.2.113).
 	Calls  int `json:"calls,omitempty"`
 	NameAt int `json:"nickAt,omitempty"`

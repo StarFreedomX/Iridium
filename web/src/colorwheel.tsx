@@ -186,6 +186,7 @@ function Wheel({ value, apply, preview }: { value?: string; apply: (c: string) =
 export function ColorPicker({
   value,
   onChange,
+  accept,
   onPreview,
   menu,
   children,
@@ -193,6 +194,7 @@ export function ColorPicker({
 }: {
   value?: string;
   onChange: (c: string) => void;
+  accept?: (c: string) => boolean;
   /** The colour turned to, as it is turned; "" once the wheel is closed (chosen or not). */
   onPreview?: (c: string) => void;
   menu?: boolean;
@@ -205,6 +207,7 @@ export function ColorPicker({
     if (!o) onPreview?.("");
   };
   const apply = (c: string) => {
+   if (accept && !accept(c)) return;
     if (c) keep(RECENT, [c, ...recent().filter((old) => old !== c)].slice(0, 7).join(","));
     onChange(c);
     setOpen(false);

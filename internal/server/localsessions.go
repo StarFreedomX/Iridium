@@ -397,6 +397,11 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 		}
 		s.cardsChanged(p.Avatar != nil || p.Template != nil || p.Appearance != nil)
 	}
+	if p.Color != nil {
+		if err := s.agentColors.Recolor(id, *p.Color, p.UsedColors); err != nil {
+			return err
+		}
+	}
 	s.m.Refresh([]string{id})
 	return nil
 }

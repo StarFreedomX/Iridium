@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { App, Login, Me, Session, SessionState } from "../src/api/types.gen";
 import type { AgentRow } from "../src/chat/channel/lib";
 import { AgentFace } from "../src/chat/channel/members";
+import { api } from "../src/api/client";
+import { setOwnNode } from "../src/places";
 import { useAgentColor } from "../src/agentcolor";
 import { sessionTags } from "../src/colors";
 import { t } from "../src/i18n";
@@ -27,11 +29,19 @@ const row = (color?: Session["color"]): Session => ({ id: "s1", agent: "claude",
 let client: QueryClient;
 const roots: ReturnType<typeof createRoot>[] = [];
 beforeEach(() => {
+  setOwnNode("home");
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["apps"], { apps: APPS, logins: [] as Login[], invites: [] });
   // What its menu draws, there as it opens.
-  client.setQueryData(["members", "c1"], { channel: "c1", joined: true, members: [{ member: "home/agent:s1", session: "s1", agent: "claude", nick: "Mio", on: [] }] });
+  client.setQueryData(["members", "c1"], {
+    channel: "c1",
+    joined: true,
+    members: [
+      { member: "home/agent:s1", session: "s1", agent: "claude", nick: "Mio", on: [] },
+      { member: "home/agent:s2", session: "s2", color: "#ee403d" },
+    ],
+  });
   client.setQueryData(["members", "otae/c1"], { channel: "otae/c1", joined: true, members: [{ member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", on: [] }] });
   client.setQueryData(["agents"], []);
   client.setQueryData(["roles", 0], []);
@@ -40,6 +50,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const r of roots.splice(0)) await act(async () => r.unmount());
   client.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   setCarried("list", fromServer([]));
   document.body.innerHTML = "";
@@ -74,23 +85,37 @@ const menuOf = async (box: HTMLElement, nick: string) => {
   const face = box.querySelector<HTMLButtonElement>(`button[aria-label^='${nick}']`)!;
   await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
   await until(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull());
-  expect(document.querySelector(`[aria-label="${t("color.tags")}"]`)).toBeNull();
+  return document.querySelector<HTMLElement>(`[aria-label="${t("color.tags")}"]`)!;
 };
 
 describe("an agent's colour", () => {
-  test("the local agent shows its assigned colour but only a channel row has editable tags", async () => {
+  test("an agent is recoloured from its member menu, with similar tags disabled, never from its sidebar row", async () => {
     expect(await colourOf(mio)).toBe("green");
     expect(sessionTags(row("green"))).toBeUndefined();
     expect(sessionTags({ ...row("green"), channel: true })?.value).toBe("green");
     const box = await draw(<AgentFace channel="c1" a={mio} call={() => {}} record={() => {}} may size={28} />);
-    await menuOf(box, "Mio");
+    const save = vi.spyOn(api, "patchMemberCard").mockResolvedValue({} as Awaited<ReturnType<typeof api.patchMemberCard>>);
+    const dots = await menuOf(box, "Mio");
+    const tag = (color: "red" | "blue") => dots.querySelector<HTMLElement>(`[aria-label="${t("color.tagged", { color: t(`color.${color}`) })}"]`)!;
+    expect(tag("red").getAttribute("aria-disabled")).toBe("true");
+    await act(async () => tag("blue").click());
+    expect(save).toHaveBeenCalledWith(mio.member, { color: "blue" }, "c1");
   });
 
-  test("a linked agent's colour comes from its node and has no edit menu", async () => {
+  test("randomising a linked agent's colour saves the draw through the channel host", async () => {
     setCarried("session:otae/k1", { id: "k1", agent: "claude", cwd: "/w", status: "idle", updatedAt: 1, color: "purple", asks: [], tasks: [], queue: [], end: 0, proc: 1, node: "otae" } as unknown as SessionState);
     expect(await colourOf(kaede)).toBe("purple");
     const box = await draw(<AgentFace channel="otae/c1" a={kaede} call={() => {}} record={() => {}} may size={28} />);
-    await menuOf(box, "Kaede");
+    const save = vi.spyOn(api, "patchMemberCard").mockResolvedValue({} as Awaited<ReturnType<typeof api.patchMemberCard>>);
+    const dots = await menuOf(box, "Kaede");
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url, "http://test");
+      return u.pathname.endsWith("/color-preview") && u.searchParams.get("channel") === "otae/c1" && u.searchParams.get("used") === "purple"
+        ? Response.json({ color: "#127ca2" })
+        : new Response("{}", { status: 404 });
+    });
+    await act(async () => dots.querySelector<HTMLElement>(`[aria-label="${t("color.random")}"]`)!.click());
+    expect(save).toHaveBeenCalledWith(kaede.member, { color: "#127ca2" }, "otae/c1");
   });
 
   test("a far: remote-driven session in this channel reads its live session state", async () => {

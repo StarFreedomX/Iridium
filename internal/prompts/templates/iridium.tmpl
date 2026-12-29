@@ -21,6 +21,7 @@ Your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; ir 
 
 {{- /* The reasons of a change a person made. */ -}}
 {{define "changed-name"}}{{if .}}a person named you {{.}}{{else}}your name was cleared{{end}}{{end}}
+{{define "changed-color"}}{{if .}}a person coloured you {{.}}{{else}}a person took your colour; you have none{{end}}{{end}}
 {{define "changed-model"}}your model is now {{.}}{{end}}
 {{define "changed-mode"}}your permission mode is now {{.}}{{end}}
 {{define "changed-persona"}}a person changed your role{{end}}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
@@ -301,6 +303,7 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 	for _, m := range ms {
 		am := api.ChannelMember{Member: m.Member, Session: m.Session, Nick: m.Called(), Seen: m.Seen}
 		if m.Agent() {
+			am.Color = s.agentColor(m.Session, nil)
 			am.On, am.Approvers, am.Shown = m.On(), m.Approvers(), m.Shown()
 			if st, ok := s.knownState(m.Session); ok {
 				am.Agent, am.Status, am.Cwd, am.Computer, am.Node = st.Agent, st.Status, st.Cwd, st.Computer, st.Node
@@ -608,6 +611,38 @@ func (s *Server) inviteAgent(ctx context.Context, c caller, ch string, st *api.S
 	return id, s.tellMembers(c, ch, fmt.Sprintf("@%s 加入了频道", shown), channel.Event{Type: "join", Member: m.Member, Nick: shown, Name: s.agentName(id)}), nil
 }
 
+// Check the whole hand before writing a channel or message. An automatic draw on
+// an earlier card should also avoid colours deliberately chosen on later cards.
+func (s *Server) validateHand(ch string, cards []api.NewMember) error {
+	var used map[api.Color]bool
+	for _, a := range cards {
+		if err := namepool.Validate(a.Nick); err != nil {
+			return fmt.Errorf("%w: %w", session.ErrBadRequest, err)
+		}
+		if a.Color == "" || a.Session != "" {
+			continue
+		}
+		if used == nil {
+			if ch != "" {
+				used = s.usedChannelAgentColors(ch)
+			} else {
+				used = make(map[api.Color]bool)
+			}
+		}
+		color, err := agentcolor.CheckChoice(a.Color, used)
+		if err != nil {
+			return err
+		}
+		used[color] = true
+	}
+	for i := range cards {
+		if cards[i].Color == "" {
+			cards[i].HandColors = used
+		}
+	}
+	return nil
+}
+
 // addAgent puts an agent in channel ch (st: the channel's state) as c: session req.Session,
 // which c may use, else a new session of req.Agent, started in req.Cwd (a place, <computer>@<node>:<path>; none:
 // the channel's folder, or this node's scratch folder where that is at a computer) as any session
@@ -678,7 +713,7 @@ func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *
 	} else {
 		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Computer: st.Computer, Model: req.Model, Mode: req.Mode,
 			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar,
-			PreviewNick: req.PreviewNick, PreviewColor: req.PreviewColor, ForChannel: true}
+			Color: req.Color, PreviewNick: req.PreviewNick, PreviewColor: req.PreviewColor, ForChannel: true}
 		switch {
 		case req.Cwd != "":
 			ns.Computer = "" // as written: its prefix, or the caller's own place (where)
@@ -690,7 +725,14 @@ func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *
 			ns.Computer = gate.HostID
 		}
 		ns.JoinTo = ch
+		defer s.agentColors.Lock(ch)()
 		ns.UsedColors = s.usedChannelAgentColors(ch)
+		maps.Copy(ns.UsedColors, req.HandColors)
+		if ns.Color != "" {
+			if _, err := agentcolor.CheckChoice(ns.Color, ns.UsedColors); err != nil {
+				return "", err
+			}
+		}
 		var err error
 		if req.Agent == agents.Link {
 			// Another Iridium's agent: its session made there, none here (docs/link.md "会话接口").
@@ -1128,10 +1170,8 @@ func (s *Server) createChannelAs(ctx context.Context, c caller, req api.NewSessi
 	if req.Members != nil {
 		setup = *req.Members
 	}
-	for _, a := range setup.Agents {
-		if err := namepool.Validate(a.Nick); err != nil {
-			return false, &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, err)}
-		}
+	if err := s.validateHand("", setup.Agents); err != nil {
+		return false, &createError{err}
 	}
 	if err := s.ch.Create(store.Channel{ID: id, Name: req.Name, Cwd: req.Cwd, Machine: req.Computer, Creator: c.ID()}); err != nil {
 		return false, &createError{err}

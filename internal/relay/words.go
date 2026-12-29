@@ -699,6 +699,10 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 			personaChanged = true
 		}
 	}
+	if had && l.Color != nil && *l.Color != f.Self.Color {
+		w.Changed = append(w.Changed, assemble.ChangedColor(f.Self.Color))
+	}
+	l.Color = new(f.Self.Color)
 	compacted := l.Compacted
 	// Re-inject <role> after compaction if the persona was edited since the process's system prompt
 	// was created (KeepsPrompt sessions keep their initial system prompt across resumes).
@@ -809,7 +813,7 @@ func (r *Relay) noteFor(id, line string) {
 	}
 }
 
-// Own: session id's agent changed what of itself ("nick", "name", "persona"): what it
+// Own: session id's agent changed what of itself ("nick", "name", "persona", "color"): what it
 // knows already, kept in its ledger so that it is not told it back, where it runs.
 func (r *Relay) Own(id string, what ...string) { r.home(id).self(id, what) }
 
@@ -833,6 +837,8 @@ func (r *Relay) own(id string, what ...string) {
 			l.Name = now.Name
 		case "persona":
 			l.Persona = now.Persona
+		case "color":
+			l.Color = new(f.Self.Color)
 		}
 	}
 	if err := r.ledger.PutSessionLedger(id, l); err != nil {

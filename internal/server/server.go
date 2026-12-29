@@ -419,8 +419,8 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 		if err := s.initSessionCard(c, id, req); err != nil {
 			return nil, err
 		}
-		if req.ForChannel {
-			if err := s.agentColors.AssignNew(id, cmp.Or(req.ColorScope, req.JoinTo), req.PreviewColor, req.UsedColors); err != nil {
+		if req.ForChannel || req.Color != "" {
+			if err := s.agentColors.AssignNew(id, cmp.Or(req.ColorScope, req.JoinTo), req.Color, req.PreviewColor, req.UsedColors); err != nil {
 				return nil, err
 			}
 		}
@@ -786,12 +786,12 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
 		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick),
-		PreviewNick: req.PreviewNick, PreviewColor: req.PreviewColor, On: setup.On}
-	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
-		if err := namepool.Validate(a.Nick); err != nil {
-			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, err)}
-		}
+		Color: req.Color, PreviewNick: req.PreviewNick, PreviewColor: req.PreviewColor, On: setup.On}
+	cards := append([]api.NewMember{first}, setup.Agents...)
+	if err := s.validateHand("", cards); err != nil {
+		return "", &createError{err}
 	}
+	first, setup.Agents = cards[0], cards[1:]
 	id := session.NewChannelID()
 	room := api.NewSession{Cwd: req.Cwd, Computer: req.Computer, Workspace: req.Workspace, Caller: req.Caller, Name: req.Name, Members: &api.ChannelSetup{People: setup.People}}
 	if made, err := s.createChannelAs(ctx, c, room, id); !made || err != nil {

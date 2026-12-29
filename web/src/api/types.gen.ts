@@ -763,6 +763,7 @@ export interface NewSession {
    * more agents, started in the same folder; its people chosen.
    */
   members?: ChannelSetup;
+  color?: Color;
   /**
    * Unreserved hand previews. The host checks availability at creation.
    */
@@ -2472,6 +2473,7 @@ export interface Entry {
  * given.
  */
 export interface ChannelMember {
+  color?: Color;
   member: string;
   session?: string;
   agent?: Agent;
@@ -2599,6 +2601,7 @@ export interface NewMember {
   attach?: string;
   nick?: string;
   on?: Trigger[];
+  color?: Color;
   /**
    * Unreserved hand previews. The host checks availability at creation.
    */
@@ -4455,6 +4458,7 @@ export interface FaceInfo {
  * Template changes the label and persona. Appearance changes the followed avatar.
  */
 export interface ProfilePatch {
+  color?: Color;
   name?: string;
   template?: string;
   appearance?: string;

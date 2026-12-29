@@ -12,17 +12,18 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { AtSign, Box, Check, ChevronRight, CircleStop, FoldVertical, Mail, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { api } from "../../api/client";
+import { api, farPeopleOf, setFarPeople } from "../../api/client";
 import { stopTurn } from "../live";
-import type { ChannelMembers, Profile, ProfilePatch, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
+import type { ChannelMembers, Color, Profile, ProfilePatch, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
 import { CardHead, MainKey, SecondKey } from "../../card";
 import { WorkingDirectory } from "../../directory";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
-import { getCarried, rowIn, useCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
+import { getCarried, setCarried, rowIn, useCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
-import { useAgentColor } from "../../agentcolor";
+import { TagDots } from "../../colors";
+import { nextMemberColor, useAgentColor } from "../../agentcolor";
 import { Marked } from "../../marked";
 import { SaveCards } from "./savecards";
 import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, Switch, Tip, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
@@ -188,7 +189,7 @@ function AgentCardEffort({ s, at }: { s: LiveSession; at?: ChoicesAt }) {
 export function AgentCard({ channel, a, can = canOf(a), call, record, may, done }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; done: () => void }) {
   const qc = useQueryClient();
   const node = useNode(a);
-  // A guest sees no agent's own session or record and changes no agent (docs/access.md "成员"):
+  // A guest sees no agent's own session or record and cannot edit its profile (docs/access.md "成员"):
   // its card keeps 提及.
   const full = useHostAccess();
   const far = nodeRec(a);
@@ -719,8 +720,47 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
         />
       )}
       {list.map((x, i) => draw[x.key](i, x.disabled))}
+      {may && !a.person && <AgentTags channel={channel} a={a} s={s} i={list.length} />}
     </>
   );
+}
+
+function AgentTags({ channel, a, s, i }: { channel: string; a: AgentRow; s: LiveSession; i: number }) {
+  const qc = useQueryClient();
+  const sid = recordOf(a);
+  const key = "session:" + sid;
+  const members = useMembers(channel)?.members ?? [];
+  const other = members.flatMap((m) => (m.member !== a.member && m.color ? [m.color] : []));
+  const value = members.find((m) => m.member === a.member)?.color ?? s.color;
+  const paint = (color?: Color) => {
+    const row = getCarried<LiveSession>(key);
+    if (row) setCarried(key, { ...row, color });
+    qc.setQueryData<ChannelMembers>(["members", channel], (old) => {
+      if (!old) return old;
+      const next = { ...old, members: old.members.map((m) => (m.member === a.member ? { ...m, color } : m)) };
+      const people = farPeopleOf(old);
+      return people ? setFarPeople(next, people) : next;
+    });
+  };
+  const set = async (color: Color) => {
+    paint(color || undefined);
+    try {
+      await change(sid, { color }, () => api.patchMemberCard(agentOfRecord(sid), { color }, channel));
+      if (isFar(sid)) void nodeStateAhead(sid, true);
+    } catch (e) {
+      paint(value);
+      toast(errText(e), { error: true });
+    }
+  };
+  const reroll = async () => {
+    try {
+      const next = await nextMemberColor(channel, a.node, value ? [...other, value] : other);
+      if (next) await set(next);
+    } catch (e) {
+      toast(errText(e), { error: true });
+    }
+  };
+  return <TagDots i={i} tags={{ value, used: other, set, reroll }} />;
 }
 
 /** The sessions archiving session id archives too: those it started that hang under it (its ir

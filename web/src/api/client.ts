@@ -378,6 +378,7 @@ async function farMembers(id: string): Promise<ChannelMembers> {
     const x = full?.members.find((y) => y.member === m.member);
     // The member ID routes the record. The session can run on a different node.
     if (x?.node && isAgent(m.member)) m.node = x.node;
+    if (x?.color) m.color = x.color;
     if (x?.on?.length) m.on = x.on;
     if (x?.approvers?.length) m.approvers = x.approvers;
     // An agent that has chosen no name: what its node shows it as (its model's), else what it runs as.
