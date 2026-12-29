@@ -40,7 +40,7 @@ const headerSettings = "X-Iridium-Settings"
 func (s *Server) nodeSettings(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !s.actsInPerson(c) && !s.hasBoundPeerActor(c) {
-		s.forbid(w, r, &access.Denied{What: "a linked Iridium's settings", Need: access.NeedRule, Rule: "a login of this Iridium, or an agent in a turn of one"})
+		s.forbid(w, r, &access.Denied{What: "a linked Iridium's settings", Need: access.NeedRule, Rule: "a login of this Iridium, or an agent in a turn of one or of a visitor bound to one (not a Bot, script, or revoked turn)"})
 		return
 	}
 	path := r.PathValue("path")

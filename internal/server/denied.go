@@ -367,11 +367,7 @@ func (s *Server) denyAt(c caller, err error, inSettings bool) error {
 	}
 	if ownSetting && d.Grant == "" && d.Rule == "" {
 		origin := cmp.Or(at.origin, at.peer)
-		if origin != "" {
-			d = d.Because("this is " + at.node + "'s own setting: switch to " + at.node + " in Settings on " + origin + ", or act from a login of " + at.node)
-		} else {
-			d = d.Because("this is " + at.node + "'s own setting: switch to " + at.node + " in Settings on your own node, or act from a login of " + at.node)
-		}
+		d = d.Because("this is " + at.node + "'s own setting: switch to " + at.node + " in Settings on " + origin + ", or act from a login of " + at.node)
 	}
 	told := d.For(lacks, s.actingAs(c, at), cmp.Or(grant, d.Grant))
 	s.logWatchdogDeny(c, cmp.Or(d.What, "access"), told)
