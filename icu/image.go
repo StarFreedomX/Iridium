@@ -216,8 +216,83 @@ func resizeMaxWidthInto(dst *image.RGBA, src image.Image, maxWidth int, scaler d
 	if dst == nil || dst.Rect != rect || dst.Stride != 4*nw || len(dst.Pix) < 4*nw*nh {
 		dst = image.NewRGBA(rect)
 	}
+	if scaler == draw.ApproxBiLinear {
+		if rgba, ok := src.(*image.RGBA); ok {
+			scaleRGBABilinear(dst, rgba, b)
+			return dst
+		}
+	}
 	scaler.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
 	return dst
+}
+
+// scaleRGBABilinear performs 16.16 fixed-point bilinear scaling across all 4 RGBA channels
+// matching ApproxBiLinear center sampling ((2*d+1)*srcSize)/(2*dstSize) - 0.5.
+func scaleRGBABilinear(dst, src *image.RGBA, sb image.Rectangle) {
+	sw, sh := sb.Dx(), sb.Dy()
+	dw, dh := dst.Rect.Dx(), dst.Rect.Dy()
+	if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
+		return
+	}
+	x0 := make([]int, dw)
+	x1 := make([]int, dw)
+	wx := make([]uint32, dw)
+	const fp = 1 << 8
+	maxX := (sw - 1) << 8
+	maxY := (sh - 1) << 8
+	for dx := range dw {
+		sx := ((2*dx+1)*sw*fp)/(2*dw) - fp/2
+		if sx < 0 {
+			sx = 0
+		} else if sx > maxX {
+			sx = maxX
+		}
+		ix := sx >> 8
+		ix1 := ix + 1
+		if ix1 >= sw {
+			ix1 = sw - 1
+		}
+		x0[dx] = (sb.Min.X - src.Rect.Min.X + ix) * 4
+		x1[dx] = (sb.Min.X - src.Rect.Min.X + ix1) * 4
+		wx[dx] = uint32(sx & 0xff)
+	}
+	sPix := src.Pix
+	dPix := dst.Pix
+	sStride := src.Stride
+	dStride := dst.Stride
+	for dy := range dh {
+		sy := ((2*dy+1)*sh*fp)/(2*dh) - fp/2
+		if sy < 0 {
+			sy = 0
+		} else if sy > maxY {
+			sy = maxY
+		}
+		iy := sy >> 8
+		iy1 := iy + 1
+		if iy1 >= sh {
+			iy1 = sh - 1
+		}
+		wy := uint32(sy & 0xff)
+		iwy := uint32(fp) - wy
+		r0 := sPix[(sb.Min.Y-src.Rect.Min.Y+iy)*sStride:]
+		r1 := sPix[(sb.Min.Y-src.Rect.Min.Y+iy1)*sStride:]
+		dRow := dPix[dy*dStride:]
+		for dx := range dw {
+			o0 := x0[dx]
+			o1 := x1[dx]
+			fx := wx[dx]
+			ifx := uint32(fp) - fx
+			w00 := ifx * iwy
+			w10 := fx * iwy
+			w01 := ifx * wy
+			w11 := fx * wy
+			do := dx * 4
+			dRow[do] = uint8((uint32(r0[o0])*w00 + uint32(r0[o1])*w10 + uint32(r1[o0])*w01 + uint32(r1[o1])*w11 + (1 << 15)) >> 16)
+			dRow[do+1] = uint8((uint32(r0[o0+1])*w00 + uint32(r0[o1+1])*w10 + uint32(r1[o0+1])*w01 + uint32(r1[o1+1])*w11 + (1 << 15)) >> 16)
+			dRow[do+2] = uint8((uint32(r0[o0+2])*w00 + uint32(r0[o1+2])*w10 + uint32(r1[o0+2])*w01 + uint32(r1[o1+2])*w11 + (1 << 15)) >> 16)
+			dRow[do+3] = uint8((uint32(r0[o0+3])*w00 + uint32(r0[o1+3])*w10 + uint32(r1[o0+3])*w01 + uint32(r1[o1+3])*w11 + (1 << 15)) >> 16)
+		}
+	}
 }
 
 // CropImage returns a 0-based *image.RGBA cropped to r (clamped to src bounds).
