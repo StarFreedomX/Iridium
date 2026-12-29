@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -870,4 +871,167 @@ func TestVisitorTurnChannelScriptRemoteLists(t *testing.T) {
 	if setRec.Code != 403 {
 		t.Fatalf("script nodeSettings want 403, got %d %s", setRec.Code, setRec.Body.String())
 	}
+}
+
+func TestVisitorTurnNodeSettings(t *testing.T) {
+	a, b, c, d := start(t), start(t), start(t), start(t)
+	pairNamed(t, a, b, "Bravo", "Alpha")
+	pairNamed(t, c, b, "Bravo2", "Charlie")
+	pairNamed(t, d, c, "Charlie2", "Delta")
+	vtWaitLinkOnline(t, b, a)
+	vtWaitLinkOnline(t, b, c)
+	vtWaitLinkOnline(t, c, d)
+
+	full := api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}
+	x1, x2 := b.addPanel("kumo1"), b.addPanel("kumo2")
+	u1, u2 := a.addGuest("u1"), a.addPanel("u2")
+	if err := a.s.setHostAccess(u1, store.Access{All: true, Harness: []string{api.AllHarness}}); err != nil {
+		t.Fatal(err)
+	}
+	uUn := a.addPanel("unbound")
+
+	lba, _ := b.s.links.Of(a.s.self)
+	lbc, _ := b.s.links.Of(c.s.self)
+	lcb, _ := c.s.links.Of(b.s.self)
+	ldc, _ := d.s.links.Of(c.s.self)
+
+	g1, _, _ := vtMakeRoom(t, c, "g1")
+	gb, chBound, sidBound := vtMakeRoom(t, b, "bSetBound")
+	_, chUn, sidUn := vtMakeRoom(t, b, "bSetUn")
+	_, chMix, sidMix := vtMakeRoom(t, b, "bSetMix")
+	b.s.st.Assign(chUn, gb, true)
+	b.s.st.Assign(chMix, gb, true)
+
+	b.want(200, "socket", "PUT", grantPath("link:"+lba, a.s.personID(u1)), api.MachineGrant{Guilds: []int64{gb}, Harness: []string{api.AllHarness}}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lba, a.s.personID(u2)), api.MachineGrant{Guilds: []int64{gb}, Harness: []string{api.AllHarness}}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lba, a.s.personID(uUn)), api.MachineGrant{Guilds: []int64{gb}, Harness: []string{api.AllHarness}}, nil)
+	// x1 has G1 only (no Admin/Bash on C); x2 has full (Admin+Bash on C).
+	c.want(200, "socket", "PUT", grantPath("link:"+lcb, b.s.personID(x1)), api.MachineGrant{Guilds: []int64{g1}, Harness: []string{api.AllHarness}}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lcb, b.s.personID(x2)), full, nil)
+	// Even with full Admin+Bash on C, unbound uUn must still be refused by B's nodeSettings.
+	c.want(200, "socket", "PUT", grantPath("link:"+lcb, a.s.personID(uUn)), full, nil)
+	d.want(200, "socket", "PUT", grantPath("link:"+ldc, b.s.personID(x2)), full, nil)
+	d.want(200, "socket", "PUT", grantPath("link:"+ldc, a.s.personID(u2)), full, nil)
+	bindLogins(t, b, x1, a, u1)
+	bindLogins(t, b, x2, a, u2)
+
+	sb := b.watchTurn(sidBound)
+	a.satAs(u2, "message.create", map[string]string{"channel_id": b.s.self + "/" + chBound, "content": "@" + b.s.ch.ShownIn(chBound, sidBound) + " go BUSY"}, nil)
+	wantRunningHolders(t, sb, a.s.personID(u2))
+
+	su := b.watchTurn(sidUn)
+	a.satAs(uUn, "message.create", map[string]string{"channel_id": b.s.self + "/" + chUn, "content": "@" + b.s.ch.ShownIn(chUn, sidUn) + " go BUSY"}, nil)
+	wantRunningHolders(t, su, a.s.personID(uUn))
+
+	asBound := "agent-in:" + sidBound
+	asUn := "agent-in:" + sidUn
+	atC := "/v1/internal/nodes/" + url.PathEscape(c.s.self) + "/settings/"
+
+	// Bound visitor turn: reads/writes allowed as agent; roster/needs list refused (403); secret queued (202).
+	b.want(200, asBound, "GET", atC+"guilds", nil, nil)
+	b.want(200, asBound, "GET", atC+"roles", nil, nil)
+	b.want(200, asBound, "POST", atC+"roles", map[string]any{"name": "vtrole", "persona": "helper"}, nil)
+	b.want(403, asBound, "GET", atC+"needs", nil, nil)
+	b.want(403, asBound, "PUT", atC+"machines/host/access/"+url.PathEscape(b.s.personID(x1)), full, nil)
+	var asked api.Pending
+	b.want(202, asBound, "PUT", atC+"secrets/VT_FAR_KEY", api.SetSecret{}, &asked)
+	var nst api.NeedState
+	b.want(200, asBound, "GET", atC+"needs/"+asked.Need.ID, nil, &nst)
+	if nst.State != "pending" {
+		t.Fatalf("secret need state: %+v", nst)
+	}
+	b.want(403, asBound, "POST", atC+"needs/"+asked.Need.ID, api.NeedAnswer{Allow: true, Value: "nope"}, nil)
+
+	// 4th node D (A -> B -> C -> D): C refuses nested nodeSettings from Link (403),
+	// and nodeSettings itself enforces checkHop (403 fourth_hop_refused at 2 hops).
+	oid, _ := b.s.originOf(sidBound)
+	as4 := b.s.linkLogin(caller{Identity: oid, session: sidBound, agent: true, via: a.s.self}, c.s.self)
+	req4, _ := http.NewRequest(http.MethodGet, "/v1/internal/nodes/"+url.PathEscape(d.s.self)+"/settings/guilds", nil)
+	resp4, err := b.s.linkc.Send(t.Context(), lbc, &as4, req4)
+	if err != nil {
+		t.Fatalf("4th hop settings send: %v", err)
+	}
+	raw4, _ := io.ReadAll(resp4.Body)
+	resp4.Body.Close()
+	if resp4.StatusCode != 403 {
+		t.Fatalf("4th hop settings via C want 403, got %d %s", resp4.StatusCode, string(raw4))
+	}
+	hopRec := httptest.NewRecorder()
+	hopReq := httptest.NewRequest(http.MethodGet, "/v1/internal/nodes/"+url.PathEscape(c.s.self)+"/settings/guilds", nil)
+	hopReq.SetPathValue("node", c.s.self)
+	hopReq.SetPathValue("path", "guilds")
+	hopCaller := caller{Identity: oid, session: sidBound, agent: true, hops: a.s.self + ",eeeeeeeeeeeeeeee"}
+	hopReq = hopReq.WithContext(context.WithValue(hopReq.Context(), callerKey{}, hopCaller))
+	b.s.nodeSettings(hopRec, hopReq)
+	if hopRec.Code != 403 || !strings.Contains(hopRec.Body.String(), "fourth_hop_refused") {
+		t.Fatalf("nodeSettings checkHop want 403 fourth_hop_refused, got %d %s", hopRec.Code, hopRec.Body.String())
+	}
+
+	// Unbound visitor turn (even with full grant on C), Bot, and script are refused.
+	b.want(403, asUn, "GET", atC+"guilds", nil, nil)
+	bot, err := b.s.gate().CreateBot("vt-bot", x2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, botTok, err := b.s.gate().RenewToken(bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.want(403, botTok, "GET", atC+"guilds", nil, nil)
+	b.want(422, asBound, "GET", "/v1/internal/nodes/"+url.PathEscape(b.s.self)+"/settings/guilds", nil, nil)
+	scriptCaller := caller{Identity: b.s.webWho(x2, ""), session: sidBound, agent: true, script: "vt-script"}
+	if b.s.hasBoundPeerActor(scriptCaller) {
+		t.Fatal("script caller must be excluded by hasBoundPeerActor")
+	}
+
+	// Multi-holder: x1 (G1 only) + x2 (Admin+Bash on C) -> 200; revoke x2 -> 403.
+	sm := b.watchTurn(sidMix)
+	a.satAs(u1, "message.create", map[string]string{"channel_id": b.s.self + "/" + chMix, "content": "@" + b.s.ch.ShownIn(chMix, sidMix) + " go BUSY"}, nil)
+	wantRunningHolders(t, sm, a.s.personID(u1))
+	a.satAs(u2, "message.create", map[string]string{"channel_id": b.s.self + "/" + chMix, "content": "@" + b.s.ch.ShownIn(chMix, sidMix) + " join BUSY"}, nil)
+	wantRunningHolders(t, sm, a.s.personID(u1), a.s.personID(u2))
+	asMix := "agent-in:" + sidMix
+	b.want(200, asMix, "GET", atC+"guilds", nil, nil)
+	c.want(200, "socket", "DELETE", grantPath("link:"+lcb, b.s.personID(x2)), nil, nil)
+	b.want(403, asMix, "GET", atC+"guilds", nil, nil)
+
+	// Mixed multi-holder: bound x1 (no settings access) + unbound uUn (Admin+Bash on B & C, and A gave B/host full)
+	// must be refused (403) on both C and A settings.
+	_, chMixUn, sidMixUn := vtMakeRoom(t, b, "bSetMixUn")
+	b.s.st.Assign(chMixUn, gb, true)
+	lab, _ := a.s.links.Of(b.s.self)
+	a.want(200, "socket", "PUT", grantPath("link:"+lab, b.s.personID(x1)), api.MachineGrant{}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+lab, b.s.personID(gate.HostID)), full, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lba, a.s.personID(uUn)), full, nil)
+	smu := b.watchTurn(sidMixUn)
+	a.satAs(u1, "message.create", map[string]string{"channel_id": b.s.self + "/" + chMixUn, "content": "@" + b.s.ch.ShownIn(chMixUn, sidMixUn) + " go BUSY"}, nil)
+	wantRunningHolders(t, smu, a.s.personID(u1))
+	a.satAs(uUn, "message.create", map[string]string{"channel_id": b.s.self + "/" + chMixUn, "content": "@" + b.s.ch.ShownIn(chMixUn, sidMixUn) + " join BUSY"}, nil)
+	wantRunningHolders(t, smu, a.s.personID(u1), a.s.personID(uUn))
+	asMixUn := "agent-in:" + sidMixUn
+	atA := "/v1/internal/nodes/" + url.PathEscape(a.s.self) + "/settings/"
+	b.want(403, asMixUn, "GET", atC+"guilds", nil, nil)
+	b.want(403, asMixUn, "GET", atA+"guilds", nil, nil)
+
+	// Unbind u2 <-> x2 (after re-granting x2 on C) -> 403.
+	c.want(200, "socket", "PUT", grantPath("link:"+lcb, b.s.personID(x2)), full, nil)
+	b.want(200, asBound, "GET", atC+"guilds", nil, nil)
+	here, there := b.s.personID(x2), a.s.personID(u2)
+	b.s.st.DropBind(here, there)
+	b.s.bindsChanged(here, there)
+	b.want(403, asBound, "GET", atC+"guilds", nil, nil)
+
+	// Revoked turn -> 403.
+	b.s.st.PutBind(store.Bind{Here: here, Peer: a.s.self, There: there, State: store.BindBound})
+	b.s.bindsChanged(here, there)
+	b.want(200, asBound, "GET", atC+"guilds", nil, nil)
+	keys, _, _ := b.s.prepareTurnRevoke(sidBound, caller{Identity: b.s.webWho(x2, "")})
+	if !b.s.recordTurnRevoke(sidBound, keys) {
+		t.Fatal("expected prepareTurnRevoke/recordTurnRevoke to revoke sidBound")
+	}
+	b.s.refreshTurnHolders(sidBound)
+	if b.s.hasBoundPeerActor(caller{Identity: b.s.identity(a.s.self, u2, "u2"), session: sidBound, agent: true}) {
+		t.Fatal("revoked turn must be excluded by hasBoundPeerActor")
+	}
+	b.want(403, asBound, "GET", atC+"guilds", nil, nil)
 }

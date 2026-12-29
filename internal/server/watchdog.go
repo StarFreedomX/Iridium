@@ -292,6 +292,20 @@ func (s *Server) resolvePeerCaller(c caller) (caller, bool) {
 	return peers[0], true
 }
 
+// hasBoundPeerActor reports whether c is a local non-Bot, non-script session turn whose active
+// resolved peer callers include at least one bound local login (Web()).
+func (s *Server) hasBoundPeerActor(c caller) bool {
+	if s == nil || c.session == "" || c.Bot || c.script != "" || s.isLinkCaller(c) {
+		return false
+	}
+	for _, peer := range s.resolvePeerCallers(c) {
+		if peer.Web() {
+			return true
+		}
+	}
+	return false
+}
+
 // peerActors returns the effective identities caller c acts as when reaching a linked peer:
 // itself for direct web/host logins, the bot owner for bots, and all live non-limited holders
 // (keeping local holders alongside resolved remote holders) for local non-Link session turns.

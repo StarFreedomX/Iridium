@@ -179,11 +179,11 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/guilds/{id}":                    {who: "HMS", skip: true}, // TestLogicalGuild
 	"PATCH internal/guilds/{id}":                     {who: "HMS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest; Path stays bash-only
 	"GET internal/guilds":                            {who: "HMS"},
-	"GET internal/nodes/{node}/settings/{path}":      {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
-	"POST internal/nodes/{node}/settings/{path}":     {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
-	"PUT internal/nodes/{node}/settings/{path}":      {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
-	"PATCH internal/nodes/{node}/settings/{path}":    {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
-	"DELETE internal/nodes/{node}/settings/{path}":   {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"GET internal/nodes/{node}/settings/{path}":      {who: "HMSGNAV", nf: true}, // the node or the path: a refusal of its own
+	"POST internal/nodes/{node}/settings/{path}":     {who: "HMSGNAV", nf: true}, // the node or the path: a refusal of its own
+	"PUT internal/nodes/{node}/settings/{path}":      {who: "HMSGNAV", nf: true}, // the node or the path: a refusal of its own
+	"PATCH internal/nodes/{node}/settings/{path}":    {who: "HMSGNAV", nf: true}, // the node or the path: a refusal of its own
+	"DELETE internal/nodes/{node}/settings/{path}":   {who: "HMSGNAV", nf: true}, // the node or the path: a refusal of its own
 	"PUT internal/guilds/order":                      {who: "HMS", skip: true},  // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HMSGPLK", skip: true},
 	"GET internal/guilds/{id}/voice/members":         {who: "HMSGAPLK", skip: true},
