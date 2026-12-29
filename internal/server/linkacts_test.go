@@ -100,14 +100,8 @@ func TestLinkRemoteActs(t *testing.T) {
 		}
 	}
 
-	// 存为角色: a role here, of what A says of it; no label, as it has no persona (a label only
-	// with one).
-	var role api.Role
-	b.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: node + "/" + worker}, &role)
-	if role.Agent != api.AgentClaude || role.Name != "" || role.Model != "haiku" || role.Effort != "high" {
-		t.Fatalf("its role at B: %+v", role)
-	}
-
+	// A session without instructions cannot be saved as a template.
+	b.want(400, "web", "POST", "/v1/internal/templates", api.NewTemplate{Session: node + "/" + worker}, nil)
 	// As one of A's people not a guest: a mode that asks nobody too. Not an
 	// agent of a channel not shared.
 	b.want(200, "web", "PUT", "/v1/internal/sessions/"+rec+"/mode", api.SetMode{Mode: "bypassPermissions"}, nil)

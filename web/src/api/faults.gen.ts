@@ -7,8 +7,6 @@ export const FAULTS = {
   added_device: { told: false },
   /** the agent's process stops after an interrupt */
   agent_ending: { told: false },
-  /** another role card has the agent's name */
-  agent_name_taken: { told: false },
   /** the agent's program is not signed in there */
   agent_signed_out: { told: true },
   /** the message has been gone on with already */
@@ -257,8 +255,6 @@ export const FAULTS = {
   no_such_proc: { told: false },
   /** no such request to pair */
   no_such_request: { told: false },
-  /** no such role card */
-  no_such_role: { told: false },
   /** no such command line run */
   no_such_run: { told: false },
   /** no such script */
@@ -359,8 +355,6 @@ export const FAULTS = {
   public_off: { told: false },
   /** the process is not managed here */
   read_only_proc: { told: false },
-  /** several role cards have the name */
-  role_ambiguous: { told: false },
   /** the Iridium at that computer is too old to serve only some folders */
   scoped_files_unsupported: { told: false },
   /** the channel's folder is at another computer, where no script runs */

@@ -12,7 +12,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
-// Personas from the agents' hosts (docs/channels.md "角色" 从 dsh 人格导入, docs/exec.md
+// Personas from the agents' hosts (docs/channels.md "模板与外观" 从 dsh 人格导入, docs/exec.md
 // agent.personas; otae, 2026-11-22): an executor that says wire.CapPersonas is asked for the
 // personas its host has, which a page takes as a persona of Iridium's (a copy). All of it comes
 // from the host: Iridium knows no host's personas, and with none that gives any it lists none.

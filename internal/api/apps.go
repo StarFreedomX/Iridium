@@ -496,11 +496,9 @@ type Invite struct {
 // NewApp is POST /v1/internal/apps: a new Bot, a login of this node as a person's is, the caller
 // its owner (kumo, 2026-12-24); answered with the App, no TOKEN yet (AppToken gives it one).
 type NewApp struct {
-	Name string `json:"name"`
-	// Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose name and
-	// picture are copied once. An explicit Name takes precedence.
-	Color Color  `json:"color,omitempty"`
-	Decor string `json:"decor,omitempty"`
+	Name       string `json:"name"`
+	Color      Color  `json:"color,omitempty"`
+	Appearance string `json:"appearance,omitempty"`
 	// Secret: an agent's call (202, a need a person allows): the credential the Bot's TOKEN is
 	// stored as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
 	Secret string `json:"secret,omitempty"`

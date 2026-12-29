@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,8 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// onlyNames leaves keep alone free in l's pool, every other built-in name reserved by a generic
-// role card of its own.
+// onlyNames leaves keep alone free in l's pool, every other built-in name held by a different active session.
 func onlyNames(t *testing.T, l *live, keep ...string) {
 	t.Helper()
 	var pool api.NamePool
@@ -26,7 +26,11 @@ func onlyNames(t *testing.T, l *live, keep ...string) {
 			if !e.Builtin || slices.Contains(keep, e.Name) {
 				continue
 			}
-			if _, err := tx.Exec(`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES (?, 'Held', ?, '', ?)`, "held-"+e.Name, e.Name, i); err != nil {
+			id := "pool-" + strconv.Itoa(i)
+			if _, err := tx.Exec(`INSERT INTO shown(agent,session,shown,size,quiet_until,at) VALUES ('claude',?,1,0,0,0)`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO agent_names(session,name) VALUES (?,?)`, id, e.Name); err != nil {
 				return err
 			}
 		}
@@ -67,7 +71,7 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-auto"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolName("sess-auto", "", "", false); err != nil {
+	if err := l.s.assignPoolName("sess-auto", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.s.ch.Name("sess-auto"); got != "FallbackStar" && got != "Sakura" {
@@ -90,13 +94,13 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-x"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolName("sess-x", "", "", false); err != nil {
+	if err := l.s.assignPoolName("sess-x", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-empty"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolName("sess-empty", "", "", false); err != nil {
+	if err := l.s.assignPoolName("sess-empty", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.s.ch.Name("sess-empty"); got != "" {
@@ -110,63 +114,32 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	}
 }
 
-// A role's agentName is its agents' name and no draw's; taken by another, a start is refused
-// (409 nick_taken), as is a nick taken. A role change on a live agent copies the card's label and
-// persona, and keeps the agent's name and colour.
-func TestRolePoolIdentity(t *testing.T) {
-	t.Parallel()
+// Reusing a picture or a template never claims its name.
+func TestIndependentAgentIdentity(t *testing.T) {
 	l := start(t)
 	l.s.ch.GiveName = nil
-	const names = "/v1/internal/utils/names"
-	const roles = "/v1/internal/roles"
 	onlyNames(t, l, "Hina", "Sakura")
-	var role api.Role
-	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: "Review", Agent: api.AgentClaude, AgentName: "Hina", Persona: "review changes"}}, &role)
-	first := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
-	a := l.s.selfText(first)
-	if a.Name != "Hina" || len(a.Color) != 7 || a.Color[0] != '#' {
-		t.Fatalf("from the role: %+v", a)
-	}
-	if !strings.Contains(a.Section("self"), `name="Hina" color="`+a.Color+`" role="Review"`) ||
-		!strings.Contains(a.Section("role"), "<role name=\"Review\">\nreview changes\n</role>") {
-		t.Fatalf("initial prompt: %s %s", a.Section("self"), a.Section("role"))
-	}
-	if got := l.createFault(409, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}); got != "nick_taken" {
-		t.Fatalf("second start of the role: %q", got)
-	}
-	if got := l.createFault(409, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude, Nick: "hina"}); got != "nick_taken" {
-		t.Fatalf("taken nick: %q", got)
-	}
-	// A draw skips the reserved name.
-	drawn := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude}))
-	got := l.s.selfText(drawn)
-	if got.Name != "Sakura" {
-		t.Fatalf("draw: %+v", got)
-	}
-	// Switching roles preserves the agent's name and assigned colour.
-	ref := "Write"
-	var other api.Role
-	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: ref, Agent: api.AgentClaude, AgentName: "Other", Persona: "write docs"}}, &other)
-	l.want(200, "web", "PATCH", "/v1/internal/members/"+drawn, api.ProfilePatch{Role: &ref}, nil)
-	if now := l.s.selfText(drawn); now.Role != ref || now.Persona != "write docs" || now.Name != "Sakura" || now.Color != got.Color {
-		t.Fatalf("after role change: %+v", now)
-	}
-	l.want(200, "agent-in:"+first, "DELETE", roles+"/"+other.ID, nil, nil)
-	if err := l.s.ss.Archive(t.Context(), drawn, true); err != nil {
-		t.Fatal(err)
-	}
+	var tpl api.Template
+	var face api.Appearance
+	l.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Hina", Persona: "review changes"}, &tpl)
+	l.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Hina", Avatar: "🧁"}, &face)
 	var pool api.NamePool
-	l.want(200, "web", "GET", names, nil, &pool)
-	i := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Sakura" })
-	j := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Hina" })
-	if i < 0 || j < 0 {
-		t.Fatal("missing names")
+	l.want(200, "web", "GET", "/v1/internal/utils/names", nil, &pool)
+	if pool.Free != 2 {
+		t.Fatal("cards reserved a name")
 	}
-	if e := pool.Entries[i]; e.Active || !e.UsedEver || !e.Builtin || pool.Free != 1 {
-		t.Fatalf("released name: %+v, free %d", e, pool.Free)
+	req := api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude, Model: "haiku", Template: tpl.ID, Appearance: face.ID, Nick: "Hina"}
+	first := l.agentOf(l.create(200, "web", req))
+	if got := l.createFault(409, "web", req); got != "nick_taken" {
+		t.Fatal(got)
 	}
-	if e := pool.Entries[j]; !e.Active || e.Reserved != "Review" || e.Session != first || e.Role != "Review" {
-		t.Fatalf("reserved name: %+v", e)
+	req.AutoNick = true
+	second := l.agentOf(l.create(200, "web", req))
+	for id, want := range map[string]string{first: "Hina", second: "Sakura"} {
+		a := l.s.selfText(id)
+		if a.Name != want || a.Role != "Hina" || a.Persona != "review changes" || len(a.Color) != 7 || l.s.st.Profile(store.ChannelProfileKey(id)).FaceAppearance != face.ID {
+			t.Fatalf("unexpected card %+v", a)
+		}
 	}
 }
 
@@ -322,7 +295,7 @@ func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
 		t.Fatalf("far1 name on A = %q, want SolePeerName", got)
 	}
 	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
-	if pool.Active != 1 || pool.Free != 0 {
+	if pool.Free != 0 {
 		t.Fatalf("pool while far1 active: %+v", pool)
 	}
 
@@ -333,7 +306,7 @@ func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
 		t.Fatalf("far1 on A after Close: archived=%v err=%v", st1.Archived, err)
 	}
 	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
-	if pool.Active != 0 || pool.Free != 1 {
+	if pool.Free != 1 {
 		t.Fatalf("pool after far1 closed: active=%d free=%d", pool.Active, pool.Free)
 	}
 

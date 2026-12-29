@@ -153,12 +153,12 @@ func (s *Server) guestHereOr(ok func(c caller, r *http.Request) bool) func(c cal
 }
 
 // webGuest: c is a guest login of this node or an agent of a turn it started (not an app): it reads
-// what it picks an agent to add from (choices, roles, personas).
+// what it picks an agent to add from (choices, templates, appearances, personas).
 func (s *Server) webGuest(c caller, r *http.Request) bool {
 	return c.Web() && c.script == "" && r.URL.Query().Get("node") == "" && r.URL.Query().Get("app") == ""
 }
 
-// readsChoices: c reads what an agent to add or of a channel may run with (roles, personas,
+// readsChoices: c reads what an agent to add or of a channel may run with (templates, appearances, personas,
 // model avatars): any web login (with host or guild access) or any linked caller with an offered
 // Harness or group/all access.
 func (s *Server) readsChoices(c caller, r *http.Request) bool {

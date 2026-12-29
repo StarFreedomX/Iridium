@@ -14,7 +14,7 @@ import { LinkDot, useLinkStatus } from "../link";
 import { setCUScreenMode } from "./channel/custream";
 import { back as goBack, openChat } from "../route";
 import { openRoles } from "../rolesopen";
-import { rolesBoardAhead } from "../roles";
+import { rolesBoardAhead } from "../libraries";
 import { allReadItem, MenuItems, Rename, sessionActions, SideKey, useInboxData } from "../sidebar";
 import { badge } from "../unread";
 import { sessionTags } from "../colors";
@@ -143,7 +143,7 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, o
   const canCU = useCUAccess();
   // Desktop ⋯ holds only the session's own actions and colour tags; no 新建会话 here (kumo, 2026-12-05).
   // A phone's ⋯ puts 待办 first, its count a mark on ⋯ (kumo #223: "把右上角的收件箱改成那个三个点
-  // ... 加个那个右上角的角标就行"), then 小电脑, 角色卡 and 全部已读 above them.
+  // ... 加个那个右上角的角标就行"), then 小电脑, 模板与外观 and 全部已读 above them.
   const { n: needN, doneN } = useInboxData();
   const linkStatus = useLinkStatus();
   const mark = onInbox ? needN || doneN : 0;

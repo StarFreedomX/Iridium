@@ -1,6 +1,6 @@
 // A card's banner (kumo, 2026-11-16: not a grey strip): two pale colours, its colour tag's, else its
 // face's own two, else of the hue its name hashes to (kumo, 2026-12-23: the face itself blurred over it
-// mixed black, brown and beige to mud). One implementation for the profile card, the role card and
+// mixed black, brown and beige to mud). One implementation for the profile card, the appearance and
 // their editing.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Color } from "./api/types.gen";

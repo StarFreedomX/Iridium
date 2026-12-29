@@ -24,7 +24,7 @@ import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
 import { useAgentColor } from "../../agentcolor";
 import { Marked } from "../../marked";
-import { sameRole, saveAsRole, useRoles } from "../../roles";
+import { saveAsTemplate, saveAsAppearance } from "../../libraries";
 import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, Switch, Tip, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
 import { EffortFoot, formatTokens, MODEL_POPUP, modelView, QuotaDetail, QuotaSummary, Ring, SessionModels, SessionQuotaRow, useModelMenu, useMode, useSessionQuota } from "../meters";
@@ -630,8 +630,6 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
   const qc = useQueryClient();
   // A guest: no 编辑资料 of an agent, no record (docs/access.md "成员"; menu.ts memberMenu).
   const full = useHostAccess();
-  // 存为角色's: the roles there are, asked for ahead (roles.tsx prefetchRoles).
-  const roles = useRoles();
   // A node's agent (who.ts): its session there by "<node>/<session>" (nodeRec), what is done to it
   // done there; what may be done, what its node gives (canOf, CAN_NODE).
   const far = nodeRec(a);
@@ -698,34 +696,8 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
     stop: (i) => item(i, <CircleStop size={15} />, t("channel.stop"), () => void stopTurn(sid)),
     recv: (i) => <WakePick key="recv" channel={channel} a={a} set={setOn} i={i} />,
     approve: (i) => <ApprovePick key="approve" channel={channel} a={a} set={setApprovers} i={i} />,
-    // 存为角色 (roles.tsx saveAsRole): a role of its agent by its name there already, kept over it or
-    // as a new one, a submenu of the two; else kept at once.
-    role: (i) => {
-      // The name the server keeps it by: its own (its nick here, as it is called), else its agent's.
-      const same = sameRole(roles, a.agent, a.call && !isAgent(a.call) ? a.call : a.agent);
-      if (!same) return item(i, <Contact size={15} />, t("profile.roleSave"), () => void saveAsRole(sid), { key: "role" });
-      return (
-        <Deeper
-          key="role"
-          row={
-            <>
-              <span className="text-ink-2">
-                <Contact size={15} />
-              </span>
-              <span className="flex-1">{t("profile.roleSave")}</span>
-            </>
-          }
-          title={t("profile.roleSave")}
-          i={i}
-          popup={cn(POPUP, "no-bar min-w-52 max-w-[calc(100vw-16px)] p-1.5")}
-        >
-          <div className="g-stagger flex flex-col">
-            {item(0, <Contact size={15} />, t("profile.roleOver", { name: same.name }), () => void saveAsRole(sid, same.id), { key: "over" })}
-            {item(1, <Plus size={15} />, t("profile.roleAsNew"), () => void saveAsRole(sid), { key: "new" })}
-          </div>
-        </Deeper>
-      );
-    },
+    role: (i) => item(i, <Contact size={15} />, t("profile.roleSave"), () => void saveAsTemplate(sid), { key: "role" }),
+    appearance: (i) => item(i, <Plus size={15} />, t("profile.decorSave"), () => void saveAsAppearance(sid), { key: "appearance" }),
     session: (i) => item(i, <ScrollText size={15} />, t("channel.session"), later(() => view?.())),
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),

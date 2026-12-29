@@ -38,7 +38,7 @@ type farRow struct {
 	App   string    `json:"app"`
 	Login string    `json:"login"`
 	Kind  api.Agent `json:"kind,omitempty"`
-	Role  string    `json:"role,omitempty"`
+
 	// Pending: that Iridium is yet to be asked to carry it on (Open with it as Resume), as the
 	// next time it connects: one this Iridium had before (revived, or of the kind it had for
 	// another Iridium's agent before 0.2.108), or one to be asked its ID there (upgradeFarIDs).
@@ -378,27 +378,20 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	if err := s.linkMember(req); err != nil {
 		return "", err
 	}
-	// Resolve any local decor card onto the remote launch request so local decoration cards work
-	// seamlessly across linked nodes without needing the remote peer to know our local decor ID.
-	hadDecor := start.Decor != ""
-	if start.Decor != "" {
-		d, err := s.decorBy(start.Decor)
-		if err != nil {
+	if err := s.resolveCards(&start); err != nil {
+		return "", err
+	}
+	if start.Appearance != "" && start.Avatar == "" {
+		key := store.AppearanceProfileKey(start.Appearance)
+		if img, _, ok, err := s.st.AvatarSize(key, true); err != nil {
 			return "", err
-		}
-		start.Decor = ""
-		if start.Nick == "" && d.AgentName != "" {
-			start.Nick = d.AgentName
-		}
-		if start.Avatar == "" {
-			dkey := store.RoleProfileKey(d.ID)
-			if img, _, ok, err := s.st.AvatarSize(dkey, true); err == nil && ok && len(img) > 0 {
-				start.Avatar = "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
-			} else if glyph := s.st.Profile(dkey).Avatar; glyph != "" {
-				start.Avatar = glyph
-			}
+		} else if ok {
+			start.Avatar = "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
+		} else {
+			start.Avatar = s.st.Profile(key).Avatar
 		}
 	}
+	start.Appearance, start.Template = "", ""
 	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is: an
 	// image goes as a data: URL (512px large when available, letting the remote peer scale 128px).
 	if start.Avatar != "" && !strings.HasPrefix(start.Avatar, "data:") {
@@ -418,32 +411,12 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	start.Agent, start.Cwd = api.Agent(req.Login), req.Cwd
 	rm := s.far.Remote(req.App)
 	ctx = gate.NewContext(ctx, c.Identity)
-	// A cosmetic decor card never fails joining because its name is already active on the remote
-	// node (kumo #191, #197). Likewise, when this node has no outbound linkc client to inspect a
-	// one-way peer's name pool (e.g. inbound-only Link), an auto-drawn non-role nick from the
-	// local pool may already be active there (kumo #216): retry with "-2", "-3", ... so joining
-	// still succeeds seamlessly against older Link peers.
-	hasLinkc := false
-	if s.linkc != nil {
-		_, hasLinkc = s.linkc.Of(req.App)
-	}
-	autoSuffix := hadDecor || (!hasLinkc && start.Role == "")
-	baseNick := start.Nick
-	var id string
-	var err error
-	for attempt := 1; attempt <= 64; attempt++ {
-		if attempt > 1 {
-			start.Nick = store.NumberedNick(baseNick, attempt)
-		}
-		id, err = rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), ChannelID: ch, UsedColors: start.UsedColors, New: &start})
-		if err == nil || !autoSuffix || baseNick == "" || !errors.Is(err, store.ErrNickTaken) {
-			break
-		}
-	}
+	open := sessions.Open{Login: req.Login, Channel: s.channelName(ch), ChannelID: ch, UsedColors: start.UsedColors, New: &start}
+	id, err := rm.Open(ctx, open)
 	if err != nil {
 		return "", err
 	}
-	if err := s.keepFar(id, farRow{App: req.App, Login: req.Login, Role: start.Role}); err != nil {
+	if err := s.keepFar(id, farRow{App: req.App, Login: req.Login}); err != nil {
 		return "", err
 	}
 	if err := s.st.SetOpener(id, c.ID()); err != nil {
@@ -451,60 +424,12 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		return "", err
 	}
 	if who, ok := s.userOf(c, ""); ok && who != "" {
-		changed := false
-		if err := s.st.RoleUsed(who, "far:"+req.App+"/kind:"+req.Login); err != nil {
-			s.logf("server: far kind %s/%s used: %v", req.App, req.Login, err)
-		} else {
-			changed = true
-		}
-		if start.Role != "" {
-			if roleID := s.farRoleID(ctx, req.App, start.Role); roleID != "" {
-				_ = s.st.ForgetKept(roleHideKey(who, req.App, roleID))
-				if err := s.st.RoleUsed(who, "far:"+req.App+"/role:"+roleID); err != nil {
-					s.logf("server: far role %s/%s used: %v", req.App, roleID, err)
-				} else {
-					changed = true
-				}
-			}
-		} else {
-			var avatar string
-			if !hadDecor {
-				if st, ok := s.far.FarLast(id); ok && st != nil {
-					avatar = sessionFaceURL(st)
-				}
-			}
-			if s.noteKindUse(who, api.KindUse{
-				Node:   req.App,
-				Agent:  api.Agent(req.Login),
-				Model:  start.Model,
-				Effort: start.Effort,
-				Preset: start.Preset,
-				Attach: start.Attach,
-				Avatar: avatar,
-			}) {
-				changed = true
-			}
-		}
-		if changed {
-			s.hub.Set("roles", s.rolesSeq.Add(1))
+		s.noteCards(who, api.NewSession{Template: req.Template, Appearance: req.Appearance})
+		if s.noteKindUse(who, api.KindUse{Node: req.App, Agent: api.Agent(req.Login), Model: start.Model, Effort: start.Effort, Preset: start.Preset, Attach: start.Attach}) {
+			s.hub.Set("modeluses", s.modelUsesSeq.Add(1))
 		}
 	}
 	return id, nil
-}
-
-// farRoleID resolves ref (a peer role's ID, agentName or label, roleIn) to its ID on app, read as
-// this Iridium's own (its host: what app offers this one; the one adding may be another
-// Iridium's person in a channel here, with no login at app, as nodeAskFix reads for it).
-func (s *Server) farRoleID(ctx context.Context, app, ref string) string {
-	var rs []api.Role
-	if err := s.nodeGet(ctx, caller{Identity: gate.HostIdentity}, app, "/v1/internal/roles", &rs); err != nil {
-		return ""
-	}
-	r, err := roleIn(rs, ref)
-	if err != nil {
-		return ""
-	}
-	return r.ID
 }
 
 // keepFar keeps session id as r's, and has the router know it.
@@ -675,8 +600,8 @@ func (s *Server) memberNode(req *api.NewMember) error {
 		return nil
 	}
 	if req.Session != "" {
-		if req.Agent != "" || req.Role != "" || req.Cwd != "" {
-			return fmt.Errorf("%w: an existing session takes no agent, role or cwd", session.ErrBadRequest)
+		if req.Agent != "" || req.Template != "" || req.Appearance != "" || req.Cwd != "" {
+			return fmt.Errorf("%w: an existing session takes no agent, template, appearance or cwd", session.ErrBadRequest)
 		}
 		req.App, req.Login = node, ""
 		return nil

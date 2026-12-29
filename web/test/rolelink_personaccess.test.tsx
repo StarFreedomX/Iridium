@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
-import type { Me, MemberCard, Role } from "../src/api/types.gen";
+import type { Me, MemberCard, Template } from "../src/api/types.gen";
 import { PersonCard } from "../src/chat/channel/person";
 import { t } from "../src/i18n";
 import { accessQ, HostRoster, linkAccessQ } from "../src/machineroster";
@@ -46,30 +46,47 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+test("editing a migrated appearance leaves its namesake template alone", async () => {
+  const template = { id: "same", name: "Review", persona: "Check the work" };
+  const appearance = { id: "same", name: "Review", avatar: "/cake.png" };
+  queryClient.setQueryData(["templates", 0, "", ""], [template]);
+  queryClient.setQueryData(["appearances", 0, "", ""], [appearance]);
+  const patch = vi.spyOn(api, "patchAppearance").mockResolvedValue(appearance);
+  const edit = vi.spyOn(api, "patchTemplate").mockResolvedValue(template);
+  vi.spyOn(api, "appearances").mockResolvedValue([appearance]);
+  const el = await draw(<RoleBoard />);
+  await act(async () => el.querySelector<HTMLButtonElement>('[data-card-section="appearances"] [data-library-card="same"]')!.click());
+  const field = el.querySelector<HTMLInputElement>("input[list]")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, " Pictures / Cakes ");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const save = [...el.querySelectorAll("button")].find(b => b.textContent === t("manage.save"))!;
+  await act(async () => save.click());
+  expect(patch).toHaveBeenCalledWith("same", { name: "Review", folder: "Pictures/Cakes" }, undefined);
+  expect(edit).not.toHaveBeenCalled();
+});
+
 test("RoleBoard readOnly linked node hides create card, shows its card with nothing to change", async () => {
-  const sharedRole: Role = {
+  const sharedRole: Template = {
     id: "r1",
     name: "Reviewer",
-    agent: "claude",
-    model: "claude-opus-4-7",
-    effort: "high",
     persona: "Keep code minimal.",
     used: 0,
   };
-  queryClient.setQueryData(["roles", 0, "at", "peer"], [sharedRole]);
-  queryClient.setQueryData(["choices", "claude", "n:peer"], { models: [{ value: "claude-opus-4-7", name: "Opus 4.7", efforts: ["low", "medium", "high"] }], default: "claude-opus-4-7" });
+  queryClient.setQueryData(["templates",0,"peer",""], [sharedRole]);
 
-  const el = await draw(<RoleBoard node="peer" readOnly offeredAgents={["claude"]} />);
+  const el = await draw(<RoleBoard node="peer" readOnly />);
   expect(el.textContent).toContain("Reviewer");
   expect(el.textContent).not.toContain(t("role.new"));
 
-  const cardBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Claude · Reviewer"]')!;
+  const cardBtn = el.querySelector<HTMLButtonElement>('button[data-library-card="r1"]')!;
   await act(async () => cardBtn.click());
 
   expect(el.textContent).toContain(t("role.readOnly"));
   expect(el.textContent).toContain("Keep code minimal.");
   expect(el.textContent).not.toContain(t("role.delete"));
-  expect(el.querySelector("input, textarea")).toBeNull();
+  expect(el.querySelector("textarea")?.readOnly).toBe(true);
 });
 
 test("PersonCard edits the person's row with the members page's own keys", async () => {

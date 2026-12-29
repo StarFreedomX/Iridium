@@ -23,7 +23,7 @@ const MAX_INLINE_IMAGE_BYTES = 32 * 1024 * 1024;
 /** The kind of picture a path is ("face", "image", "file-image"), or null: not kept. */
 function category(path, search) {
   if (
-    /^\/v1\/internal\/(channels|people|roles|guilds|agents)\/[^/]+\/(avatar|background)$/.test(path) ||
+    /^\/v1\/internal\/(channels|people|appearances|guilds|agents)\/[^/]+\/(avatar|background)$/.test(path) ||
     /^\/v1\/internal\/nodes\/[^/]+\/avatar$/.test(path) ||
     /^\/_ir\/avatar\/[^/]+$/.test(path) ||
     /^\/v1\/internal\/apps\/[^/]+\/logins\/[^/]+\/avatar$/.test(path) ||

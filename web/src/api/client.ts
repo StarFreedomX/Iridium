@@ -60,9 +60,7 @@ import type {
   NewInvite,
   NewSession,
   NewUpload,
-  KindUse, Role,
-  RolePatch,
-  NewRole,
+  KindUse, Template, TemplatePatch, NewTemplate, Appearance, AppearancePatch, NewAppearance,
   HostPersona,
   SendReply,
   SessionPatch,
@@ -538,43 +536,44 @@ function makeApi(node: string) {
   scriptRuns: (id: string, name: string) => get<ScriptRun[]>(`/v1/internal/channels/${enc(id)}/scripts/${enc(name)}/runs`),
   /** Runs it now, by hand, and waits for it (a minute at most). */
   runScript: (id: string, name: string, text?: string) => write<ScriptRun>("POST", `/v1/internal/channels/${enc(id)}/scripts/${enc(name)}/run`, text ? { text } : {}, { signal: AbortSignal.timeout(SEND_WAIT) }),
-  // --- roles (docs/channels.md "角色"): cards kept to start sessions as ---
-  /** node: another Iridium's (its app's ID): its roles, to add one as. channel: a node's channel
-   *  ("<node>/<ch>") through which node's roles are read (e.g. a peer linked to that node). */
-  roles: (node?: string, channel?: string) => {
+  templates: (node?: string, channel?:string) => {
     const q = new URLSearchParams();
-    if (channel) q.set("channel", channel);
-    if (node) q.set("node", node);
-    const qs = q.toString();
-    return get<Role[]>(`/v1/internal/roles${qs ? `?${qs}` : ""}`);
+    if (node) q.set("node",node);
+    if (channel) q.set("channel",channel);
+    return get<Template[]>(`/v1/internal/templates${q.size ? "?" + q : ""}`);
   },
+  newTemplate: (body:NewTemplate,node?:string) => write<Template>("POST", `/v1/internal/templates${node ? `?node=${enc(node)}` : ""}`, body),
+  patchTemplate: (id:string,body:TemplatePatch,node?:string) => write<Template>("PATCH", `/v1/internal/templates/${enc(id)}${node ? `?node=${enc(node)}` : ""}`,body),
+  deleteTemplate: (id:string,node?:string) => write<{ok:boolean}>("DELETE", `/v1/internal/templates/${enc(id)}${node ? `?node=${enc(node)}` : ""}`),
+  appearances: (node?: string, channel?:string) => {
+    const q = new URLSearchParams();
+    if (node) q.set("node",node);
+    if (channel) q.set("channel",channel);
+    return get<Appearance[]>(`/v1/internal/appearances${q.size ? "?" + q : ""}`);
+  },
+  newAppearance: (body:NewAppearance,node?:string) => write<Appearance>("POST", `/v1/internal/appearances${node ? `?node=${enc(node)}` : ""}`, body),
+  patchAppearance: (id:string,body:AppearancePatch,node?:string) => write<Appearance>("PATCH", `/v1/internal/appearances/${enc(id)}${node ? `?node=${enc(node)}` : ""}`,body),
+  deleteAppearance: (id:string,node?:string) => write<{ok:boolean}>("DELETE", `/v1/internal/appearances/${enc(id)}${node ? `?node=${enc(node)}` : ""}`),
   /** When the caller last started each linked node's agent kind ("<node>/<agent>" -> ms).
    *  channel: another node's channel ("<node>/<ch>"): as that node keeps them. */
-  farKindsUsed: (channel?: string) => get<Record<string, number>>(`/v1/internal/roles?used=kinds${channel ? `&channel=${enc(channel)}` : ""}`),
-  /** Recent non-role agent launch snapshots (local and linked nodes) with exact model/effort/preset/attach/avatar.
+  farKindsUsed: (channel?: string) => get<Record<string, number>>(`/v1/internal/model-uses?used=kinds${channel ? `&channel=${enc(channel)}` : ""}`),
+  /** Recent model launches (local and linked nodes) with exact model/effort/preset/attach/avatar.
    *  channel: another node's channel ("<node>/<ch>"): as that node keeps them. */
-  recentKindsUsed: (channel?: string) => get<KindUse[]>(`/v1/internal/roles?used=recent${channel ? `&channel=${enc(channel)}` : ""}`),
-  /** Remove/hide a non-role or linked-node role card from the caller's empty-channel hand. */
-  deleteKindUse: (p: { node?: string; agent?: Agent; model?: string; role?: string }) => {
+  recentKindsUsed: (channel?: string) => get<KindUse[]>(`/v1/internal/model-uses?used=recent${channel ? `&channel=${enc(channel)}` : ""}`),
+  /** Hide a recent model from the caller's empty-channel hand. */
+  deleteKindUse: (p: { node?: string; agent?: Agent; model?: string }) => {
     const q = new URLSearchParams();
     if (p.node) q.set("node", p.node);
     if (p.agent) q.set("agent", p.agent);
     if (p.model) q.set("model", p.model);
-    if (p.role) q.set("role", p.role);
-    return write<{ ok: boolean }>("DELETE", `/v1/internal/roles?${q.toString()}`);
+    return write<{ ok: boolean }>("DELETE", `/v1/internal/model-uses?${q.toString()}`);
   },
-  patchRole: (id: string, p: RolePatch, node?: string) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}${node ? `?node=${enc(node)}` : ""}`, p),
   putModelAvatar: (agent: Agent, model: string, avatar: string, node?: string) =>
     write<{ ok: boolean }>("PUT", `/v1/internal/agents/${enc(agent)}/avatar?model=${enc(model)}${node ? `&node=${enc(node)}` : ""}`, { avatar }),
   deleteModelAvatar: (agent: Agent, model: string, node?: string) =>
     write<{ ok: boolean }>("DELETE", `/v1/internal/agents/${enc(agent)}/avatar?model=${enc(model)}${node ? `&node=${enc(node)}` : ""}`),
-  /** A role made from what is given (the roles page's + card, roleboard.tsx): its name and agent at least. */
-  newRole: (p: Omit<NewRole, "id" | "session" | "over">, node?: string) => write<Role>("POST", `/v1/internal/roles${node ? `?node=${enc(node)}` : ""}`, p),
-  /** The roles of the Iridium computer id runs of its own, faces as data: URLs (docs/exec.md
-   *  iridium.roles); none for one that runs none. */
   /** The personas the agents' hosts give, to take as a persona (docs/exec.md agent.personas). */
   personas: () => get<HostPersona[]>("/v1/internal/personas"),
-  deleteRole: (id: string, node?: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/roles/${enc(id)}${node ? `?node=${enc(node)}` : ""}`),
   // --- cards (docs/channels.md "资料"): a member's, a channel's, the one looking's own ---
   /** who: an ID whole (who.ts): an agent's "<node>/agent:<session>", a person's "<node>/<login>", an app's, its ID (bare; lib.ts userOf). */
   memberCard: (who: string) => get<MemberCard>(`/v1/internal/members/${enc(who)}`),
@@ -594,10 +593,6 @@ function makeApi(node: string) {
   favorites: () => get<Favorites>("/v1/internal/favorites"),
   putFavorites: (channels: string[]) => write<Favorites>("PUT", "/v1/internal/favorites", { channels }),
   patchFavorites: (p: FavoritesPatch) => write<Favorites>("PATCH", "/v1/internal/favorites", p),
-  /** 存为角色: copies of the session's card and what it runs kept as a new role, or over
-   *  role over (its id); the session is none of the role's. */
-  roleOf: (session: string, over?: string, kind?: "role" | "decor") =>
-    write<Role>("POST", "/v1/internal/roles", { session, ...(over ? { over } : {}), ...(kind ? { kind } : {}) }),
   /** How far each member has read the channel; read: this login has read it up to message seq. */
   // A node's channel: none told here (how far each has read is the node's).
   reads: (id: string) => (isFar(id) ? Promise.resolve<ChannelReads>({ channel: id, end: 0, readers: [] }) : get<ChannelReads>(`/v1/internal/channels/${enc(id)}/reads`)),
@@ -877,7 +872,7 @@ function makeApi(node: string) {
   setMaster: (machine: string, who: string) =>
     write<{ ok: boolean }>("PUT", `/v1/internal/machines/${enc(machine)}/master`, { who } satisfies SetMaster),
   /** POST /v1/internal/apps: a new Bot, a login of this node, no TOKEN yet. */
-  makeBot: (name: string, with_: { color?: Color; decor?: string } = {}) => write<App>("POST", "/v1/internal/apps", { name, ...with_ } satisfies NewApp),
+  makeBot: (name: string, with_: { color?: Color; appearance?: string } = {}) => write<App>("POST", "/v1/internal/apps", { name, ...with_ } satisfies NewApp),
   /** A Bot's colour over its name ("" none). */
   appColor: (id: string, color: Color | "") => write<App>("PUT", `/v1/internal/apps/${enc(id)}/color`, { color } satisfies AppColor),
   /** POST /v1/internal/computers/code: a code by which one computer joins as the caller's own. */

@@ -23,7 +23,7 @@
   部署上，多个 Ir 计算节点之间基于 [**Satori**](https://satori.chat/) 协议及其 Ir 扩展协议互相连接鉴权，以 `Platform / User` 模型统一处理双方用户身份与跨节点账号绑定，部分引入去中心化设计——各节点独立管理本机密钥、机器与权限名单，无需中心服务中转即可跨节点共享目录组与调度 Agent。
 - **真实 Harness 与跨机工具透传**
   直接托管 **Claude Code**、**Codex**、**pi**、**DeepSeek Harness (dsh)**、**Antigravity CLI (agy)** 与 **OpenCode** 的真实运行环境与完整内部工具。多台机器上的多位用户可在不同 Guild / Channel 之间，通过远端 Bash 透传（`ir sh`）与跨节点文件读写，跨节点、跨计算机协同处理任务。
-  使用 OpenCode 时，运行端需能执行 `opencode acp`。若命令不在 PATH 中，可在 `config.json` 的 `programs.opencode` 中填写可执行文件的绝对路径。邀请和新建角色卡时可直接选择模型。通过 Link 使用时，两端都需支持 OpenCode，并在相应 Link 的成员行或默认配置中授予权限。
+  使用 OpenCode 时，运行端需能执行 `opencode acp`。若命令不在 PATH 中，可在 `config.json` 的 `programs.opencode` 中填写可执行文件的绝对路径。邀请时可直接选择模型。通过 Link 使用时，两端都需支持 OpenCode，并在相应 Link 的成员行或默认配置中授予权限。
   使用 `opencode-go/` 模型时，运行端通过 `opencode auth export opencode-go` 读取当前 Go 凭据，向 [OpenCode Go 官方接口](https://opencode.ai/docs/console/go/#usage) 查询 5 小时、每周及每月已用百分比和重置时间。凭据不会传给其他节点。
   已手动选过 Agent 的旧配置保留原选择，升级后需在控制台的「Agent 驱动」里勾选 OpenCode。通过 Homebrew 安装请用 CLI 公式 `brew install opencode`。npm 包 `opencode-ai` 依赖安装脚本。
   支持恢复 Iridium 创建的 OpenCode 会话。恢复时 OpenCode 可能把修改后的角色指令作为补充消息，原系统指令仍在历史中。暂不导入外部 OpenCode 历史和子会话。
@@ -34,7 +34,7 @@
 
 - **纯 Go 零 cgo 单二进制**：基于 `modernc.org/sqlite`、`purego`、`yamux` 多路复用与 Brotli 预压缩前端资源，搭配 MyGo 原生桌面壳与系统通知，单个可执行文件即可覆盖服务端、网页端与客户端。
 - **独立 `hold` 进程托管**：受管 Agent 运行于独立守护进程，Iridium 重启或升级不中断进行中的回合。
-- **空频道发牌 & 角色卡**：新建频道直接展开扇形手牌一键拉起本机或远端节点 Agent，可按需调整模型与思考强度；支持将头像、人格与色标保存为可复用角色卡，并兼容导入 DSH Desktop / OMD 人格。
+- **空频道手牌** 支持重复放置同一模型。每张 Agent 卡可以单独选思考强度、提示词模板和头像外观，拖到最左边的 Agent 默认响应创建者。
 - **频道自动化 & 低延迟语音房间**：支持 `/命令`、关键词与 `cron` 定时触发频道脚本；每个文件夹组内置基于 WebSocket + Opus 与 RNNoise 降噪的低延迟语音房间。
 - **零明文凭据注入 & 统一权限**：密钥加密存于本地凭据库，`ir run --secret` 按需注入子进程并在输出与消息记录中自动打码；本机、单向 Link、个人电脑与凭据共用统一名单与分项授权（管理成员、Harness、群组及电脑 `icu`）。
 - **人机同源的 `ir` CLI**：终端用户、会话内 Agent 与外部 Bot 共用同一套 `ir api` / `ir sh` / `ir cp` / `ir run` 接口，支持 `ir api help` 逐级查阅参数与路由。
@@ -125,7 +125,7 @@ ir github                                                               # 查看
 | **上手与运维** | [部署指南](docs/deploy.md) · [公网访问](docs/public.md) |
 | **架构与协议** | [术语表](GLOSSARY.md) · [节点与身份](docs/node.md) · [多节点 Link](docs/link.md) · [路由设计](docs/route.md) · [应用接口 (Satori)](docs/satori.md) · [内部接口](docs/api.md) |
 | **权限与安全** | [权限与单向 Link](docs/access.md) · [网页层与 Passkey](docs/web.md) · [TOKEN 门与权限](docs/gate.md) |
-| **功能与客户端** | [客户端与桌面窗口](docs/app.md) · [频道与角色](docs/channels.md) · [接入别的电脑](docs/exec.md) · [终端与 PTY](docs/term.md) · [语音房间](docs/voice.md) |
+| **功能与客户端** | [客户端与桌面窗口](docs/app.md) · [频道与模板](docs/channels.md) · [接入别的电脑](docs/exec.md) · [终端与 PTY](docs/term.md) · [语音房间](docs/voice.md) |
 | **Windows** | [依赖、安装目录与卸载清理](docs/windows.md) |
 | **工程与规范** | [数据库结构与升级约定](docs/schema.md) · [前端设计规范](docs/前端设计规范.md) |
 

@@ -57,7 +57,7 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 		return s.guestHere(c, r) || s.itself("id")(c, r) || s.needOnlyInChannel(c, r)
 	}, s.channelProfilePatch))
 	mux.HandleFunc("POST /v1/internal/recall", s.recall)
-	s.roleRoutes(mux)
+	s.cardRoutes(mux)
 }
 
 // needOnlyInChannel reports whether r is a need-only channel PATCH ({"need": ...}) by a member
@@ -178,7 +178,7 @@ func (l liveFaces) drawnSize() int {
 type knownFaces store.Faces
 
 func (k knownFaces) profile(key string) store.Profile {
-	return store.Profile{Avatar: k.Glyphs[key], FaceRole: k.Roles[key]}
+	return store.Profile{Avatar: k.Glyphs[key], FaceAppearance: k.Appearances[key]}
 }
 func (k knownFaces) avatar(key string) ([]byte, string, bool) {
 	v, ok := k.Versions[key]
@@ -215,27 +215,27 @@ func faceIn(src faceSrc, key string, fallback string) (img []byte, version strin
 }
 
 // agentFaceIn resolves an agent's avatar across the three layers in order:
-// own (c:<id>) -> followed role card's own avatar (r:<face_role>) -> model default (m:<agent>:<model>).
-// roleID is always returned from the session's face_role regardless of which layer supplied the image.
-// faceGlyph is populated only when from == api.FaceFromRole and the role card uses a glyph.
-func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, version string, from api.FaceFrom, roleID, faceGlyph string, ok bool) {
+// own (c:<id>) -> followed appearance's own avatar (a:<face_appearance>) -> model default (m:<agent>:<model>).
+// appearanceID is always returned from the session's face_appearance regardless of which layer supplied the image.
+// faceGlyph is populated only when from == api.FaceFromAppearance and the appearance uses a glyph.
+func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, version string, from api.FaceFrom, appearanceID, faceGlyph string, ok bool) {
 	ckey := store.ChannelProfileKey(id)
-	roleID = src.profile(ckey).FaceRole
+	appearanceID = src.profile(ckey).FaceAppearance
 	if img, v, found := faceIn(src, ckey, ""); found {
-		return img, v, api.FaceFromOwn, roleID, "", true
+		return img, v, api.FaceFromOwn, appearanceID, "", true
 	}
-	if roleID != "" {
-		rkey := store.RoleProfileKey(roleID)
+	if appearanceID != "" {
+		rkey := store.AppearanceProfileKey(appearanceID)
 		if img, v, found := faceIn(src, rkey, ""); found {
-			return img, v, api.FaceFromRole, roleID, src.profile(rkey).Avatar, true
+			return img, v, api.FaceFromAppearance, appearanceID, src.profile(rkey).Avatar, true
 		}
 	}
 	if mkey := modelAvatarKey(st); mkey != "" {
 		if img, v, found := src.avatar(mkey); found {
-			return img, v, api.FaceFromModel, roleID, "", true
+			return img, v, api.FaceFromModel, appearanceID, "", true
 		}
 	}
-	return nil, "", api.FaceFromNone, roleID, "", false
+	return nil, "", api.FaceFromNone, appearanceID, "", false
 }
 
 // serveFace answers with an image and its version. Asked for under that version (?v=, as the
@@ -325,7 +325,7 @@ func (s *Server) faceValue(c caller, v string, dir place.Place) (glyphOf string,
 
 // setFace writes the face a patch gives (avatar; nil: none given) into the profile under key
 // (p, changed in place). When large is true, both 128px and 512px variants are stored (for agents,
-// role cards and models). It says what changed ("avatar").
+// appearances and models). It says what changed ("avatar").
 func (s *Server) setFace(c caller, key string, p *store.Profile, avatar *string, dir place.Place, large bool) (what []string, err error) {
 	if avatar == nil {
 		return nil, nil
@@ -598,8 +598,12 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		patch.Name = name
 		what = append(what, "nick")
 	}
-	if p.Role != nil {
-		patch.Role = p.Role
+	if p.Appearance != nil {
+		patch.Appearance = p.Appearance
+		what = append(what, "avatar")
+	}
+	if p.Template != nil {
+		patch.Template = p.Template
 		what = append(what, "role")
 	}
 	if p.Persona != nil {
@@ -611,7 +615,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		if err != nil {
 			return err
 		}
-		if v != card.Persona || p.Role != nil {
+		if v != card.Persona || p.Template != nil {
 			patch.Persona = &v
 			what = append(what, "persona")
 		}
@@ -624,7 +628,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		patch.Avatar = &a
 		what = append(what, "avatar")
 	}
-	if patch.Name != nil || patch.Role != nil || patch.Persona != nil || patch.Avatar != nil {
+	if patch.Name != nil || patch.Template != nil || patch.Appearance != nil || patch.Persona != nil || patch.Avatar != nil {
 		if err := s.ss.PatchAgent(ctx, id, patch); err != nil {
 			if c.byAgent() && errors.Is(err, channel.ErrNickTaken) {
 				free := channel.PickNames(s.ch.TakenNames(), 6)
@@ -663,7 +667,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	for _, ch := range s.noteChannels(c, id, in) {
 		s.profileNote(c, ch, ident.AgentOf(s.self, id), s.ch.ShownIn(ch, id), what)
 	}
-	s.cardsChanged(patch.Avatar != nil || patch.Role != nil)
+	s.cardsChanged(patch.Avatar != nil || patch.Template != nil || patch.Appearance != nil)
 	return nil
 }
 

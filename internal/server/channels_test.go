@@ -1264,11 +1264,11 @@ func TestNoNameTillChosen(t *testing.T) {
 	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": atHost(l.work)}}, &made)
 	ch := made.ID
 	// Two of one role: each gets a distinct auto-drawn pool name, never the role's name.
-	var role api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "克劳德大小姐", Agent: api.AgentClaude, Persona: "优雅"}}, &role)
+	var role api.Template
+	l.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "克劳德大小姐", Persona: "优雅"}, &role)
 	var ms api.ChannelMembers
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Template: role.ID}, &ms)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Template: role.ID}, &ms)
 	var agents []api.ChannelMember
 	for _, m := range ms.Members {
 		if m.Session != "" {

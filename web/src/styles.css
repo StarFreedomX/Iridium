@@ -395,7 +395,7 @@
     transform: none;
   }
 }
-/* The page's own size again within another (the role cards in the settings' 角色: a card's
+/* The page's own size again within another (the appearances in the settings' 角色: a card's
    measures are the roles' page's, its insides must not grow with the settings). */
 .ui-scope {
   --s: var(--s-ui);

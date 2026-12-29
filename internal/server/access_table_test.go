@@ -161,12 +161,17 @@ var accessTable = map[string]accessRow{
 	"GET internal/packs/{node}/{id}/{file}":          {who: "HMSGNAPLKR", nf: true},
 	"PUT internal/packs/{id}":                        {who: "HMSGNA"},           // any person here: past the guard, not a zip
 	"DELETE internal/packs/{id}":                     {who: "HMSGNA", nf: true}, // whose it is: TestPacks
-	"GET internal/roles":                             {who: "HMSGNALK"},
-	"POST internal/roles":                            {who: "HMSL"},
-	"PATCH internal/roles/{id}":                      {who: "HMSL", nf: true},
-	"DELETE internal/roles":                          {who: "HMS"},
-	"DELETE internal/roles/{id}":                     {who: "HMSL", nf: true},
-	"GET internal/roles/{id}/avatar":                 {who: "HMSGNAPLKR", nf: true},
+	"GET internal/model-uses":                        {who: "HMSGNALK"},
+	"DELETE internal/model-uses":                     {who: "HMS"},
+	"GET internal/templates":                         {who: "HMSGNALK"},
+	"POST internal/templates":                        {who: "HMSL"},
+	"PATCH internal/templates/{id}":                  {who: "HMSL", nf: true},
+	"DELETE internal/templates/{id}":                 {who: "HMSL", nf: true},
+	"GET internal/appearances":                       {who: "HMSGNALK"},
+	"POST internal/appearances":                      {who: "HMSL"},
+	"PATCH internal/appearances/{id}":                {who: "HMSL", nf: true},
+	"DELETE internal/appearances/{id}":               {who: "HMSL", nf: true},
+	"GET internal/appearances/{id}/avatar":           {who: "HMSGNAPLKR", nf: true},
 	"GET internal/personas":                          {who: "HMSGNALK"},
 	"POST internal/guilds":                           {who: "HMS", skip: true},      // not there without folder discovery (tests): TestCreateGuild
 	"GET internal/guilds/{id}/avatar":                {who: "HMSGAPLK", skip: true}, // requires discovery; TestLogicalGuild

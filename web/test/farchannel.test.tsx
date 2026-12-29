@@ -319,7 +319,7 @@ describe("far channel + invite tabs", () => {
     qc.setQueryData<ChannelMembers>(["members", FAR], setFarPeople({ ...MEMBERS }, ["*"]));
     qc.setQueryData(agentsAt(FAR).queryKey, [{ agent: "claude", version: "2" }]);
     qc.setQueryData(["roles", "at", "otae"], []);
-    const rolesSpy = vi.spyOn(api, "roles").mockResolvedValue([]);
+    const rolesSpy = vi.spyOn(api, "templates").mockResolvedValue([]);
     const choicesSpy = vi.spyOn(api, "agentChoices").mockResolvedValue({ models: [], efforts: [] });
     const addSpy = vi.spyOn(api, "addMember").mockResolvedValue({ channel: FAR, joined: true, members: [{ member: "starfx/agent:s2" }], apps: [], logins: [] });
 
@@ -351,7 +351,7 @@ describe("far channel + invite tabs", () => {
 
     // Switch to starfx tab: queries roles and choices with channel=FAR and node=starfx.
     await act(async () => tabBtn("starfx")!.click());
-    await until(() => expect(rolesSpy).toHaveBeenCalledWith("starfx", FAR));
+    await until(() => expect(choicesSpy).toHaveBeenCalled());
     expect(choicesSpy).toHaveBeenCalledWith("claude", { channel: FAR, node: "starfx" }, false);
 
     // A peer with an empty model list still requires confirmation.
@@ -359,6 +359,9 @@ describe("far channel + invite tabs", () => {
     await until(() => expect(claudeItem()).toBeTruthy());
     await act(async () => claudeItem()!.click());
     expect(addSpy).not.toHaveBeenCalled();
+    const next = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el=>el.textContent===t("cards.next"))!;
+    await act(async()=>next.click());
+    await until(()=>expect(rolesSpy).toHaveBeenCalled());
     const invite = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === t("channel.invite"))!;
     await act(async () => invite.click());
     expect(addSpy).toHaveBeenCalledWith(FAR, expect.objectContaining({ node: "starfx", agent: "claude", greet: true }));

@@ -124,13 +124,14 @@ type NewMember struct {
 	Login string `json:"-"`
 	// FromArchive marks an old nickname, never a choice by the caller.
 	FromArchive bool `json:"-"`
-	// Role: start it as this role (its id or name), as NewSession.Role. Decor: overlay this
-	// decoration card's appearance (agentName, avatar). Persona, Avatar: its card
-	// (ProfilePatch).
-	Role    string `json:"role,omitempty"`
-	Decor   string `json:"decor,omitempty"`
-	Persona string `json:"persona,omitempty"`
-	Avatar  string `json:"avatar,omitempty"`
+	// Template supplies only the label and persona. Appearance supplies only the face.
+	Template   string `json:"template,omitempty"`
+	Appearance string `json:"appearance,omitempty"`
+	RoleLabel  string `json:"roleLabel,omitempty"`
+	// AutoNick lets the host redraw a suggested name if it was taken before submission.
+	AutoNick bool   `json:"autoNick,omitempty"`
+	Persona  string `json:"persona,omitempty"`
+	Avatar   string `json:"avatar,omitempty"`
 	// Text: its first words, said in the channel by the one inviting it as "@nick text" once it
 	// is in (one call: no @ before it has joined). Given, it does not greet.
 	Text string `json:"text,omitempty"`

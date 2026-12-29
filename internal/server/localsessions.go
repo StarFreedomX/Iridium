@@ -28,8 +28,7 @@ import (
 // records name (the file service's).
 type localSessions struct {
 	*session.Manager
-	s          *Server
-	allowsRole func(store.Role) bool // When serving a peer, only templates offered to it.
+	s *Server
 }
 
 // Messages applies the requested view before the page crosses the link.
@@ -348,19 +347,18 @@ func (l localSessions) ShellStop(ctx context.Context, _, run string) error {
 
 func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.AgentPatch) error {
 	s := l.s
-	var roleName, rolePersona, roleID string
-	if p.Role != nil && *p.Role != "" {
-		r, err := s.roleBy(*p.Role)
-		if errors.Is(err, errNoRole) || err == nil && l.allowsRole != nil && !l.allowsRole(r) {
-			return fmt.Errorf("%w: no role %q", session.ErrBadRequest, *p.Role)
-		}
+	var tpl api.Template
+	if p.Template != nil && *p.Template != "" {
+		t, err := s.templateBy(*p.Template)
 		if err != nil {
 			return err
 		}
-		if r.Kind == store.RoleKindDecor {
-			return fmt.Errorf("%w: %q is a decor card, not a role card", session.ErrBadRequest, *p.Role)
+		tpl = t
+	}
+	if p.Appearance != nil && *p.Appearance != "" {
+		if _, err := s.appearanceBy(*p.Appearance); err != nil {
+			return err
 		}
-		roleName, rolePersona, roleID = r.Name, s.st.Profile(store.RoleProfileKey(r.ID)).Persona, r.ID
 	}
 	if p.Name != nil && *p.Name != s.ch.Name(id) {
 		if err := s.ch.SetName(id, *p.Name); err != nil {
@@ -370,14 +368,17 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 			return err
 		}
 	}
-	if p.Persona != nil || p.Avatar != nil || p.Role != nil {
+	if p.Persona != nil || p.Avatar != nil || p.Template != nil || p.Appearance != nil {
 		if _, err := l.Manager.State(id); err != nil {
 			return err
 		}
 		key := store.ChannelProfileKey(id)
 		prof := s.st.Profile(key)
-		if p.Role != nil {
-			prof.Role, prof.Persona, prof.FaceRole = roleName, rolePersona, roleID
+		if p.Template != nil {
+			prof.Role, prof.Persona = tpl.Name, tpl.Persona
+		}
+		if p.Appearance != nil {
+			prof.FaceAppearance = *p.Appearance
 		}
 		if p.Persona != nil {
 			v, err := persona(*p.Persona)
@@ -394,7 +395,7 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 		if err := s.st.SetProfile(key, prof); err != nil {
 			return err
 		}
-		s.cardsChanged(p.Avatar != nil || p.Role != nil)
+		s.cardsChanged(p.Avatar != nil || p.Template != nil || p.Appearance != nil)
 	}
 	s.m.Refresh([]string{id})
 	return nil
@@ -412,13 +413,13 @@ func (l localSessions) Card(_ context.Context, id string) (sessions.AgentCard, e
 	p := s.st.Profile(key)
 	faces := s.knownFaces()
 	_, ownV, _ := faceIn(faces, key, "")
-	_, _, from, roleID, faceGlyph, _ := agentFaceIn(faces, id, st)
+	_, _, from, appearanceID, faceGlyph, _ := agentFaceIn(faces, id, st)
 	return sessions.AgentCard{
 		Role:      p.Role,
 		Persona:   p.Persona,
 		Glyph:     p.Avatar,
 		Face:      ownV,
-		FaceInfo:  &api.FaceInfo{From: from, Role: roleID, Model: resolvedModelID(st)},
+		FaceInfo:  &api.FaceInfo{From: from, Appearance: appearanceID, Model: resolvedModelID(st)},
 		FaceGlyph: faceGlyph,
 	}, nil
 }

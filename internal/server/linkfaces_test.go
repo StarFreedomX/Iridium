@@ -13,15 +13,15 @@ import (
 )
 
 // The face of an agent A runs in a channel of B's is kept at B as it is read: A gone, B still
-// shows it, its own, its role card's or its model's. A new one is read as A says its version.
+// shows it, its own, its appearance's or its model's. A new one is read as A says its version.
 func TestFarAgentFacesKept(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	_, node := pairBoth(t, a, b)
 	model := "fake-model"
 	red, green, blue := makeTestPNG(t, 600, 600, color.RGBA{220, 40, 40, 255}), makeTestPNG(t, 600, 600, color.RGBA{40, 180, 40, 255}), makeTestPNG(t, 600, 600, color.RGBA{40, 80, 220, 255})
-	var role api.Role
-	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "R1", Agent: api.AgentClaude, Model: model, Persona: "p1", Avatar: green}}, &role)
+	var role api.Appearance
+	b.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "R1", Avatar: green}, &role)
 	a.want(200, "web", "PUT", "/v1/internal/agents/claude/avatar?model="+url.QueryEscape(model), map[string]string{"avatar": blue}, nil)
 
 	ch := b.create(200, "web", api.NewSession{Cwd: atHost(b.work)})
@@ -29,7 +29,7 @@ func TestFarAgentFacesKept(t *testing.T) {
 	var ms api.ChannelMembers
 	for _, m := range []api.NewMember{
 		{Node: node, Agent: api.AgentClaude, Model: model, Nick: "model"},
-		{Node: node, Agent: api.AgentClaude, Role: role.ID, Nick: "role"},
+		{Node: node, Agent: api.AgentClaude, Appearance: role.ID, Model: model, Nick: "role"},
 		{Node: node, Agent: api.AgentClaude, Model: model, Nick: "own", Avatar: red},
 	} {
 		b.want(200, "web", "POST", path, m, &ms)

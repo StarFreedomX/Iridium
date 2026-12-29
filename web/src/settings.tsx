@@ -1,6 +1,6 @@
 // The small panel rising from the me key at the sidebar's foot (kumo, 2026-12-07; drawn as a
 // person's card and with its pages at hand, 2026-12-23): one's face and name, changed there; the
-// settings' pages one goes to often, each with how many (角色卡, 成员, 轻量 Bash 连接, 凭据,
+// settings' pages one goes to often, each with how many (模板与外观, 成员, 轻量 Bash 连接, 凭据,
 // 已绑定的账号, 导览), 全部已读; then what is set in place: 主题, 风味装饰, 语言, 正文 and 对话 (the
 // window's order), 缓存 (its size; pressed, the window at 缓存's page), for one who manages the
 // update (it looks once each time the panel opens; a newer one found, the row is the update);

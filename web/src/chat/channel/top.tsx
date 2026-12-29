@@ -13,7 +13,7 @@ import { TypeBot, type Agent, type AgentChoices, type App, type ChannelBot, type
 import { agentsAt, appsAt, canUseAll, isComputer, readsNames, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
-import { rolesNowQ } from "../../roles";
+import { prefetchRoles } from "../../libraries";
 import { getCarried, rowIn, useCarried, useList, useSession } from "../../store";
 import type { SessionState as LiveSession } from "../../api/types.gen";
 import { choicesQ, HERE, type At } from "../choices";
@@ -134,7 +134,7 @@ export function TopRight({ id }: { id: string }) {
   // Iridium linked: those not asked ahead for it.
   const full = useHostAccess();
   const apps = useAppsAt(id).data;
-  // A node's channel: what is added is that node's — its roles, kinds, Bots and linked Iridiums
+  // A node's channel: what is added is that node's — its libraries, kinds, Bots and linked Iridiums
   // (docs/link.md "对方 agent 的操作": 远端和本地一样).
   const far = isFar(id);
   const me = useMe().data;
@@ -150,8 +150,8 @@ export function TopRight({ id }: { id: string }) {
       if (qc.getQueryData<AgentChoices>(q.queryKey)?.models.length === 0) void qc.prefetchQuery(q);
       else ask(q);
     };
-    ask(rolesNowQ(farNode(id)));
-    // The names held (a generic card's chip 已占用 in a kind's menu: invite.tsx usePoolFor).
+    prefetchRoles(farNode(id));
+    // The free names for the hand's previews.
     if (far || pool) ask(namePoolQ(farNode(id)));
     if (far) ask(agentsAt(id));
     for (const k of kinds) choices(k, { channel: id });
@@ -163,10 +163,9 @@ export function TopRight({ id }: { id: string }) {
     }
     if (far) ask(appsAt(id));
     const ch = far ? id : undefined;
-    // What each Iridium linked shares here, its roles and models asked of it (InviteBody's tabs).
+    // What each Iridium linked shares here, its models asked of it (InviteBody's tabs).
     for (const a of apps?.apps ?? [])
       if (a.type === "iridium" && a.far) {
-        ask(rolesNowQ(a.id, ch));
         if (farPool) ask(namePoolQ(a.id));
         for (const l of farShared(a, apps?.logins ?? [])) {
           choices("link" as Agent, farAt(a.id, l.id, ch));

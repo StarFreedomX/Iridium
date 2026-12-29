@@ -115,19 +115,6 @@ func (m *Manager) UpgradeModels() (int, error) {
 		h.publish()
 		n++
 	}
-	roles, err := m.o.Store.Roles()
-	if err != nil {
-		return n, err
-	}
-	for _, r := range roles {
-		if v := named(api.Agent(r.Agent), r.Model); v != r.Model {
-			r.Model = v
-			if err := m.o.Store.PutRole(r); err != nil {
-				return n, err
-			}
-			n++
-		}
-	}
 	return n, nil
 }
 
@@ -517,7 +504,7 @@ func renamesOnly(a api.Ask, in func(string) bool) bool {
 
 // looksUpOnly: a shell call that only reads Iridium's records of the agent itself
 // (docs/inputs.md "三种话"): ir api [GET] internal/self,
-// internal/roles, internal/members/<who>, and internal/recall q=…; or what was said in the channels
+// internal/templates, internal/appearances, internal/members/<who>, and internal/recall q=…; or what was said in the channels
 // (ir read, ir find); never asked about. One simple command, its words as speaksOnly's.
 func looksUpOnly(a api.Ask) bool {
 	input, _ := a.Input.(map[string]any)
@@ -548,7 +535,7 @@ func looksUpOnly(a api.Ask) bool {
 	}
 	path, args := f[0], f[1:]
 	switch {
-	case path == "internal/self" || path == "internal/roles" || (get && strings.HasPrefix(path, "internal/members/")):
+	case path == "internal/self" || path == "internal/templates" || path == "internal/appearances" || (get && strings.HasPrefix(path, "internal/members/")):
 		return len(args) == 0
 	case path == "internal/recall" && !get:
 		for _, w := range args {

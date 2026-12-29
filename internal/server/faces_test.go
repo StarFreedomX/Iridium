@@ -149,9 +149,9 @@ func TestAgentAvatarLayersAndCards(t *testing.T) {
 	picRole2 := makeTestPNG(t, 600, 600, color.RGBA{180, 180, 40, 255})
 	picModel := makeTestPNG(t, 600, 600, color.RGBA{40, 80, 220, 255})
 
-	var role1, role2 api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "R1", Agent: api.AgentClaude, Model: model, Persona: "p1", Avatar: picRole}}, &role1)
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "R2", Agent: api.AgentClaude, Model: model, Persona: "p2", Avatar: picRole2}}, &role2)
+	var role1, role2 api.Appearance
+	l.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "R1", Avatar: picRole}, &role1)
+	l.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "R2", Avatar: picRole2}, &role2)
 
 	// Set model default avatar and verify 128px and 512px responses.
 	l.want(200, "web", "PUT", "/v1/internal/agents/claude/avatar?model="+url.QueryEscape(model), map[string]string{"avatar": picModel}, nil)
@@ -182,57 +182,36 @@ func TestAgentAvatarLayersAndCards(t *testing.T) {
 	bare := agentOf(bareCh)
 	var card api.MemberCard
 	l.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, bare)), nil, &card)
-	if card.Face == nil || card.Face.From != "model" || card.Face.Role != "" || card.Face.Model != model {
+	if card.Face == nil || card.Face.From != "model" || card.Face.Appearance != "" || card.Face.Model != model {
 		t.Fatalf("bare face = %+v, want from=model role=\"\" model=%s", card.Face, model)
 	}
 
-	// Save-as-role (new) while showing model default leaves avatar empty.
-	var savedNew api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: bare}, &savedNew)
-	if _, _, ok, _ := l.s.st.Avatar(store.RoleProfileKey(savedNew.ID)); ok || l.s.st.Profile(store.RoleProfileKey(savedNew.ID)).Avatar != "" {
-		t.Fatalf("save new role from model default should leave role avatar empty")
-	}
-	// Save-as-role (overwrite role1) while showing model default preserves role1's avatar.
-	_, origRoleVer, origOK, _ := l.s.st.Avatar(store.RoleProfileKey(role1.ID))
-	var savedOver api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: bare, Over: role1.ID}, &savedOver)
-	if _, afterVer, ok, _ := l.s.st.Avatar(store.RoleProfileKey(role1.ID)); !origOK || !ok || afterVer != origRoleVer {
-		t.Fatalf("overwrite role from model default lost original avatar: %q -> %q (ok=%v)", origRoleVer, afterVer, ok)
-	}
-	// Save-as-decor while showing model default keeps the displayed model default image (including large).
-	var savedDecor api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: bare, Role: api.Role{Kind: api.RoleKindDecor}}, &savedDecor)
-	if small, large, _, ok, _ := l.s.st.AvatarPair(store.RoleProfileKey(savedDecor.ID)); !ok || len(small) == 0 || len(large) == 0 {
-		t.Fatalf("save decor from model default should store small+large image: ok=%v small=%d large=%d", ok, len(small), len(large))
-	}
+	_, origRoleVer, _, _ := l.s.st.Avatar(store.AppearanceProfileKey(role1.ID))
+	// A model default is a fallback, never copied into the appearance library.
+	l.want(400, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Session: bare}, nil)
 
-	// Of an agent of a family of models, a card says the family, which has no default of its own:
-	// it keeps the picture the agent shows.
-	l.want(200, "web", "PUT", "/v1/internal/agents/claude/avatar?model=fake-haiku", map[string]string{"avatar": picModel}, nil)
-	famCh := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Model: "haiku", Cwd: atHost(l.work), Text: "hi"})
-	l.waitReply("web", famCh, "ok: hi")
-	var savedFam api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: agentOf(famCh)}, &savedFam)
-	if savedFam.Model != "haiku" || savedFam.Avatar == "" {
-		t.Fatalf("role of a haiku agent = model %q avatar %q, want haiku with the picture it shows", savedFam.Model, savedFam.Avatar)
-	}
-
-	// Agent started with role1 follows role1 (face_role set, no own avatar copied).
-	sessCh := l.create(200, "web", api.NewSession{Role: role1.ID, Cwd: atHost(l.work), Text: "hi"})
+	// Agent started with role1 follows role1 (face_appearance set, no own avatar copied).
+	sessCh := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Model: model, Appearance: role1.ID, Cwd: atHost(l.work), Text: "hi"})
 	l.waitReply("web", sessCh, "ok: hi")
 	sess := agentOf(sessCh)
 	card = api.MemberCard{}
 	l.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), nil, &card)
-	if card.Face == nil || card.Face.From != "role" || card.Face.Role != role1.ID {
+	if card.Face == nil || card.Face.From != "appearance" || card.Face.Appearance != role1.ID {
 		t.Fatalf("role session face = %+v, want from=role role=%s", card.Face, role1.ID)
 	}
 	if _, _, ownOK, _ := l.s.st.Avatar(store.ChannelProfileKey(sess)); ownOK {
 		t.Fatalf("CopyRole must not copy role avatar into session own avatars")
 	}
 
+	var saved api.Appearance
+	l.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Session: sess}, &saved)
+	if small, large, _, ok, _ := l.s.st.AvatarPair(store.AppearanceProfileKey(saved.ID)); !ok || len(small) == 0 || len(large) == 0 {
+		t.Fatal("saved appearance lost an avatar size")
+	}
+
 	// Kept over the very card it follows, the card keeps its avatar.
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: sess, Over: role1.ID}, nil)
-	if _, large, v, ok, _ := l.s.st.AvatarPair(store.RoleProfileKey(role1.ID)); !ok || v != origRoleVer || len(large) == 0 {
+	l.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Session: sess, Over: role1.ID}, nil)
+	if _, large, v, ok, _ := l.s.st.AvatarPair(store.AppearanceProfileKey(role1.ID)); !ok || v != origRoleVer || len(large) == 0 {
 		t.Fatalf("role kept over from an agent following it: avatar %q (ok=%v, large %d), want %q", v, ok, len(large), origRoleVer)
 	}
 
@@ -248,15 +227,15 @@ func TestAgentAvatarLayersAndCards(t *testing.T) {
 	}
 	card = api.MemberCard{}
 	l.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), nil, &card)
-	if card.Face == nil || card.Face.From != "own" || card.Face.Role != role1.ID {
+	if card.Face == nil || card.Face.From != "own" || card.Face.Appearance != role1.ID {
 		t.Fatalf("own face = %+v, want from=own role=%s", card.Face, role1.ID)
 	}
 
-	// PATCH role= switches face_role without dropping own avatar.
-	l.want(200, "web", "PATCH", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), api.ProfilePatch{Role: &role2.ID}, nil)
+	// PATCH role= switches face_appearance without dropping own avatar.
+	l.want(200, "web", "PATCH", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), api.ProfilePatch{Appearance: &role2.ID}, nil)
 	card = api.MemberCard{}
 	l.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), nil, &card)
-	if card.Face == nil || card.Face.From != "own" || card.Face.Role != role2.ID {
+	if card.Face == nil || card.Face.From != "own" || card.Face.Appearance != role2.ID {
 		t.Fatalf("after PATCH role=role2 face = %+v, want from=own role=%s", card.Face, role2.ID)
 	}
 
@@ -264,24 +243,24 @@ func TestAgentAvatarLayersAndCards(t *testing.T) {
 	l.want(200, "web", "DELETE", "/v1/internal/channels/"+sess+"/avatar", nil, nil)
 	card = api.MemberCard{}
 	l.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), nil, &card)
-	if card.Face == nil || card.Face.From != "role" || card.Face.Role != role2.ID {
+	if card.Face == nil || card.Face.From != "appearance" || card.Face.Appearance != role2.ID {
 		t.Fatalf("after clear own face = %+v, want from=role role=%s", card.Face, role2.ID)
 	}
 
-	// Deleting role2's avatar reveals model default while keeping face_role == role2.ID.
+	// Deleting role2's avatar reveals model default while keeping face_appearance == role2.ID.
 	empty := ""
-	l.want(200, "web", "PATCH", "/v1/internal/roles/"+role2.ID, api.RolePatch{Avatar: &empty}, nil)
+	l.want(200, "web", "PATCH", "/v1/internal/appearances/"+role2.ID, api.AppearancePatch{Avatar: &empty}, nil)
 	card = api.MemberCard{}
 	l.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), nil, &card)
-	if card.Face == nil || card.Face.From != "model" || card.Face.Role != role2.ID {
+	if card.Face == nil || card.Face.From != "model" || card.Face.Appearance != role2.ID {
 		t.Fatalf("after clear role2 avatar face = %+v, want from=model role=%s", card.Face, role2.ID)
 	}
 
-	// Deleting role2 clears face_role in the same transaction.
-	l.want(200, "web", "DELETE", "/v1/internal/roles/"+role2.ID, nil, nil)
+	// Deleting role2 clears face_appearance in the same transaction.
+	l.want(200, "web", "DELETE", "/v1/internal/appearances/"+role2.ID, nil, nil)
 	card = api.MemberCard{}
 	l.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), nil, &card)
-	if card.Face == nil || card.Face.From != "model" || card.Face.Role != "" {
+	if card.Face == nil || card.Face.From != "model" || card.Face.Appearance != "" {
 		t.Fatalf("after delete role2 face = %+v, want from=model role=\"\"", card.Face)
 	}
 
@@ -289,7 +268,7 @@ func TestAgentAvatarLayersAndCards(t *testing.T) {
 	l.want(200, "web", "DELETE", "/v1/internal/agents/claude/avatar?model="+url.QueryEscape(model), nil, nil)
 	card = api.MemberCard{}
 	l.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(ident.AgentOf(l.s.self, sess)), nil, &card)
-	if card.Face == nil || card.Face.From != "" || card.Face.Role != "" || card.Face.Model != model {
+	if card.Face == nil || card.Face.From != "" || card.Face.Appearance != "" || card.Face.Model != model {
 		t.Fatalf("after delete model avatar face = %+v, want from=\"\" role=\"\" model=%s", card.Face, model)
 	}
 }

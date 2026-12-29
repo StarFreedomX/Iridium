@@ -251,8 +251,8 @@ type Server struct {
 	closed atomic.Bool
 	// restarting: PrepareLinkRestart was called; new Link peer dials receive 503 starting.
 	restarting atomic.Bool
-	// rolesSeq: the state "roles", up by one when a role changes.
-	rolesSeq atomic.Int64
+	// Revisions of the two card libraries and recent model choices.
+	templatesSeq, appearancesSeq, modelUsesSeq atomic.Int64
 	// favoritesSeq: the state "favorites", up by one when anyone's favorites change; each page
 	// asks again for its own (favorites.go).
 	favoritesSeq atomic.Int64
@@ -407,9 +407,8 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 	s.ch.OnList(s.channelListChanged)
 	m.SetCleared(s.cleared)
 	m.SetCreated(func(ctx context.Context, id string, req api.NewSession) (func(), error) {
-		card, _ := ctx.Value(cardCaller{}).(sessionCard)
-		c := card.caller
-		if err := s.carded(c, id, req, card.role, card.decor); err != nil {
+		c, _ := ctx.Value(cardCaller{}).(caller)
+		if err := s.initSessionCard(c, id, req); err != nil {
 			return nil, err
 		}
 		if req.ForChannel {
@@ -777,7 +776,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		by = st.Session.ID
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
-		Role: req.Role, Decor: req.Decor, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
+		Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, AutoNick: req.AutoNick, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
 	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
 		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
 			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}
@@ -880,10 +879,8 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 	if err := s.where(ctx, c, &req); err != nil {
 		return "", err
 	}
-	// As a role/decor: its agent, model and card, where the request says nothing (roles.go).
-	role, decor, err := s.asRole(&req)
-	if err != nil {
-		return "", err
+	if req.Agent == "" && (req.Template != "" || req.Appearance != "" || req.ForChannel) {
+		return "", fmt.Errorf("%w: agent required", session.ErrBadRequest)
 	}
 	// An agent a guest starts: in a mode that asks (guestMode).
 	if req.ForChannel && !s.nonGuestAt(c, req.JoinTo) {
@@ -893,7 +890,7 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 		}
 		req.Mode = mode
 	}
-	ctx = context.WithValue(ctx, cardCaller{}, sessionCard{caller: c, role: role, decor: decor})
+	ctx = context.WithValue(ctx, cardCaller{}, c)
 	if req.Agent == "" {
 		return s.createChannel(ctx, c, req)
 	}
@@ -901,6 +898,9 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 	// a session started here.
 	if !req.ForChannel {
 		return s.createWith(ctx, c, req)
+	}
+	if err := s.resolveCards(&req); err != nil {
+		return "", err
 	}
 	if err := s.checkCreate(c, &req); err != nil {
 		return "", err
@@ -926,21 +926,17 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 	}
 	if id != "" {
 		s.noteInput(id, "", by)
-		if err == nil && req.Role == "" && req.Agent != "" {
+		if err == nil && req.Agent != "" {
 			if who, ok := s.userOf(c, req.Caller); ok && who != "" {
-				avatar := ""
-				if req.Decor == "" {
-					avatar = s.AgentAvatar(id)
-				}
+				s.noteCards(who, req)
 				if s.noteKindUse(who, api.KindUse{
 					Agent:  req.Agent,
 					Model:  req.Model,
 					Effort: req.Effort,
 					Preset: req.Preset,
 					Attach: req.Attach,
-					Avatar: avatar,
 				}) {
-					s.hub.Set("roles", s.rolesSeq.Add(1))
+					s.hub.Set("modeluses", s.modelUsesSeq.Add(1))
 				}
 			}
 		}
@@ -1277,7 +1273,7 @@ func stopperName(s *Server, session string, c ...caller) string {
 	return ""
 }
 
-var stateKey = regexp.MustCompile(`^(list|live|archived|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|packs|side|cards|scripts|public|terms|binds|(session|context|reads|viewers|cu|webpages):[0-9a-zA-Z_-]{1,128})$`)
+var stateKey = regexp.MustCompile(`^(list|live|archived|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|templates|appearances|modeluses|favorites|packs|side|cards|scripts|public|terms|binds|(session|context|reads|viewers|cu|webpages):[0-9a-zA-Z_-]{1,128})$`)
 
 // stateKeys splits the states a WATCH asks for into those it carries and those it leaves
 // out (unknown, or not this caller's: needs are a person's or the host's; pairing,

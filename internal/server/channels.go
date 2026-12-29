@@ -668,7 +668,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		}
 	} else {
 		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Computer: st.Computer, Model: req.Model, Mode: req.Mode,
-			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Role: req.Role, Decor: req.Decor, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
+			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, AutoNick: req.AutoNick, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
 		switch {
 		case req.Cwd != "":
 			ns.Computer = "" // as written: its prefix, or the caller's own place (where)
@@ -1333,7 +1333,7 @@ func (s *Server) addOthers(ctx context.Context, c caller, id string, st *api.Ses
 // notIn says in channel id that agent a, asked for by c, could not be brought in, and why.
 func (s *Server) notIn(c caller, id string, a api.NewMember, err error) {
 	s.logf("server: channel %s: adding %s: %v", id, a.Agent, err)
-	who := cmp.Or(a.Nick, string(a.Agent), a.Role, a.Session)
+	who := cmp.Or(a.Nick, string(a.Agent), a.Template, a.Session)
 	if a.Node != "" {
 		who += "（" + a.Node + "）"
 	}
@@ -1522,7 +1522,7 @@ func (s *Server) agentModelFacePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, _, linked := s.turnLink(callerOf(r)); linked && !s.linkUsesAgent(callerOf(r), l, string(kind)) {
-		s.forbid(w, r, s.roleNotOffered(r, string(kind)))
+		s.forbid(w, r, s.kindNotOffered(r, string(kind)))
 		return
 	}
 	model := strings.TrimSpace(r.URL.Query().Get("model"))
@@ -1551,28 +1551,28 @@ func (s *Server) agentModelFacePut(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// roleFaceSessions lists active agent sessions currently following roleID's avatar.
-func (s *Server) roleFaceSessions(roleID string) []string {
-	if s.m == nil || roleID == "" {
+// appearanceSessions lists active agent sessions currently following appearanceID's avatar.
+func (s *Server) appearanceSessions(appearanceID string) []string {
+	if s.m == nil || appearanceID == "" {
 		return nil
 	}
 	rows, err := s.m.AgentRows(context.Background())
 	if err != nil || len(rows) == 0 {
 		return nil
 	}
-	roles := s.knownFaces().Roles
+	appearances := s.knownFaces().Appearances
 	var ids []string
 	for _, row := range rows {
-		if roles[store.ChannelProfileKey(row.ID)] == roleID {
+		if appearances[store.ChannelProfileKey(row.ID)] == appearanceID {
 			ids = append(ids, row.ID)
 		}
 	}
 	return ids
 }
 
-// refreshRoleFaces refreshes sessions following roleID so linked peers receive updated face versions.
-func (s *Server) refreshRoleFaces(roleID string) {
-	if ids := s.roleFaceSessions(roleID); len(ids) > 0 {
+// refreshAppearance refreshes sessions following appearanceID so linked peers receive updated face versions.
+func (s *Server) refreshAppearance(appearanceID string) {
+	if ids := s.appearanceSessions(appearanceID); len(ids) > 0 {
 		s.m.Refresh(ids)
 	}
 }
@@ -2088,7 +2088,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 }
 
 // Faces (docs/channels.md "头像"): a channel's (?of=channel), and an agent's under its session's
-// id (resolved across own, followed role card, and model default layers).
+// id (resolved across own, followed appearance, and model default layers).
 
 // resolvedModelID returns the concrete model ID used for model default avatar storage, or ""
 // when unknown or "default".

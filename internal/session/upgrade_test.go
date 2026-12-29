@@ -9,7 +9,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/harness"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // namer is a channel that names a model of no provider as its provider's now.
@@ -37,13 +36,8 @@ func TestUpgradeModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []store.Role{{ID: "r1", Name: "a", Agent: "codex", Model: "old"}, {ID: "r2", Name: "b", Agent: "pi", Model: "old"}} {
-		if err := r.store.PutRole(role); err != nil {
-			t.Fatal(err)
-		}
-	}
 	n, err := r.m.UpgradeModels()
-	if err != nil || n != 2 {
+	if err != nil || n != 1 {
 		t.Fatalf("changed %d: %v", n, err)
 	}
 	if st, _ := r.m.State(id); st.Pick != "p/old" {
@@ -59,12 +53,6 @@ func TestUpgradeModels(t *testing.T) {
 	}
 	if st, _ := r.m.State(other); st.Pick != "old" {
 		t.Errorf("another agent's: %q", st.Pick)
-	}
-	roles, _ := r.store.Roles()
-	for _, role := range roles {
-		if want := map[string]string{"r1": "p/old", "r2": "old"}[role.ID]; role.Model != want {
-			t.Errorf("role %s: %q", role.ID, role.Model)
-		}
 	}
 	if n, _ := r.m.UpgradeModels(); n != 0 {
 		t.Errorf("again: %d", n)

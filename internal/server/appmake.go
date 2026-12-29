@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/base64"
 	"errors"
 	"net"
@@ -17,7 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// Bots (kumo, 2026-12-24): a Bot is made as a user is, by its name, colour and decor card, a login
+// Bots (kumo, 2026-12-24): a Bot is made as a user is, by its name, colour and appearance, a login
 // of this node ("bot:<id>") whose creator is its owner; only then is a program (Koishi and the
 // like) put behind it, the standard Satori way: an address and a TOKEN filled in there, or by
 // pairing (pairing.go). Each TOKEN is shown once; taken away, the Bot stays. An agent asks for a
@@ -102,7 +101,7 @@ func (s *Server) appOwnerLogin(c caller) string {
 	return ""
 }
 
-// makeBot is POST /v1/internal/apps {name, color?, decor?, secret?}: the Bot, with no TOKEN yet; an
+// makeBot is POST /v1/internal/apps {name, color?, appearance?, secret?}: the Bot, with no TOKEN yet; an
 // agent's, a need (app_make).
 func (s *Server) makeBot(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
@@ -118,16 +117,16 @@ func (s *Server) makeBot(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, errColor)
 		return
 	}
-	// A decor card: its agentName and picture, where the request says none.
+	// A Bot copies the selected picture and keeps the supplied name.
 	var face []byte
-	if req.Decor != "" {
-		d, err := s.decorBy(req.Decor)
+	if req.Appearance != "" {
+		d, err := s.appearanceBy(req.Appearance)
 		if err != nil {
 			s.error(w, r, err)
 			return
 		}
-		req.Name = cmp.Or(strings.TrimSpace(req.Name), d.AgentName)
-		face, _, _, _ = s.st.Avatar(store.RoleProfileKey(d.ID))
+
+		face, _, _ = s.face(store.AppearanceProfileKey(d.ID), "")
 	}
 	if agent {
 		if _, err := s.gate().CheckBotName(req.Name); err != nil {
@@ -152,7 +151,7 @@ func (s *Server) makeBot(w http.ResponseWriter, r *http.Request) {
 		if made, err := s.gate().UpdateProfile(info.ID, gate.Profile{Avatar: face}); err == nil {
 			info = made
 		} else {
-			s.logf("server: %s's picture from its decor card: %v", info.Name, err)
+			s.logf("server: %s's picture from its appearance: %v", info.Name, err)
 		}
 	}
 	s.terminalsChanged()

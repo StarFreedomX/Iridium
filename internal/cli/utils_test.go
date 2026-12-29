@@ -58,7 +58,7 @@ func TestUtilsNamesCLI(t *testing.T) {
 				Entries: []api.NamePoolEntry{
 					{Name: "Lumina", Active: true, Agent: api.AgentAgy, Model: "gemini-4-neon"},
 					{Name: "Sora", Builtin: true, UsedEver: true},
-					{Name: "Kaze", Reserved: "Scout"},
+					{Name: "Kaze"},
 				},
 			})
 		case r.Method == "POST" && r.URL.Path == "/v1/internal/utils/names":
@@ -88,13 +88,13 @@ func TestUtilsNamesCLI(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// List with --free filter: neither active nor reserved.
+	// List with --free filter: not active.
 	if code, out, errOut := runCLI("utils", "names", "list", "--free"); code != 0 ||
-		!strings.Contains(out, "Sora") || strings.Contains(out, "Lumina") || strings.Contains(out, "Kaze") {
+		!strings.Contains(out, "Sora") || strings.Contains(out, "Lumina") || !strings.Contains(out, "Kaze") {
 		t.Fatalf("list --free: code=%d out=%q err=%q", code, out, errOut)
 	}
 	// All of them: who has one, and whose it is kept for.
-	if code, out, _ := runCLI("utils", "names", "list"); code != 0 || !strings.Contains(out, "Sora") || !strings.Contains(out, "Scout") || !strings.Contains(out, "gemini-4-neon") {
+	if code, out, _ := runCLI("utils", "names", "list"); code != 0 || !strings.Contains(out, "Sora") || !strings.Contains(out, "Kaze") || !strings.Contains(out, "gemini-4-neon") {
 		t.Fatalf("list: code=%d out=%q", code, out)
 	}
 	// List with --node before action

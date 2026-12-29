@@ -1,6 +1,6 @@
 // Dialog opened when pressing an agent's avatar inside ProfileCard: shows the 512px large avatar
 // (long-press saves it locally; native menu in mobile browsers, ir:download: bridge in the Android
-// app) and up to three buttons for own / role-card / model-default avatar layers.
+// app) and up to three buttons for own / appearance / model-default avatar layers.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +20,7 @@ import { localSession, loginID } from "../../who";
 import { useFaceSrc } from "./face";
 import type { AgentRow } from "./lib";
 
-type CropTarget = "own" | "role" | "model";
+type CropTarget = "own" | "appearance" | "model";
 
 function extFromType(ct: string | null): string {
   const kind = (ct ?? "").split(";")[0].trim().toLowerCase();
@@ -115,7 +115,7 @@ export function AgentAvatarDialog({
     void qc.invalidateQueries({ queryKey: profileQueryKey });
     void qc.invalidateQueries({ queryKey: ["card"] });
     void qc.invalidateQueries({ queryKey: ["members", channel] });
-    void qc.invalidateQueries({ queryKey: ["roles"] });
+    void qc.invalidateQueries({ queryKey: ["appearances"] });
     void qc.invalidateQueries({ queryKey: ["choices"] });
   };
 
@@ -132,8 +132,8 @@ export function AgentAvatarDialog({
       const dataURL = await asDataURL(blob);
       if (target === "own") {
         await save({ avatar: dataURL });
-      } else if (target === "role" && face?.role) {
-        await api.patchRole(face.role, { avatar: dataURL }, node?.id);
+      } else if (target === "appearance" && face?.appearance) {
+        await api.patchAppearance(face.appearance, { avatar: dataURL }, node?.id);
         if (face.from === "own") toast(t("profile.avatarDefaultKeptOwn"));
       } else if (target === "model" && face?.model) {
         await api.putModelAvatar(a.agent, face.model, dataURL, node?.id);
@@ -154,8 +154,8 @@ export function AgentAvatarDialog({
     try {
       if (face.from === "own") {
         await save({ avatar: "" });
-      } else if (face.from === "role" && face.role) {
-        await api.patchRole(face.role, { avatar: "" }, node?.id);
+      } else if (face.from === "appearance" && face.appearance) {
+        await api.patchAppearance(face.appearance, { avatar: "" }, node?.id);
       } else if (face.from === "model" && face.model) {
         await api.deleteModelAvatar(a.agent, face.model, node?.id);
       }
@@ -172,24 +172,24 @@ export function AgentAvatarDialog({
       ? null
       : face.from === "own"
         ? "own"
-        : face.from === "role" && isAdmin && !!face.role
-          ? "role"
+        : face.from === "appearance" && isAdmin && !!face.appearance
+          ? "appearance"
           : face.from === "model" && isAdmin && !!face.model
             ? "model"
             : null;
   const leftLabel =
     leftKind === "own"
       ? t("profile.avatarReset")
-      : leftKind === "role"
+      : leftKind === "appearance"
         ? t("profile.avatarDeleteRole")
         : leftKind === "model"
           ? t("profile.avatarDeleteModel")
           : "";
   const leftSureLabel = leftKind === "own" ? t("profile.avatarResetSure") : t("profile.avatarDeleteSure");
 
-  const sure = useSure(() => void runLeft(), false, `${open}:${leftKind ?? ""}:${face?.role ?? ""}:${face?.model ?? ""}`);
+  const sure = useSure(() => void runLeft(), false, `${open}:${leftKind ?? ""}:${face?.appearance ?? ""}:${face?.model ?? ""}`);
 
-  const rightRole = !!face?.role;
+  const rightRole = !!face?.appearance;
   const rightDisabled = !rightRole && !face?.model;
   const rightLabel = rightRole ? t("profile.avatarSetRole") : t("profile.avatarSetModel");
 
@@ -340,7 +340,7 @@ export function AgentAvatarDialog({
                             <button
                               type="button"
                               disabled={busy || rightDisabled}
-                              onClick={() => pickFile(rightRole ? "role" : "model")}
+                              onClick={() => pickFile(rightRole ? "appearance" : "model")}
                               className={btnBase}
                             >
                               {rightLabel}

@@ -1,13 +1,11 @@
 package api
 
-// NamePoolEntry is one name of the pool: built in (Builtin) or added. Reserved: the name of the
-// role card that keeps it as its agentName (no draw gives it). UsedEver: an agent went by it
-// (archived ones too). Active: an agent or login goes by it now; Session, Agent, Model, ActiveColor
+// NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
+// Active: an agent or login goes by it now; Session, Agent, Model, ActiveColor
 // and Role (its card's label) say whose.
 type NamePoolEntry struct {
 	Name        string `json:"name"`
 	Builtin     bool   `json:"builtin,omitempty"`
-	Reserved    string `json:"reserved,omitempty"`
 	UsedEver    bool   `json:"usedEver,omitempty"`
 	Active      bool   `json:"active,omitempty"`
 	Session     string `json:"session,omitempty"`

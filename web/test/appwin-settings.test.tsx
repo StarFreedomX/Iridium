@@ -104,7 +104,7 @@ beforeEach(() => {
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "settings").mockResolvedValue({} as never);
   vi.spyOn(api, "update").mockResolvedValue({ available: false } as never);
-  vi.spyOn(api, "roles").mockResolvedValue([]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
   go({ name: "home" }, true);
 });
 

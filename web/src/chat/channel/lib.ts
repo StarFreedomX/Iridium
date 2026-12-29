@@ -314,7 +314,7 @@ const NICK = /^[\p{L}\p{N}_-]+$/u;
 /** A nick: letters, digits, "_" and "-", at most 32 of them (internal/deliver ValidNick). */
 export const validNick = (n: string) => NICK.test(n) && [...n].length <= 32;
 
-/** A role card's label (职位; internal/server/roles.go validLabel): free text, one line, at most 32
+/** A template or appearance label (internal/server/cards.go validLabel): free text, one line, at most 32
  *  characters, no control characters; may be empty. */
 export const validLabel = (s: string) => [...s].length <= 32 && !/[\p{Cc}\u2028\u2029]/u.test(s);
 

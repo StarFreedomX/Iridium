@@ -12,8 +12,7 @@
 // granted. Shift+Tab cycles the approval mode; Esc stops the turn. The draft is kept on
 // this device; files pasted, dropped or attached go up in chunks while you type, a picture in its
 // own shape under a veil drawn back as it goes; nothing is sent till all are up.
-import { inviteOnly, sentWith } from "./channel/hand";
-import { HandPickChips } from "./channel/handpicks";
+import { inviteOnly, sentWith, membersOf, LeadCard } from "./channel/hand";
 import { takePicks, usePicks } from "./channel/picks";
 import { ComposerScene, emblemAction, SendEmblem, useActiveFestival } from "../festival";
 import { PackComposer, useMyLook } from "../packs";
@@ -851,7 +850,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       from: 0,
       input: uuid(),
       ...(quote ? { quote: quote.n } : {}),
-      ...(cards.length ? { members: cards.map((c) => c.body) } : {}),
+      ...(cards.length ? { members: membersOf(s.id, cards) } : {}),
       ...(needsUpload ? { prepare: () => prepareUploads(true) } : {}),
     };
     for (const a of sendingAtts) if (a.ref) other(a);
@@ -920,7 +919,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           }}
         />
       )}
-      <HandPickChips channel={s.id} cards={hand} />
+      {hand[0] && <LeadCard channel={s.id} card={hand[0]} />}
     <div ref={shell} className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
       <PackComposer>
         <ComposerScene quiet={!!text || composing || !!quote || row || handed.length > 0 || (listeners?.length ?? 0) > 1} burst={snap} />

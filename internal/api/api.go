@@ -651,10 +651,6 @@ type FullText struct {
 	Text string `json:"text"`
 }
 
-// NoneOfRole, as a start's Model, Effort, Preset or Attach (NewSession, NewMember): none of its
-// role's, the agent's own (no key).
-const NoneOfRole = "-"
-
 // NewSession starts a hosted session. Cwd must exist; none (and no session of the caller's at
 // that computer to go from): the computer's scratch folder, ~/Iridium, made if not there (kumo,
 // 2026-12-03). Text, if any, is its first message.
@@ -686,17 +682,15 @@ type NewSession struct {
 	// Members: the channel it begins as has more than itself and everyone (docs/channels.md):
 	// more agents, started in the same folder; its people chosen.
 	Members *ChannelSetup `json:"members,omitempty"`
-	// Role: start it as this role (its id or name): the role's agent, model, effort (while its
-	// model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
-	// those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-	// agent's own. Decor: overlay this decoration card's appearance (agentName, avatar) over
-	// the role's without altering its label, persona or runtime settings. Nick, Persona,
-	// Avatar: explicit overrides over both.
-	Role    string `json:"role,omitempty"`
-	Decor   string `json:"decor,omitempty"`
-	Nick    string `json:"nick,omitempty"`
-	Persona string `json:"persona,omitempty"`
-	Avatar  string `json:"avatar,omitempty"`
+	// Template supplies only the label and persona. Appearance supplies only the face.
+	Template   string `json:"template,omitempty"`
+	Appearance string `json:"appearance,omitempty"`
+	RoleLabel  string `json:"roleLabel,omitempty"`
+	// AutoNick lets the host redraw a suggested name if it was taken before submission.
+	AutoNick bool   `json:"autoNick,omitempty"`
+	Nick     string `json:"nick,omitempty"`
+	Persona  string `json:"persona,omitempty"`
+	Avatar   string `json:"avatar,omitempty"`
 	// Name: the name channel.create gives it (its data.name), for one an agent starts to be
 	// called by in its channel when it gives no Nick. Not of the JSON: set by the Satori side.
 	Name string `json:"-"`

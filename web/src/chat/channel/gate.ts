@@ -8,7 +8,7 @@ import type { ChannelMembers, MemberPatch, Profile, SessionState, Trigger } from
 import { firstPending } from "../../chats";
 import { t } from "../../i18n";
 import { hostPersonasQ } from "../../persona";
-import { prefetchRoles } from "../../roles";
+import { prefetchRoles } from "../../libraries";
 import { getCarried, onCarried, useCarried, useItems } from "../../store";
 import { errText, toast } from "../../toast";
 import { useMe } from "../../data";

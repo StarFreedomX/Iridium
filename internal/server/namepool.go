@@ -46,9 +46,7 @@ func (s *Server) namePoolView(full bool) (api.NamePool, error) {
 		e := &out.Entries[i]
 		member, ok := holders[gate.NameKey(e.Name)]
 		if !ok {
-			if e.Reserved == "" {
-				out.Free++
-			}
+			out.Free++
 			continue
 		}
 		e.Active = true
@@ -132,13 +130,13 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, api.NamePoolRemoveResult{Node: view.Node, Removed: removed, Builtin: builtin, Total: view.Total, Free: view.Free})
 }
 
-// assignPoolName gives the session its requested nick, the card's preferred name,
+// assignPoolName gives the session its requested nick
 // or a free name. Only a draw can trigger the low-pool reminder.
-func (s *Server) assignPoolName(id, nick, preferred string, suffixOnTaken bool) error {
+func (s *Server) assignPoolName(id, nick string, auto bool) error {
 	if nick != "" && !deliver.NickSyntax(nick) {
 		return channel.ErrNick
 	}
-	draw, err := s.st.AssignPoolName(store.NameRequest{Session: id, Nick: nick, Preferred: preferred, SuffixOnTaken: suffixOnTaken})
+	draw, err := s.st.AssignPoolName(store.NameRequest{Session: id, Nick: nick, AutoNick: auto})
 	if err != nil {
 		return err
 	}

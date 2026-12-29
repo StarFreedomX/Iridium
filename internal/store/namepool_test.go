@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,15 +29,19 @@ func TestBuiltinNames(t *testing.T) {
 	}
 }
 
-// reserveAllBut gives every built-in name but keep to a role card's agentName.
-func reserveAllBut(t *testing.T, st *Store, keep ...string) {
+// occupyAllBut leaves just the selected names free.
+func occupyAllBut(t *testing.T, st *Store, keep ...string) {
 	t.Helper()
 	must(t, st.Tx(func(tx *sql.Tx) error {
 		for i, n := range builtinNames {
 			if slices.Contains(keep, n) {
 				continue
 			}
-			if _, err := tx.Exec(`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES (?, 'Card', ?, '', ?)`, n, n, i); err != nil {
+			id := "pool-" + strconv.Itoa(i)
+			if _, err := tx.Exec(`INSERT INTO shown(agent,session,shown,size,quiet_until,at) VALUES ('claude',?,1,0,0,0)`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO agent_names(session,name) VALUES (?,?)`, id, n); err != nil {
 				return err
 			}
 		}
@@ -44,12 +49,12 @@ func reserveAllBut(t *testing.T, st *Store, keep ...string) {
 	}))
 }
 
-// A draw gives a free name: none an active agent goes by, none a role card reserves; none free,
-// no name. A nick or a role's agentName another goes by is refused, never suffixed.
+// A draw gives a free name: none an active agent goes by,  none free,
+// no name. Explicit duplicate names are refused.
 func TestPoolDraw(t *testing.T) {
 	t.Parallel()
 	st, _ := open(t)
-	reserveAllBut(t, st, "Sakura", "Hina")
+	occupyAllBut(t, st, "Sakura", "Hina")
 	added, err := st.AddNamePool([]string{"Tomori", "Sakura"})
 	must(t, err)
 	if added != 1 {
@@ -80,27 +85,11 @@ func TestPoolDraw(t *testing.T) {
 	if _, err := draw("s5", NameRequest{Nick: "hina"}); !errors.Is(err, ErrNickTaken) {
 		t.Fatalf("taken nick: %v", err)
 	}
-	if _, err := draw("s5", NameRequest{Preferred: "Tomori"}); !errors.Is(err, ErrNickTaken) {
-		t.Fatalf("taken agentName: %v", err)
-	}
-	if d, err := draw("s5", NameRequest{Preferred: "Aika"}); err != nil || d.Name != "Aika" || d.Auto {
-		t.Fatalf("reserved agentName for its role: %+v %v", d, err)
-	}
-	// Cosmetic decor card names auto-suffix -2, -3 instead of failing when taken (#191, #197).
-	if d, err := draw("s6", NameRequest{Nick: "Aika", SuffixOnTaken: true}); err != nil || d.Name != "Aika-2" {
-		t.Fatalf("decor suffix -2: %+v %v", d, err)
-	}
-	if d, err := draw("s7", NameRequest{Preferred: "aika", SuffixOnTaken: true}); err != nil || d.Name != "aika-3" {
-		t.Fatalf("decor suffix -3: %+v %v", d, err)
-	}
-	if got := NumberedNick(strings.Repeat("美", 32), 2); len([]rune(got)) != 32 || !strings.HasSuffix(got, "-2") {
-		t.Fatalf("long numbered nick: %q (len=%d)", got, len([]rune(got)))
-	}
-
+	must(t, err)
 	pool, err := st.NamePool()
 	must(t, err)
 	i := slices.IndexFunc(pool, func(e api.NamePoolEntry) bool { return e.Name == "Tomori" })
-	if i < 0 || pool[i].Builtin || !pool[i].UsedEver || pool[i].Reserved != "" {
+	if i < 0 || pool[i].Builtin || !pool[i].UsedEver {
 		t.Fatalf("Tomori: %+v", pool)
 	}
 	removed, builtin, err := st.RemoveNamePool([]string{"tomori", "Sakura"})
@@ -110,8 +99,7 @@ func TestPoolDraw(t *testing.T) {
 	}
 }
 
-// Migration 94 takes away the names 90 seeded (built in now) and keeps the ones added; 95 lets
-// role names repeat and keeps agentNames apart.
+// Migration 94 takes away the names 90 seeded (built in now) and keeps the ones added; custom names survive later migrations.
 func TestMigrateNamePool(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "iridium.db")
@@ -135,9 +123,4 @@ func TestMigrateNamePool(t *testing.T) {
 	if strings.Join(names, " ") != "Tomori" {
 		t.Fatalf("name_pool after migration: %v", names)
 	}
-	must(t, st.PutRole(Role{ID: "r2", Name: "coder", Agent: "codex"}))
-	if err := st.PutRole(Role{ID: "r3", Name: "Other", AgentName: "kaze"}); !errors.Is(err, ErrAgentName) {
-		t.Fatalf("agentName twice: %v", err)
-	}
-	must(t, st.PutRole(Role{ID: "r3", Name: "Other", AgentName: "Kaze2"}))
 }

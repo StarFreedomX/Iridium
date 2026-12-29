@@ -39,7 +39,7 @@ import { LinkDot } from "./link";
 import { useLastSaid } from "./livepreview";
 import { errText, failed, toast } from "./toast";
 import { writeText } from "./clipboard";
-import { saveAsRole } from "./roles";
+import { saveAsTemplate, saveAsAppearance } from "./libraries";
 import { canUseAll, canUseHost, manages, ownsComputer, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needOf, own, sessionStatusText, statusText, TerminalIcon, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_LABEL, MENU_PICK, MENU_ROW, PopSurface } from "./ui";
@@ -2614,9 +2614,7 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
     { icon: <Pencil size={15} />, label: t("menu.rename"), run: rename },
     // A session is no chat (kumo, 2026-12-06): to talk to it, a channel made with it in it.
     ...(!s.channel && !s.subagent && !s.archived ? [{ icon: <MessageSquarePlus size={15} />, label: t("menu.continueInChannel"), run: run(() => continueInChannel(s)) }] : []),
-    // 存为角色 (roles.tsx saveAsRole; kumo, 2026-12-08: in every agent's menu): an agent's own
-    // session, a new role; one kept over a role from 编辑资料 or a channel's agent menu.
-    ...(!s.channel && !s.subagent ? [{ icon: <Contact size={15} />, label: t("profile.roleSave"), run: () => void saveAsRole(s.id) }] : []),
+    ...(!s.channel && !s.subagent ? [{ icon: <Contact size={15} />, label: t("profile.roleSave"), run: () => void saveAsTemplate(s.id) }, {icon:<Contact size={15}/>,label:t("profile.decorSave"),run:()=>void saveAsAppearance(s.id)}] : []),
     { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => writeText(s.id), t("toast.copied")) },
     ...(s.live && WORKING.has(s.status) ? [{ icon: <Square size={14} />, label: t("menu.stop"), run: run(() => api.stop(s.id), t("toast.stopped")) }] : []),
   ];

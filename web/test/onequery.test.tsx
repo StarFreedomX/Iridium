@@ -6,17 +6,17 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
-import type { ChannelMember, Profile, Role, Session, SessionState } from "../src/api/types.gen";
+import type { ChannelMember, Profile, Template, Session, SessionState } from "../src/api/types.gen";
 import { cardAhead, cardQ, prefetchEdit } from "../src/chat/channel/gate";
 import { agentRow } from "../src/chat/channel/lib";
-import { useRoles } from "../src/roles";
+import { useTemplates } from "../src/libraries";
 
 // This Iridium's node (Me.node).
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LOCAL_ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, admin: true, bash: true, usedToday: 0 };
-const roles: Role[] = [{ id: "r1", name: "Tester", agent: "claude" }];
+const roles: Template[] = [{ id: "r1", name: "Tester", persona: "testing" }];
 
 beforeEach(() => {
   queryClient.clear();
@@ -30,7 +30,7 @@ afterEach(() => {
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
 test("编辑资料 asked ahead fills the roles under the key its role menu reads", async () => {
-  vi.spyOn(api, "roles").mockResolvedValue(roles);
+  vi.spyOn(api, "templates").mockResolvedValue(roles);
   vi.spyOn(api, "memberCard").mockResolvedValue({ name: "a" } as Profile);
   vi.spyOn(api, "personas").mockResolvedValue([]);
   prefetchEdit(queryClient, "c1", "s1", true);
@@ -38,7 +38,7 @@ test("编辑资料 asked ahead fills the roles under the key its role menu reads
 
   const drawn: string[][] = [];
   function Menu() {
-    const r = useRoles();
+    const r = useTemplates();
     drawn.push(r.map((x) => x.name));
     return null;
   }

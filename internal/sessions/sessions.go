@@ -93,7 +93,7 @@ type Sessions interface {
 	PatchAgent(ctx context.Context, id string, p AgentPatch) error
 	// Its agent's card where it runs (docs/channels.md "资料"): its persona, its own face.
 	Card(ctx context.Context, id string) (AgentCard, error)
-	// Face is the face its agent is drawn with where it runs (own, role card, or model default);
+	// Face is the face its agent is drawn with where it runs (own, appearance, or model default);
 	// size may be "large" for the 512px variant (older peers ignore extra args and return 128px).
 	// None: session.ErrNotFound.
 	Face(ctx context.Context, id string, size ...string) (img []byte, version string, err error)
@@ -108,8 +108,9 @@ type Sessions interface {
 
 // AgentPatch updates an agent's name, role, persona or avatar where it runs.
 type AgentPatch struct {
-	Role *string `json:"role,omitempty"`
-	Name *string `json:"name,omitempty"`
+	Template   *string `json:"template,omitempty"`
+	Appearance *string `json:"appearance,omitempty"`
+	Name       *string `json:"name,omitempty"`
 	// Persona: its persona, as kept (trimmed, at most api.PersonaMax); Avatar: its face.
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *Avatar `json:"avatar,omitempty"`
@@ -127,8 +128,8 @@ type Avatar struct {
 
 // AgentCard is a session's agent's card where it runs (Card): its persona; its own face, a glyph
 // (Glyph) or an image, its version (Face: a glyph's too; "" none of its own); FaceInfo: which layer
-// supplies the displayed face (nil on older peers); FaceGlyph: the role card's glyph when
-// FaceInfo.From is "role" and the role card uses a glyph.
+// supplies the displayed face (nil on older peers); FaceGlyph: the appearance's glyph when
+// FaceInfo.From is "appearance" and the appearance uses a glyph.
 type AgentCard struct {
 	Role      string        `json:"role,omitempty"`
 	Persona   string        `json:"persona,omitempty"`

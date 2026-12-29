@@ -37,7 +37,7 @@ import { movesAhead, pageTurn, usePaced } from "./motion";
 import { MyScene, PackAccent, useGround } from "./packs";
 import { Pane } from "./pane";
 import { prefetch, settled } from "./prefetch";
-import { rolesBoardAhead } from "./roles";
+import { rolesBoardAhead } from "./libraries";
 import { openRoles, roleShown, showRole } from "./rolesopen";
 import { quotaQ } from "./quota";
 import { publicQ } from "./publicaccess";

@@ -725,11 +725,6 @@ export interface FullText {
   text: string;
 }
 /**
- * NoneOfRole, as a start's Model, Effort, Preset or Attach (NewSession, NewMember): none of its
- * role's, the agent's own (no key).
- */
-export const NoneOfRole = "-";
-/**
  * NewSession starts a hosted session. Cwd must exist; none (and no session of the caller's at
  * that computer to go from): the computer's scratch folder, ~/Iridium, made if not there (kumo,
  * 2026-12-03). Text, if any, is its first message.
@@ -769,15 +764,15 @@ export interface NewSession {
    */
   members?: ChannelSetup;
   /**
-   * Role: start it as this role (its id or name): the role's agent, model, effort (while its
-   * model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
-   * those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-   * agent's own. Decor: overlay this decoration card's appearance (agentName, avatar) over
-   * the role's without altering its label, persona or runtime settings. Nick, Persona,
-   * Avatar: explicit overrides over both.
+   * Template supplies only the label and persona. Appearance supplies only the face.
    */
-  role?: string;
-  decor?: string;
+  template?: string;
+  appearance?: string;
+  roleLabel?: string;
+  /**
+   * AutoNick lets the host redraw a suggested name if it was taken before submission.
+   */
+  autoNick?: boolean;
   nick?: string;
   persona?: string;
   avatar?: string;
@@ -1584,12 +1579,8 @@ export interface Invite {
  */
 export interface NewApp {
   name: string;
-  /**
-   * Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose name and
-   * picture are copied once. An explicit Name takes precedence.
-   */
   color?: Color;
-  decor?: string;
+  appearance?: string;
   /**
    * Secret: an agent's call (202, a need a person allows): the credential the Bot's TOKEN is
    * stored as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
@@ -2396,6 +2387,54 @@ export interface PeerBind {
 }
 
 //////////
+// source: cards.go
+
+export interface Template {
+  id: string;
+  name: string;
+  persona: string;
+  folder?: string;
+  sort?: number /* float64 */;
+  used?: number /* int64 */;
+}
+export interface NewTemplate {
+  name?: string;
+  persona?: string;
+  folder?: string;
+  sort?: number /* float64 */;
+  session?: string;
+  over?: string;
+}
+export interface TemplatePatch {
+  name?: string;
+  persona?: string;
+  folder?: string;
+  sort?: number /* float64 */;
+}
+export interface Appearance {
+  id: string;
+  name: string;
+  avatar?: string;
+  folder?: string;
+  sort?: number /* float64 */;
+  used?: number /* int64 */;
+}
+export interface NewAppearance {
+  name?: string;
+  avatar?: string;
+  folder?: string;
+  sort?: number /* float64 */;
+  session?: string;
+  over?: string;
+}
+export interface AppearancePatch {
+  name?: string;
+  avatar?: string;
+  folder?: string;
+  sort?: number /* float64 */;
+}
+
+//////////
 // source: changelog.go
 
 /**
@@ -2558,12 +2597,15 @@ export interface NewMember {
   nick?: string;
   on?: Trigger[];
   /**
-   * Role: start it as this role (its id or name), as NewSession.Role. Decor: overlay this
-   * decoration card's appearance (agentName, avatar). Persona, Avatar: its card
-   * (ProfilePatch).
+   * Template supplies only the label and persona. Appearance supplies only the face.
    */
-  role?: string;
-  decor?: string;
+  template?: string;
+  appearance?: string;
+  roleLabel?: string;
+  /**
+   * AutoNick lets the host redraw a suggested name if it was taken before submission.
+   */
+  autoNick?: boolean;
   persona?: string;
   avatar?: string;
   /**
@@ -2915,7 +2957,7 @@ export interface Model {
   avatar?: string;
 }
 /**
- * KindUse is a person's last-used non-role launch configuration for an agent (local or at a
+ * KindUse is a person's last-used launch configuration for an agent (local or at a
  * linked node) and model, used to restore exact model, thinking effort, preset, start key and
  * avatar in the empty channel's hand (kumo, 2026-12-13).
  */
@@ -2927,7 +2969,6 @@ export interface KindUse {
   preset?: string;
   attach?: string;
   avatar?: string;
-  role?: string;
   hidden?: boolean;
   used: number /* int64 */;
 }
@@ -3942,15 +3983,13 @@ export interface DirectVia {
 // source: namepool.go
 
 /**
- * NamePoolEntry is one name of the pool: built in (Builtin) or added. Reserved: the name of the
- * role card that keeps it as its agentName (no draw gives it). UsedEver: an agent went by it
- * (archived ones too). Active: an agent or login goes by it now; Session, Agent, Model, ActiveColor
+ * NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
+ * Active: an agent or login goes by it now; Session, Agent, Model, ActiveColor
  * and Role (its card's label) say whose.
  */
 export interface NamePoolEntry {
   name: string;
   builtin?: boolean;
-  reserved?: string;
   usedEver?: boolean;
   active?: boolean;
   session?: string;
@@ -4374,28 +4413,29 @@ export interface Profile {
  * FaceFrom identifies which layer currently supplies an agent's displayed avatar.
  */
 export const FaceFromOwn = "own";
-export const FaceFromRole = "role";
+export const FaceFromAppearance = "appearance";
 export const FaceFromModel = "model";
 export const FaceFromNone = "";
-export type FaceFrom = typeof FaceFromOwn | typeof FaceFromRole | typeof FaceFromModel | typeof FaceFromNone;
+export type FaceFrom = typeof FaceFromOwn | typeof FaceFromAppearance | typeof FaceFromModel | typeof FaceFromNone;
 /**
- * FaceInfo reports which layer supplies an agent's avatar and the role/model targets for changing
+ * FaceInfo reports which layer supplies an agent's avatar and the appearance/model targets for changing
  * defaults. Absent (nil) on replies from older nodes that do not distinguish layers.
  */
 export interface FaceInfo {
   from: FaceFrom;
-  role?: string;
+  appearance?: string;
   model?: string;
 }
 /**
  * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
  * Avatar: an image (a data: URL or
  * base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
- * Role: copy a role's label and persona without renaming the agent.
+ * Template changes the label and persona. Appearance changes the followed avatar.
  */
 export interface ProfilePatch {
   name?: string;
-  role?: string;
+  template?: string;
+  appearance?: string;
   persona?: string;
   avatar?: string;
   /**
@@ -4548,38 +4588,6 @@ export interface MemberCard extends Profile {
   access?: MemberAccess;
 }
 /**
- * RoleKind distinguishes a role card (behaviour + optional runtime preset + optional default
- * appearance) from a decoration card (appearance only: agentName, avatar, folder).
- */
-export const RoleKindRole = "role";
-export const RoleKindDecor = "decor";
-export type RoleKind = typeof RoleKindRole | typeof RoleKindDecor;
-/**
- * Role is a card kept to start sessions from (docs/channels.md "角色"): Kind ""/"role" is a role
- * card, Kind "decor" is a decoration card (appearance only, overlayable onto any model or role
- * card at start). On a role card, Name is its label (职位: one line, at most 32 characters, may be
- * empty; cards may share one), Agent/Model/Effort/Preset/Attach its optional runtime preset
- * (Agent "": generic role card), Persona its behaviour prompt, and AgentName/Avatar its
- * optional default appearance. On a decor card, only AgentName, Avatar and Folder are kept.
- * Used: when the caller last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
- */
-export interface Role {
-  id: string;
-  kind?: RoleKind;
-  name: string;
-  agentName?: string;
-  agent: Agent;
-  model?: string;
-  modelName?: string;
-  effort?: string;
-  preset?: string;
-  attach?: string;
-  folder?: string;
-  persona?: string;
-  avatar?: string;
-  used?: number /* int64 */;
-}
-/**
  * HostPersona is a persona an agent's host has where it runs, to take as a persona of
  * Iridium's (GET internal/personas; docs/exec.md agent.personas): all of it from the host, none
  * when no host gives any. Machine: where (""; this computer), MachineName as shown; Text, the
@@ -4594,33 +4602,6 @@ export interface HostPersona {
   description?: string;
   text: string;
   from?: string;
-}
-/**
- * NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, start key and card as they
- * are now: copies; the session is none of the role's), else from the fields given (no Agent:
- * a generic card). Over: the role (its ID, agentName or a name one card has) the session is kept as in place of what it
- * was (its name kept unless Name is given); "" a new one.
- */
-export interface NewRole extends Role {
-  session?: string;
-  over?: string;
-}
-/**
- * RolePatch changes a role or decor card; a nil field stays. Avatar as ProfilePatch's.
- */
-export interface RolePatch {
-  kind?: RoleKind;
-  agent?: Agent;
-  name?: string;
-  agentName?: string;
-  model?: string;
-  effort?: string;
-  preset?: string;
-  attach?: string;
-  folder?: string;
-  persona?: string;
-  avatar?: string;
-  sort?: number /* float64 */;
 }
 
 //////////

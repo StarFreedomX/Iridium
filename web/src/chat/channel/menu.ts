@@ -3,7 +3,7 @@
 // order. Pure, for tests. And what a channel's page lends the menu wherever it is opened from:
 // its composer's @, its way to a session's record.
 
-export type MenuKey = "call" | "compact" | "model" | "mode" | "stop" | "recv" | "approve" | "role" | "session" | "remove";
+export type MenuKey = "call" | "compact" | "model" | "mode" | "stop" | "recv" | "approve" | "role" | "appearance" | "session" | "remove";
 
 /** The items of an agent's menu, in order. may: the one looking is of the channel's people (else
  *  only what reads), a guest of it too; full: not a guest (docs/access.md "成员"); call: the page has
@@ -25,6 +25,7 @@ export function memberMenu(x: { may: boolean; full?: boolean; call: boolean; mod
   add(x.may, "recv");
   add(x.may && x.full !== false && !!x.approve, "approve");
   add(x.may && x.full !== false && !!x.keep, "role");
+  add(x.may && x.full !== false && !!x.keep, "appearance");
   add(x.may, "remove");
   return out;
 }

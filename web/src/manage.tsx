@@ -41,7 +41,7 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineMembers, member
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { useApi } from "./api/useapi";
-import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Apps, type Bind, type Binds, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Me, type Need, type PendingInvite, type Phone, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
+import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Apps, type Bind, type Binds, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Me, type Need, type PendingInvite, type Phone, type SecretInfo, type ServerLink, type Color, type Appearance } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard, ConnectCard } from "./confirms";
@@ -71,7 +71,7 @@ import { planName, useQuota } from "./quota";
 import { StorageRows, storageAhead } from "./storage";
 import { ahead, useAhead } from "./prefetch";
 import { go, openHome, type SettingsTab } from "./route";
-import { isDecor, rolePeers, rolesAheadAt, useRoles } from "./roles";
+import { rolePeers, rolesAheadAt, useAppearances } from "./libraries";
 import { Choose } from "./choose";
 import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
@@ -1052,7 +1052,7 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   );
 }
 
-/** 角色卡页：本机与各互联节点默认折叠，点击原地展开（kumo #1437、#1440），不再跳二级页。 */
+/** 模板与外观页：本机与各互联节点默认折叠，点击原地展开（kumo #1437、#1440），不再跳二级页。 */
 function RolesOverviewPage({ ownName, rolesCount, peers, focusKey = "" }: { ownName?: string; rolesCount: number; peers: App[]; focusKey?: string }) {
   const qc = useQueryClient();
   const me = useMe().data;
@@ -1099,7 +1099,6 @@ function RolesOverviewPage({ ownName, rolesCount, peers, focusKey = "" }: { ownN
           {peers.map((p) => {
             const key = `r:${p.id}`;
             const readOnly = !p.linkGrant?.admin;
-            const offered = [...new Set(p.shares ?? [])] as Agent[];
             return (
               <FoldCard
                 key={p.id}
@@ -1125,7 +1124,7 @@ function RolesOverviewPage({ ownName, rolesCount, peers, focusKey = "" }: { ownN
                 }
               >
                 <div className="@container flex min-h-0 flex-col">
-                  <RoleBoard node={p.id} readOnly={readOnly} offeredAgents={offered} active={openKey === key} />
+                  <RoleBoard node={p.id} readOnly={readOnly} active={openKey === key} />
                 </div>
               </FoldCard>
             );
@@ -2600,13 +2599,12 @@ function NewBot({ done }: { done: (id: string) => void }) {
   // Its face, picked (and cropped) before it is made: given to it as it is made.
   const [face, setFace] = useState<{ blob: Blob; url: string } | null>(null);
   const pick = useFacePick(async (b) => setFace((old) => (old && URL.revokeObjectURL(old.url), { blob: b, url: URL.createObjectURL(b) })));
-  // A decor card supplies the name and picture. The Bot has its own colour.
-  const decors = useRoles().filter(isDecor);
-  const [decor, setDecor] = useState<Role | null>(null);
+  // An appearance supplies the picture. The Bot has its own colour.
+  const appearances = useAppearances();
+  const [appearance, setAppearance] = useState<Appearance | null>(null);
   const take = (id: string) => {
-    const d = decors.find((r) => r.id === id) ?? null;
-    setDecor(d);
-    if (d?.agentName) setName(d.agentName);
+    const d = appearances.find((r) => r.id === id) ?? null;
+    setAppearance(d);
   };
   const ready = !!name.trim();
   const make = async () => {
@@ -2615,7 +2613,7 @@ function NewBot({ done }: { done: (id: string) => void }) {
     try {
       // A face still being cropped: as it is framed (not lost for want of 完成).
       const avatar = (await pick.finish()) ?? face?.blob;
-      const bot = await api.makeBot(name.trim(), { ...(color ? { color } : {}), ...(decor ? { decor: decor.id } : {}) });
+      const bot = await api.makeBot(name.trim(), { ...(color ? { color } : {}), ...(appearance ? { appearance: appearance.id } : {}) });
       if (avatar) await api.profile({ avatar }, bot.id).catch((e) => toast(t("term.avatar"), { error: true, description: errText(e) }));
       await qc.invalidateQueries({ queryKey: ["apps"] });
       done(bot.id);
@@ -2637,7 +2635,7 @@ function NewBot({ done }: { done: (id: string) => void }) {
       {pick.input}
       <div className="flex w-full flex-col sm:max-w-90">
         <div className="px-2.5 pt-2 pb-5">
-          <AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? decor?.avatar} name={name.trim() || "?"} size={76} type="bot" />
+          <AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? appearance?.avatar} name={name.trim() || "?"} size={76} type="bot" />
         </div>
         <div className="px-2.5 pb-3">
           <input autoFocus={fine()} value={name} maxLength={32} placeholder={t("term.name")} aria-label={t("term.name")} onChange={(e) => setName(e.target.value)} className="no-ring g-field h-11.5 w-full min-w-0 rounded-[14px] px-3.5 text-base placeholder:text-ink-3" />
@@ -2645,13 +2643,13 @@ function NewBot({ done }: { done: (id: string) => void }) {
         <Field label={t("bot.colour")}>
           <ColorDots value={color || undefined} onChange={setColor} />
         </Field>
-        {decors.length > 0 && (
-          <Field label={t("bot.decor")}>
+        {appearances.length > 0 && (
+          <Field label={t("bot.appearance")}>
             <Choose
-              value={decor?.id ?? ""}
-              label={t("bot.decor")}
+              value={appearance?.id ?? ""}
+              label={t("bot.appearance")}
               onChange={take}
-              options={[{ value: "", label: t("manage.none") }, ...decors.map((d) => ({ value: d.id, label: d.agentName || d.id, ...(d.folder ? { group: d.folder } : {}) }))]}
+              options={[{ value: "", label: t("manage.none") }, ...appearances.map((d) => ({ value: d.id, label: d.name, ...(d.folder ? { group: d.folder } : {}) }))]}
             />
           </Field>
         )}

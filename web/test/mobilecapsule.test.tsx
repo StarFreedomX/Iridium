@@ -93,15 +93,15 @@ afterEach(() => {
 });
 
 describe("the phone's dock", () => {
-  test("a role's page goes back to the roles by its ‹", () => {
+  test("the template editor goes back to the library", () => {
     stubMedia({ phone: true });
-    queryClient.setQueryData(["roles", 0], [{ id: "r1", name: "设计角色", agent: "claude", persona: "UI" }]);
+    queryClient.setQueryData(["templates",0,"",""], [{ id: "r1", name: "设计角色", agent: "claude", persona: "UI" }]);
     queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude", modes: [] }]);
     queryClient.setQueryData(["choices", "claude", "roles"], { models: [], efforts: [] });
     queryClient.setQueryData(["choices", "claude", ""], { models: [], efforts: [] });
     queryClient.setQueryData(["personas"], []);
     queryClient.setQueryData(namePoolQ().queryKey, { entries: [], groups: [], total: 0, active: 0, free: 0 });
-    showRole("r1");
+    showRole("templates:r1");
 
     draw(
       <Dialog.Root open>
@@ -111,9 +111,9 @@ describe("the phone's dock", () => {
       </Dialog.Root>,
     );
 
-    const backBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("role.title"))!;
+    const backBtn = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("cards.back")}"]`)!;
     act(() => backBtn.click());
-    expect(document.querySelector("h2")?.textContent).toContain(t("role.title"));
+    expect(document.querySelector('[data-library-card="r1"]')).not.toBeNull();
   });
 
   test.each([false, true])("a swipe up over the dock closes the window over the page, one cut short does not (less motion: %s)", (reduced) => {

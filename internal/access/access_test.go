@@ -84,7 +84,7 @@ func TestDeniedText(t *testing.T) {
 
 // A refusal told for a caller is still the one it was told from (errors.Is), wrapped or not.
 func TestDeniedIs(t *testing.T) {
-	told := ErrManage.Doing("PUT internal/roles").For("Admin on otae", "natsu, with User", "")
+	told := ErrManage.Doing("POST internal/templates").For("Admin on otae", "natsu, with User", "")
 	if !errors.Is(told, ErrManage) || !errors.Is(fmt.Errorf("roles: %w", told), ErrManage) || !IsDenied(told) {
 		t.Fatal("a told refusal is not ErrManage")
 	}

@@ -1815,7 +1815,7 @@ type avatarMigStats struct {
 // that default because it was given to this agent, and dropped it would be lost as the agent's
 // model changes.
 func migrateAgentAvatarLayers(st *store.Store, rows []api.Session) (stats avatarMigStats, changed []string, err error) {
-	roles, err := st.Roles()
+	appearances, err := st.Appearances("")
 	if err != nil {
 		return stats, nil, err
 	}
@@ -1837,9 +1837,9 @@ func migrateAgentAvatarLayers(st *store.Store, rows []api.Session) (stats avatar
 	for _, row := range rows {
 		key := store.ChannelProfileKey(row.ID)
 		prof, own := profs[key], faceOf(key)
-		only := func(is func(r store.Role) bool) (id string) {
-			for _, r := range roles {
-				if r.Kind == store.RoleKindDecor || r.Agent != "" && r.Agent != string(row.Agent) || !is(r) {
+		only := func(is func(r api.Appearance) bool) (id string) {
+			for _, r := range appearances {
+				if !is(r) {
 					continue
 				}
 				if id != "" {
@@ -1849,18 +1849,22 @@ func migrateAgentAvatarLayers(st *store.Store, rows []api.Session) (stats avatar
 			}
 			return id
 		}
+		if prof.FaceAppearance != "" {
+			continue
+		}
 		role := ""
 		if prof.Persona != "" {
-			role = only(func(r store.Role) bool {
-				return r.Name == prof.Role && profs[store.RoleProfileKey(r.ID)].Persona == prof.Persona
+			role = only(func(a api.Appearance) bool {
+				t, ok, _ := st.Template(a.ID)
+				return ok && t.Name == prof.Role && t.Persona == prof.Persona
 			})
 		}
 		if role == "" && own != "" {
-			role = only(func(r store.Role) bool { return faceOf(store.RoleProfileKey(r.ID)) == own })
+			role = only(func(r api.Appearance) bool { return faceOf(store.AppearanceProfileKey(r.ID)) == own })
 		}
 		card := ""
 		if role != "" {
-			card = faceOf(store.RoleProfileKey(role))
+			card = faceOf(store.AppearanceProfileKey(role))
 		}
 		switch {
 		case own == "":
@@ -1876,7 +1880,7 @@ func migrateAgentAvatarLayers(st *store.Store, rows []api.Session) (stats avatar
 		if role == "" {
 			continue
 		}
-		prof.FaceRole = role
+		prof.FaceAppearance = role
 		if own == card {
 			prof.Avatar = ""
 		}
