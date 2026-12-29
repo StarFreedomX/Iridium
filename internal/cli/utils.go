@@ -144,16 +144,6 @@ func cmdUtilsNamesList(e *env, node string, args []string) int {
 		switch {
 		case item.Active:
 			state = "active"
-			if item.Agent != "" {
-				state += " (" + string(item.Agent)
-				if item.Model != "" {
-					state += "/" + item.Model
-				}
-				state += ")"
-			}
-			if item.Role != "" {
-				state += " " + item.Role
-			}
 		case item.UsedEver:
 			state = "free (used)"
 		}

@@ -38,6 +38,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	"github.com/kumoSleeping/iridium/internal/laps"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/packs"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pricing"
@@ -148,6 +149,7 @@ type Server struct {
 	packsMu     sync.Mutex
 	packPuts    sync.Mutex
 	agentColors *agentcolor.Service
+	namePool    *namepool.Service
 	// ConfigPath is where PUT /v1/internal/public saves public.origin; "" saves it nowhere.
 	ConfigPath string
 	// Updater, if set, serves /v1/internal/update and carries the state "update".
@@ -298,7 +300,11 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 		logf = log.Printf
 	}
 	parts := laps.New()
-	s := &Server{linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(), agentColors: agentcolor.New(m.Store()), logf: logf, terms: term.NewRegistry(), sideUrgent: make(chan struct{}, 1)}
+	s := &Server{
+		linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(),
+		namePool: namepool.New(m.Store()), agentColors: agentcolor.New(m.Store()),
+		logf: logf, terms: term.NewRegistry(), sideUrgent: make(chan struct{}, 1),
+	}
 	s.watching.onChange = func() { s.unreadSoon() }
 	s.self = s.st.Node()
 	s.used.Store(time.Now().UnixMilli())
@@ -408,6 +414,9 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 	m.SetCleared(s.cleared)
 	m.SetCreated(func(ctx context.Context, id string, req api.NewSession) (func(), error) {
 		c, _ := ctx.Value(cardCaller{}).(caller)
+		if err := s.assignNewAgentName(id, req); err != nil {
+			return nil, err
+		}
 		if err := s.initSessionCard(c, id, req); err != nil {
 			return nil, err
 		}
@@ -776,7 +785,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		by = st.Session.ID
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
-		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, AutoNick: req.AutoNick, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
+		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
 	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
 		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
 			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}

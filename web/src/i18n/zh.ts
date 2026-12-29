@@ -690,7 +690,6 @@ export const zh = {
   "cards.autoName": "随机称呼",
   "cards.hide": "从推荐中隐藏",
   "cards.next": "下一步",
-  "cards.reroll": "换名",
   "cards.remove": "移除",
   "cards.shuffle": "换一批",
   "cards.close": "收起",

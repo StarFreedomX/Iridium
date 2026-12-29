@@ -401,7 +401,7 @@ GET internal/channels/{id}/scripts/{name}/runs - -> ScriptRun[]  its latest runs
 POST internal/channels/{id}/scripts/{name}/run {text?} -> ScriptRun  run it now, given text as the message; what it does is said as ever
 
 # utils
-GET internal/utils/names - -> NamePool  the name pool on this node or ?node=<name|id>: User to read, Admin to edit. The built-in names and added names, each with who goes by it now (active). Free names are drawn at random for agents without an explicit nick.
+GET internal/utils/names - -> NamePool  the name pool on this node or ?node=<name|id>: User to read, Admin to edit. The built-in names and added names, each marked active when currently in use. Free names are drawn at random for agents without an explicit nick.
 POST internal/utils/names {names} -> NamePoolAddResult  add names to the pool (prefer `ir utils names add`)
 DELETE internal/utils/names {names} -> NamePoolRemoveResult  remove added names; built-in names stay (listed in builtin) (prefer `ir utils names remove`)
 

@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Me } from "../src/api/types.gen";
-import { adminBash, canUseHost, readsNames } from "../src/data";
+import { adminBash, canUseHost } from "../src/data";
 import { useQuota } from "../src/quota";
 
 const MEMBER = { id: "home/m1", name: "m", app: "home", node: "home", login: "m1", web: true, bash: true, guilds: [1], public: true, usedToday: 0 } as Me;
@@ -20,8 +20,8 @@ afterEach(() => {
 });
 
 test("a member is no admin", () => {
-  expect([adminBash(MEMBER), canUseHost(MEMBER), readsNames(MEMBER)]).toEqual([false, true, false]);
-  expect([adminBash(ADMIN), canUseHost(ADMIN), readsNames(ADMIN)]).toEqual([true, true, true]);
+  expect([adminBash(MEMBER), canUseHost(MEMBER)]).toEqual([false, true]);
+  expect([adminBash(ADMIN), canUseHost(ADMIN)]).toEqual([true, true]);
 });
 
 test.each([[MEMBER, false], [ADMIN, true]])("the accounts' quota is asked for an admin alone", async (me, asked) => {

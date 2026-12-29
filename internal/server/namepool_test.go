@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strconv"
@@ -68,16 +69,15 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 
 	// Creating a channel agent draws a free name; few being left, it is asked to add names, and
 	// not to name itself.
-	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-auto"); err != nil {
-		t.Fatal(err)
+	l.s.ch.GiveName = nil
+	create := func() string {
+		return l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}))
 	}
-	if err := l.s.assignPoolName("sess-auto", "", false); err != nil {
-		t.Fatal(err)
-	}
-	if got := l.s.ch.Name("sess-auto"); got != "FallbackStar" && got != "Sakura" {
+	first := create()
+	if got := l.s.ch.Name(first); got != "FallbackStar" && got != "Sakura" {
 		t.Fatalf("drawn %q", got)
 	}
-	led, ok := l.s.st.SessionLedger("sess-auto")
+	led, ok := l.s.st.SessionLedger(first)
 	if !ok || !slices.ContainsFunc(led.Notes, func(s string) bool {
 		return strings.Contains(s, "--node "+pool.Node) && !strings.Contains(s, "PATCH internal/self")
 	}) {
@@ -91,22 +91,12 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if rm.Removed != 1 || !slices.Equal(rm.Builtin, []string{"sakura"}) || rm.Total != pool.Total {
 		t.Fatalf("remove: %+v", rm)
 	}
-	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-x"); err != nil {
-		t.Fatal(err)
+	create()
+	empty := create()
+	if got := l.s.ch.Name(empty); got != "" {
+		t.Fatalf("empty pool: %q", got)
 	}
-	if err := l.s.assignPoolName("sess-x", "", false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-empty"); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.assignPoolName("sess-empty", "", false); err != nil {
-		t.Fatal(err)
-	}
-	if got := l.s.ch.Name("sess-empty"); got != "" {
-		t.Fatalf("expected empty pool to leave agent unnamed for self-naming, got %q", got)
-	}
-	ledEmpty, ok := l.s.st.SessionLedger("sess-empty")
+	ledEmpty, ok := l.s.st.SessionLedger(empty)
 	if !ok || !slices.ContainsFunc(ledEmpty.Notes, func(s string) bool {
 		return strings.Contains(s, "PATCH internal/self name=<name>") && strings.Contains(s, "--node "+pool.Node)
 	}) {
@@ -133,7 +123,7 @@ func TestIndependentAgentIdentity(t *testing.T) {
 	if got := l.createFault(409, "web", req); got != "nick_taken" {
 		t.Fatal(got)
 	}
-	req.AutoNick = true
+	req.Nick = ""
 	second := l.agentOf(l.create(200, "web", req))
 	for id, want := range map[string]string{first: "Hina", second: "Sakura"} {
 		a := l.s.selfText(id)
@@ -163,17 +153,22 @@ func TestNamePoolForLinkedAgent(t *testing.T) {
 	}
 	provider.create(200, "web", api.NewSession{Agent: api.AgentCodex, Cwd: atHost(provider.work), Nick: "Hina"})
 	path := "/v1/internal/utils/names?node=" + url.QueryEscape(node)
-	var pool api.NamePool
+	var pool struct {
+		Entries []map[string]json.RawMessage `json:"entries"`
+	}
 	if code := viewer.asLogin(viewer.s.webToken, login, "GET", path, nil, &pool); code != 200 {
 		t.Fatalf("offered agent: GET names = %d", code)
 	}
-	i := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Hina" })
-	if i < 0 || !pool.Entries[i].Active {
+	i := slices.IndexFunc(pool.Entries, func(e map[string]json.RawMessage) bool { return string(e["name"]) == `"Hina"` })
+	if i < 0 || string(pool.Entries[i]["active"]) != "true" {
 		t.Fatal("the private session's name was available")
 	}
-	e := pool.Entries[i]
-	if e.Session != "" || e.Agent != "" || e.Model != "" || e.ActiveColor != "" || e.Role != "" {
-		t.Fatalf("private session disclosed: %+v", e)
+	for field := range pool.Entries[i] {
+		switch field {
+		case "name", "builtin", "usedEver", "active":
+		default:
+			t.Fatalf("unexpected holder details: %s", field)
+		}
 	}
 
 	// Withdraw the login's Harness: GET names is refused.

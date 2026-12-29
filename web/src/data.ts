@@ -245,8 +245,6 @@ export const manages = (me?: Me | null) => !!me?.admin;
 export const ownsComputer = (me?: Pick<Me, "login"> | null, m?: Pick<Machine, "owner"> | null) => !!me?.login && m?.owner?.id === me.login;
 export const canUseHost = (me?: Me | null) => !!(me?.admin || me?.bash);
 export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "master">> | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
-/** The names in the pool (GET utils/names; access.NeedUser): one given all the groups. */
-export const readsNames = (me?: Pick<Me, "all"> | null) => !!me?.all;
 export const useHostAccess = () => canUseHost(useMe().data);
 export function useCUAccess(): boolean {
   const host = useHostAccess();

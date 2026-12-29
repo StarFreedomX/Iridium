@@ -771,10 +771,6 @@ export interface NewSession {
   appearance?: string;
   appearanceNode?: string;
   roleLabel?: string;
-  /**
-   * AutoNick lets the host redraw a suggested name if it was taken before submission.
-   */
-  autoNick?: boolean;
   nick?: string;
   persona?: string;
   avatar?: string;
@@ -2606,10 +2602,6 @@ export interface NewMember {
   appearance?: string;
   appearanceNode?: string;
   roleLabel?: string;
-  /**
-   * AutoNick lets the host redraw a suggested name if it was taken before submission.
-   */
-  autoNick?: boolean;
   persona?: string;
   avatar?: string;
   /**
@@ -3988,22 +3980,16 @@ export interface DirectVia {
 
 /**
  * NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
- * Active: an agent or login goes by it now; Session, Agent, Model, ActiveColor
- * and Role (its card's label) say whose.
+ * Active means a login, active agent or explicit channel nickname holds the name.
  */
 export interface NamePoolEntry {
   name: string;
   builtin?: boolean;
   usedEver?: boolean;
   active?: boolean;
-  session?: string;
-  agent?: Agent;
-  model?: string;
-  activeColor?: Color;
-  role?: string;
 }
 /**
- * NamePool is GET /v1/internal/utils/names. Free: the names a draw may give (not active, not reserved).
+ * NamePool is GET /v1/internal/utils/names. Free counts names available for assignment.
  */
 export interface NamePool {
   node?: string;

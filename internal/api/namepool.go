@@ -1,21 +1,15 @@
 package api
 
 // NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
-// Active: an agent or login goes by it now; Session, Agent, Model, ActiveColor
-// and Role (its card's label) say whose.
+// Active means a login, active agent or explicit channel nickname holds the name.
 type NamePoolEntry struct {
-	Name        string `json:"name"`
-	Builtin     bool   `json:"builtin,omitempty"`
-	UsedEver    bool   `json:"usedEver,omitempty"`
-	Active      bool   `json:"active,omitempty"`
-	Session     string `json:"session,omitempty"`
-	Agent       Agent  `json:"agent,omitempty"`
-	Model       string `json:"model,omitempty"`
-	ActiveColor Color  `json:"activeColor,omitempty"`
-	Role        string `json:"role,omitempty"`
+	Name     string `json:"name"`
+	Builtin  bool   `json:"builtin,omitempty"`
+	UsedEver bool   `json:"usedEver,omitempty"`
+	Active   bool   `json:"active,omitempty"`
 }
 
-// NamePool is GET /v1/internal/utils/names. Free: the names a draw may give (not active, not reserved).
+// NamePool is GET /v1/internal/utils/names. Free counts names available for assignment.
 type NamePool struct {
 	Node    string          `json:"node,omitempty"`
 	Entries []NamePoolEntry `json:"entries"`

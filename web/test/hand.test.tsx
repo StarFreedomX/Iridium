@@ -4,10 +4,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { api, queryClient as qc } from "../src/api/client";
+import { t } from "../src/i18n";
 import { choicesQ } from "../src/chat/choices";
 import { Hand, inviteOnly, membersOf, type Card } from "../src/chat/channel/hand";
 import { dropPicks, takePicks, undeal } from "../src/chat/channel/picks";
-import { namePoolQ } from "../src/namepoolopen";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -17,6 +17,7 @@ test("copies of a model keep independent names, effort and libraries as the lead
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
+  const requests = vi.spyOn(globalThis, "fetch");
   const choices = { models: [{ value: "opus", name: "Opus", default: true, efforts: ["low", "high"] }], efforts: ["low", "high"] };
   qc.setQueryData(["me"], { id: "home/o1", node: "home", admin: true, bash: true, all: true });
   qc.setQueryData(["apps"], {
@@ -37,7 +38,6 @@ test("copies of a model keep independent names, effort and libraries as the lead
   qc.setQueryData(["templates", 0, "looks", ""], []);
   qc.setQueryData(["appearances", 0, "looks", ""], [{ id: "a", name: "Remote cake", avatar: "/remote.png" }]);
   qc.setQueryData(["modeluses", 0, ""], []);
-  qc.setQueryData(namePoolQ().queryKey, { entries: [{ name: "Mina" }, { name: "Taro" }] });
   vi.spyOn(api, "agentChoices").mockResolvedValue(choices);
   vi.stubGlobal(
     "ResizeObserver",
@@ -71,6 +71,13 @@ test("copies of a model keep independent names, effort and libraries as the lead
     slide("[data-model-source]", "End");
     act(() => el("[data-card-pick]").click());
     slide("[data-placed-card]", "Home");
+    act(() => el(`[data-placed-card] button[title="${t("hand.rename")}"]`).click());
+    const name = el("[data-placed-card] input") as HTMLInputElement;
+    expect(name.value).toBe("");
+    act(() => {
+      name.value = "Mina";
+      name.blur();
+    });
     act(() => el("[data-agent-pick]").click());
     act(() => el('[data-card-option="t"][data-source="prompt"]').click());
     act(() => el('[data-card-option="a"][data-source="looks"]').click());
@@ -94,7 +101,9 @@ test("copies of a model keep independent names, effort and libraries as the lead
     expect(first?.template).toBeUndefined();
     expect(first?.appearance).toBeUndefined();
     expect(second).toMatchObject({ model: "opus", effort: "low", template: "t", templateNode: "prompt", appearance: "a", appearanceNode: "looks", on: [] });
-    expect([first?.nick, second?.nick].sort()).toEqual(["Mina", "Taro"]);
+    expect(first?.nick).toBeUndefined();
+    expect(second?.nick).toBe("Mina");
+    expect(requests.mock.calls.some(([url]) => String(url).includes("/internal/utils/names"))).toBe(false);
   } finally {
     await act(async () => root.unmount());
     dropPicks("c1");

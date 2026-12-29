@@ -45,11 +45,6 @@ import type {
   NeedAnswer,
   NeedReply,
   Needs,
-  NamePool,
-  NamePoolAdd,
-  NamePoolAddResult,
-  NamePoolRemove,
-  NamePoolRemoveResult,
   FolderReply,
   Guilds,
   Folders,
@@ -327,7 +322,6 @@ export const noAnswer = (e: unknown) => e instanceof DOMException && e.name === 
 export const lostSendReply = (e: unknown) => e instanceof TypeError || noAnswer(e) || (e instanceof ApiError && (e.status === 502 || e.status === 503));
 
 const enc = encodeURIComponent;
-const namesPath = (node?: string, suffix = "") => `/v1/internal/utils/names${suffix}${node ? `?node=${enc(node)}` : ""}`;
 
 /** Text as a Satori message's content: its markup characters escaped (protocol/elements.md). */
 export const escapeSatori = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -952,11 +946,6 @@ function makeApi(node: string) {
   secrets: () => get<Secrets>("/v1/internal/secrets"),
   putSecret: (name: string, s: SetSecret) => write<SecretInfo>("PUT", `/v1/internal/secrets/${enc(name)}`, s),
   deleteSecret: (name: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/secrets/${enc(name)}`),
-
-  // --- automatic agent name pool (ir utils names) ---
-  namePool: (node?: string) => get<NamePool>(namesPath(node)),
-  addNamePool: (body: NamePoolAdd, node?: string) => write<NamePoolAddResult>("POST", namesPath(node), body),
-  removeNamePool: (names: string[], node?: string) => write<NamePoolRemoveResult>("DELETE", namesPath(node), { names } satisfies NamePoolRemove),
 
   // --- GitHub (docs/api.md "GitHub"): a login's account; never its token back ---
   github: () => get<GitHubList>("/v1/internal/github"),

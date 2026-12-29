@@ -1,21 +1,16 @@
 package server
 
 import (
+	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
-	"github.com/kumoSleeping/iridium/internal/deliver"
-	"github.com/kumoSleeping/iridium/internal/fault"
-	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
-
-// namePoolLowWater triggers a one-shot low-pool notice on a newly created agent's next turn.
-const namePoolLowWater = 5
 
 func (s *Server) namePoolRoutes(mux *http.ServeMux) {
 	poolPath := func(*http.Request) string { return "/v1/internal/utils/names" }
@@ -27,51 +22,13 @@ func (s *Server) namePoolRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.removeNamePool))
 }
 
-// namePoolView marks occupied names. Only the full view identifies their holders.
-func (s *Server) namePoolView(full bool) (api.NamePool, error) {
-	entries, err := s.st.NamePool()
-	if err != nil {
-		return api.NamePool{}, err
-	}
-	active, err := s.st.ActiveNames()
-	if err != nil {
-		return api.NamePool{}, err
-	}
-	holders := map[string]string{}
-	for _, a := range active {
-		holders[gate.NameKey(a.Name)] = a.Member
-	}
-	out := api.NamePool{Node: s.ownName(), Entries: entries, Total: len(entries)}
-	for i := range out.Entries {
-		e := &out.Entries[i]
-		member, ok := holders[gate.NameKey(e.Name)]
-		if !ok {
-			out.Free++
-			continue
-		}
-		e.Active = true
-		out.Active++
-		if !full {
-			continue
-		}
-		if id, ok := s.sessionOf(member); ok {
-			e.Session = id
-			e.Role = s.st.Profile(store.ChannelProfileKey(id)).Role
-			if st, err := s.ss.State(id); err == nil {
-				e.Agent, e.Model, e.ActiveColor = st.Agent, st.Model, st.Color
-			}
-		}
-	}
-	return out, nil
-}
-
 func (s *Server) getNamePool(w http.ResponseWriter, r *http.Request) {
-	full := s.may(callerOf(r), store.Host, access.NeedUser) == nil
-	view, err := s.namePoolView(full)
+	view, err := s.namePool.List()
 	if err != nil {
 		s.error(w, r, err)
 		return
 	}
+	view.Node = s.ownName()
 	reply(w, http.StatusOK, view)
 }
 
@@ -80,32 +37,13 @@ func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	var names, invalid []string
-	for _, name := range req.Names {
-		name = strings.TrimSpace(name)
-		switch {
-		case name == "":
-		case deliver.ValidNick(name):
-			names = append(names, name)
-		default:
-			invalid = append(invalid, name)
-		}
-	}
-	if len(names) == 0 && len(invalid) == 0 {
-		refuse(w, fault.BadRequest, "names required")
-		return
-	}
-	added, err := s.st.AddNamePool(names)
+	result, err := s.namePool.Add(req.Names)
 	if err != nil {
 		s.error(w, r, err)
 		return
 	}
-	view, err := s.namePoolView(true)
-	if err != nil {
-		s.error(w, r, err)
-		return
-	}
-	reply(w, http.StatusOK, api.NamePoolAddResult{Node: view.Node, Added: added, Invalid: invalid, Total: view.Total, Free: view.Free})
+	result.Node = s.ownName()
+	reply(w, http.StatusOK, result)
 }
 
 func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
@@ -113,35 +51,34 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if len(req.Names) == 0 {
-		refuse(w, fault.BadRequest, "names required")
-		return
-	}
-	removed, builtin, err := s.st.RemoveNamePool(req.Names)
+	result, err := s.namePool.Remove(req.Names)
 	if err != nil {
 		s.error(w, r, err)
 		return
 	}
-	view, err := s.namePoolView(true)
-	if err != nil {
-		s.error(w, r, err)
-		return
-	}
-	reply(w, http.StatusOK, api.NamePoolRemoveResult{Node: view.Node, Removed: removed, Builtin: builtin, Total: view.Total, Free: view.Free})
+	result.Node = s.ownName()
+	reply(w, http.StatusOK, result)
 }
 
-// assignPoolName gives the session its requested nick
-// or a free name. Only a draw can trigger the low-pool reminder.
-func (s *Server) assignPoolName(id, nick string, auto bool) error {
-	if nick != "" && !deliver.NickSyntax(nick) {
+func (s *Server) assignNewAgentName(id string, req api.NewSession) error {
+	if !req.ForChannel {
+		if req.Nick != "" {
+			return s.ch.SetName(id, req.Nick)
+		}
+		return nil
+	}
+	if req.Nick == "" && s.ch.GiveName != nil {
+		return nil
+	}
+	draw, err := s.namePool.AssignNew(id, req.Nick)
+	if errors.Is(err, namepool.ErrInvalidNick) {
 		return channel.ErrNick
 	}
-	draw, err := s.st.AssignPoolName(store.NameRequest{Session: id, Nick: nick, AutoNick: auto})
 	if err != nil {
 		return err
 	}
-	if draw.Auto && draw.Remaining <= namePoolLowWater && s.relay != nil {
-		s.relay.Note(id, assemble.NamePoolLow(s.ownName(), draw.Remaining, draw.Name == ""))
+	if draw.Low && s.relay != nil {
+		s.relay.Note(id, assemble.NamePoolLow(s.ownName(), draw.Remaining, draw.Empty))
 	}
 	return nil
 }

@@ -10,8 +10,7 @@ import { Archive, Bot, Check, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, farPeopleOf, rawPeople, setFarPeople } from "../../api/client";
 import { TypeBot, type Agent, type AgentChoices, type App, type ChannelBot, type ChannelMember, type ChannelMembers, type Script, type Viewer } from "../../api/types.gen";
-import { agentsAt, appsAt, canUseAll, isComputer, readsNames, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
-import { namePoolQ } from "../../namepoolopen";
+import { agentsAt, appsAt, isComputer, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
 import { t, useLang } from "../../i18n";
 import { prefetchChannelCards } from "../../libraries";
 import { getCarried, rowIn, useCarried, useList, useSession } from "../../store";
@@ -136,8 +135,6 @@ export function TopRight({ id }: { id: string }) {
   // A node's channel: what is added is that node's — its libraries, kinds, Bots and linked Iridiums
   // (docs/link.md "对方 agent 的操作": 远端和本地一样).
   const far = isFar(id);
-  const me = useMe().data;
-  const pool = readsNames(me), farPool = canUseAll(me);
   // open: the page merely open (prefetch.ts lately); else its keys pointed at or pressed.
   const ahead = (open = false) => {
     const ask = (q: { queryKey: readonly unknown[] }) => {
@@ -150,8 +147,6 @@ export function TopRight({ id }: { id: string }) {
       else ask(q);
     };
     prefetchChannelCards(id, qc, open);
-    // The free names for the hand's previews.
-    if (far || pool) ask(namePoolQ(farNode(id)));
     if (far) ask(agentsAt(id));
     for (const k of kinds) choices(k, { channel: id });
     for (const m of members?.members ?? []) if (isAgent(m.member) && m.agent) choices(m.agent as Agent, far ? { channel: id } : HERE);
@@ -167,7 +162,6 @@ export function TopRight({ id }: { id: string }) {
     // What each Iridium linked shares here, its models asked of it (InviteBody's tabs).
     for (const a of apps?.apps ?? [])
       if (a.type === "iridium" && a.far) {
-        if (farPool) ask(namePoolQ(a.id));
         for (const l of farShared(a, apps?.logins ?? [])) {
           choices("link" as Agent, farAt(a.id, l.id, ch));
           // Its face too (kumo, 2026-12-06: four blank faces on a slow network): fetched ahead,

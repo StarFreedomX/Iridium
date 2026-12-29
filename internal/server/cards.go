@@ -142,15 +142,6 @@ func (s *Server) resolveCards(req *api.NewSession) error {
 }
 
 func (s *Server) initSessionCard(c caller, id string, req api.NewSession) error {
-	if req.ForChannel && (s.ch.GiveName == nil || req.Nick != "") {
-		if err := s.assignPoolName(id, req.Nick, req.AutoNick); err != nil {
-			return err
-		}
-	} else if req.Nick != "" {
-		if err := s.ch.SetName(id, req.Nick); err != nil {
-			return err
-		}
-	}
 	if req.RoleLabel == "" && req.Persona == "" && req.Appearance == "" && req.Avatar == "" {
 		return nil
 	}

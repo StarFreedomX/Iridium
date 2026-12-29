@@ -677,7 +677,7 @@ func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *
 		}
 	} else {
 		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Computer: st.Computer, Model: req.Model, Mode: req.Mode,
-			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, AutoNick: req.AutoNick, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
+			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
 		switch {
 		case req.Cwd != "":
 			ns.Computer = "" // as written: its prefix, or the caller's own place (where)

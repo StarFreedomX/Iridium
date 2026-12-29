@@ -4,14 +4,13 @@ import { Choose } from "../../choose";
 import { MenuItems } from "../../sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { ChevronLeft, Plus, RefreshCw, PanelRightClose, Layers, Minus, ChevronRight, EyeOff } from "lucide-react";
+import { ChevronLeft, Plus, PanelRightClose, Layers, Minus, ChevronRight, EyeOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { api, queryClient } from "../../api/client";
-import type { Agent, AgentChoices, ChannelMembers, Model, NamePool, NewMember } from "../../api/types.gen";
-import { agentsAt, canUseHost, manages, useAppsAt, useMe, readsNames } from "../../data";
+import type { Agent, AgentChoices, ChannelMembers, Model, NewMember } from "../../api/types.gen";
+import { agentsAt, canUseHost, manages, useAppsAt, useMe } from "../../data";
 import { isAgent } from "../../who";
-import { farNode, isFar } from "../../node";
-import { namePoolQ } from "../../namepoolopen";
+import { isFar } from "../../node";
 import { BRAND, cardTint } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { useChannelTemplates, useChannelAppearances, findCard, recentKindsQ } from "../../libraries";
@@ -135,11 +134,6 @@ export function fanOf(all: number, w: number, cw: number) {
   };
   return { track, rest: 0, pitch, radius, maxDeg, overflow, slot };
 }
-function drawNick(pool: NamePool | undefined, cards: Card[]) {
-  const taken = new Set(cards.map((c) => c.body.nick?.trim().toLowerCase()));
-  const free = pool?.entries.filter((e) => !e.active && !taken.has(e.name.toLowerCase())) ?? [];
-  return free[Math.floor(Math.random() * free.length)]?.name;
-}
 
 function useSources(channel: string) {
   const qc = useQueryClient();
@@ -153,9 +147,6 @@ function useSources(channel: string) {
   const lists = useQueries({ queries: catalog.map(({ agent, at }) => choicesQ(agent, at)) });
   const revision = useCarried<number>("modeluses") ?? 0;
   const { data: recent } = useQuery({ ...recentKindsQ(via, revision), enabled: via ? canUseHost(me) : manages(me) });
-  const nodes = hosts.map((h) => h.id || farNode(channel) || "");
-  const pools = useQueries({ queries: nodes.map((node) => ({ ...namePoolQ(node), enabled: readsNames(me) || !!via, retry: false })) });
-  const poolFor = (node?: string) => pools[hosts.findIndex((h) => h.id === (node ?? ""))]?.data ?? pools[0]?.data;
   const sig = catalog.map(({ agent, h }) => h.id + ":" + agent).join("|");
   useEffect(() => {
     for (const { agent, at } of catalog) autoIntendChoices(qc, agent, at);
@@ -199,7 +190,7 @@ function useSources(channel: string) {
       });
     }
   }
-  return { hosts, apps, sources: sources.sort((a, b) => b.used - a.used), poolFor };
+  return { hosts, apps, sources: sources.sort((a, b) => b.used - a.used) };
 }
 
 // Remember the touch layout across channels opened with the keyboard already up.
@@ -293,7 +284,7 @@ export function Hand({ channel, show }: { channel: string; show: boolean }) {
 
 function Table({ channel }: { channel: string }) {
   const qc = useQueryClient();
-  const { hosts, apps, sources, poolFor } = useSources(channel);
+  const { hosts, apps, sources } = useSources(channel);
   const me = useMe().data;
   const lang = useLang();
   const [dirs, setDirs] = useState<Record<string, PickedDir>>({});
@@ -353,11 +344,10 @@ function Table({ channel }: { channel: string }) {
   const focus = (key: string) => setFocusPick(channel, key);
   const update = (card: Card, body: Partial<NewMember>) => repick(channel, { ...card, body: { ...card.body, ...body } });
   const place = (source: Source) => {
-    const nick = drawNick(poolFor(source.body.node), cards);
     const at = addingAt(channel);
     const cwd = dirs[source.key]?.place ?? (source.body.node && at?.node === source.body.node ? nodeArg(source.body.node, at.cwd) : undefined);
     const { choices: _, used: __, ...c } = source;
-    placeCard(channel, { ...c, key: "placed-" + ++serial, body: { ...source.body, ...(nick ? { nick, autoNick: true } : {}), ...(cwd ? { cwd } : {}) } });
+    placeCard(channel, { ...c, key: "placed-" + ++serial, body: { ...source.body, ...(cwd ? { cwd } : {}) } });
     focus("");
     keysToComposer(channel);
   };
@@ -453,7 +443,7 @@ function Table({ channel }: { channel: string }) {
                 }
                 const template = findCard(templates, c.body.template, c.body.templateNode);
                 const avatar = findCard(appearances, c.body.appearance, c.body.appearanceNode)?.avatar;
-                const nick = c.body.nick || agentName(c.agent);
+                const nick = c.body.nick || c.name;
                 const folded = step < width - 8 && i !== topIndex && !d;
                 const edge = i < topIndex ? "left" : "right";
                 return (
@@ -515,26 +505,16 @@ function Table({ channel }: { channel: string }) {
                           <Minus size={14} />
                         </button>
                         <div className="flex w-full shrink-0 items-center justify-center px-2 pb-1">
-                          <button
-                            type="button"
-                            aria-label={t("cards.reroll")}
-                            className={tiny}
-                            onClick={() => {
-                              const next = drawNick(poolFor(c.body.node), cards);
-                              if (next) update(c, { nick: next, autoNick: true });
-                            }}
-                          >
-                            <RefreshCw size={13} />
-                          </button>
                           {editing === c.key ? (
                             <input
                               autoFocus
                               aria-label={t("local.name")}
-                              defaultValue={c.body.nick}
+                              placeholder={t("cards.autoName")}
+                              defaultValue={c.body.nick ?? ""}
                               className="min-w-0 flex-1 border-b border-ink text-center text-sm outline-none"
                               onBlur={(e) => {
                                 const v = e.target.value.trim();
-                                if (!v || validNick(v)) update(c, { nick: v || undefined, autoNick: undefined });
+                                if (!v || validNick(v)) update(c, { nick: v || undefined });
                                 else toast(t("channel.nickBad"), { error: true });
                                 edit("");
                               }}
@@ -548,8 +528,13 @@ function Table({ channel }: { channel: string }) {
                               }}
                             />
                           ) : (
-                            <button type="button" className="min-w-0 truncate text-sm font-semibold" title={t("hand.rename")} onClick={() => edit(c.key)}>
-                              {nick}
+                            <button
+                              type="button"
+                              className={cn("h-6 min-w-0 truncate", c.body.nick ? "text-sm font-semibold" : "text-xs text-ink-3")}
+                              title={t("hand.rename")}
+                              onClick={() => edit(c.key)}
+                            >
+                              {c.body.nick || t("cards.autoName")}
                             </button>
                           )}
                         </div>

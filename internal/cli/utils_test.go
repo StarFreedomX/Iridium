@@ -56,7 +56,7 @@ func TestUtilsNamesCLI(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(api.NamePool{
 				Node: node, Total: 2, Active: 1, Free: 1,
 				Entries: []api.NamePoolEntry{
-					{Name: "Lumina", Active: true, Agent: api.AgentAgy, Model: "gemini-4-neon"},
+					{Name: "Lumina", Active: true},
 					{Name: "Sora", Builtin: true, UsedEver: true},
 					{Name: "Kaze"},
 				},
@@ -93,8 +93,8 @@ func TestUtilsNamesCLI(t *testing.T) {
 		!strings.Contains(out, "Sora") || strings.Contains(out, "Lumina") || !strings.Contains(out, "Kaze") {
 		t.Fatalf("list --free: code=%d out=%q err=%q", code, out, errOut)
 	}
-	// All of them: who has one, and whose it is kept for.
-	if code, out, _ := runCLI("utils", "names", "list"); code != 0 || !strings.Contains(out, "Sora") || !strings.Contains(out, "Kaze") || !strings.Contains(out, "gemini-4-neon") {
+	// The full list includes active names.
+	if code, out, _ := runCLI("utils", "names", "list"); code != 0 || !strings.Contains(out, "Sora") || !strings.Contains(out, "Kaze") || !strings.Contains(strings.Join(strings.Fields(out), " "), "Lumina added active") {
 		t.Fatalf("list: code=%d out=%q", code, out)
 	}
 	// List with --node before action

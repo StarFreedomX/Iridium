@@ -5,7 +5,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { namePoolQ } from "../src/namepoolopen";
 import { queryClient } from "../src/api/client";
 import type { Me } from "../src/api/types.gen";
 import { FileWindow, useDockFold } from "../src/file-window";
@@ -100,7 +99,6 @@ describe("the phone's dock", () => {
     queryClient.setQueryData(["choices", "claude", "roles"], { models: [], efforts: [] });
     queryClient.setQueryData(["choices", "claude", ""], { models: [], efforts: [] });
     queryClient.setQueryData(["personas"], []);
-    queryClient.setQueryData(namePoolQ().queryKey, { entries: [], groups: [], total: 0, active: 0, free: 0 });
     showRole("templates:r1");
 
     draw(

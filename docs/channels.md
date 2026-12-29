@@ -198,8 +198,8 @@ Iridium 不是频道的成员，不在频道里说话（kumo，2026-12-07）。�
 
 ## 名字池
 
-- 内置约一千个常见日本名（罗马字，`internal/store/names.json`），加上手动添加的（`name_pool` 表）。内置的不能删。
-- 未指定 `nick` 时由运行节点随机抽空闲名字。没有空闲名字时由 Agent 自己起名，剩余不多于 5 个时提醒一次。手牌预抽的名字在提交时若已被占用，运行节点重新抽取。
+- 内置约一千个常见日本名（罗马字，`internal/namepool/names.json`），加上手动添加的（`name_pool` 表）。内置的不能删。
+- 未指定 `nick` 时由运行节点随机抽空闲名字。没有空闲名字时由 Agent 自己起名，剩余不多于 5 个时提醒一次。
 - 手填的 `nick` 已被占用时返回 `409 nick_taken`，需另选名字。
 - `GET/POST/DELETE /v1/internal/utils/names`，`ir utils names list|add|remove`。
 

@@ -688,11 +688,9 @@ type NewSession struct {
 	Appearance     string `json:"appearance,omitempty"`
 	AppearanceNode string `json:"appearanceNode,omitempty"`
 	RoleLabel      string `json:"roleLabel,omitempty"`
-	// AutoNick lets the host redraw a suggested name if it was taken before submission.
-	AutoNick bool   `json:"autoNick,omitempty"`
-	Nick     string `json:"nick,omitempty"`
-	Persona  string `json:"persona,omitempty"`
-	Avatar   string `json:"avatar,omitempty"`
+	Nick           string `json:"nick,omitempty"`
+	Persona        string `json:"persona,omitempty"`
+	Avatar         string `json:"avatar,omitempty"`
 	// Name: the name channel.create gives it (its data.name), for one an agent starts to be
 	// called by in its channel when it gives no Nick. Not of the JSON: set by the Satori side.
 	Name string `json:"-"`

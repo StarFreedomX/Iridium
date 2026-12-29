@@ -690,7 +690,6 @@ export const en: Dict = {
   "cards.autoName": "Random name",
   "cards.hide": "Hide from recommendations",
   "cards.next": "Next",
-  "cards.reroll": "Draw a name",
   "cards.remove": "Remove",
   "cards.shuffle": "Shuffle",
   "cards.close": "Close",

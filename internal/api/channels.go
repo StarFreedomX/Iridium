@@ -130,10 +130,8 @@ type NewMember struct {
 	Appearance     string `json:"appearance,omitempty"`
 	AppearanceNode string `json:"appearanceNode,omitempty"`
 	RoleLabel      string `json:"roleLabel,omitempty"`
-	// AutoNick lets the host redraw a suggested name if it was taken before submission.
-	AutoNick bool   `json:"autoNick,omitempty"`
-	Persona  string `json:"persona,omitempty"`
-	Avatar   string `json:"avatar,omitempty"`
+	Persona        string `json:"persona,omitempty"`
+	Avatar         string `json:"avatar,omitempty"`
 	// Text: its first words, said in the channel by the one inviting it as "@nick text" once it
 	// is in (one call: no @ before it has joined). Given, it does not greet.
 	Text string `json:"text,omitempty"`
