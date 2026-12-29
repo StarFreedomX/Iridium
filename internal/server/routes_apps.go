@@ -1032,6 +1032,10 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		s.answerConnect(w, r, c, id, a) // connectask.go
 		return
 	}
+	if full, had := s.asks.lookup(id, false); had && full.Kind == api.NeedComputerConnect {
+		s.answerComputerConnect(w, r, c, id, a) // computer_connect.go
+		return
+	}
 	// Credential writes share the same lock as roster changes. Recheck
 	// authorization before claiming the card and keep it through the write.
 	cf, ok := s.asks.lookup(id, true)

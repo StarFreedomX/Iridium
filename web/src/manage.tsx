@@ -44,7 +44,7 @@ import { useApi } from "./api/useapi";
 import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Apps, type Bind, type Binds, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Me, type Need, type PendingInvite, type Phone, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
-import { ConfirmCard, ConnectCard } from "./confirms";
+import { ConfirmCard, ConnectCard, useHeldConfirms } from "./confirms";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
 import { adminBash, isMaster, manages as managesApps, NO_ME, phonesAhead, useAgents, useApps, useCUAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
@@ -236,6 +236,7 @@ export function SettingsView({
   // A linked Iridium's machine that is one's own computer here too: that one's roster is here.
   const beside = far ? servers.find((s) => s.current)?.computer : undefined;
   const needs = useConfirms();
+  const requestNeeds = useHeldConfirms(needs, NEED_HERE);
   const update = useUpdate().data;
   const all = useComputers();
   const ownedBy = (id: string) => computers.filter((a) => !a.host && a.owner?.id === id);
@@ -342,7 +343,7 @@ export function SettingsView({
   if (manages || lite) tops.push("members");
   if (bash || manages) {
     tops.push("bots");
-    if (needs.length || held) tops.push("requests");
+    if (requestNeeds.length || held) tops.push("requests");
   }
   if (showLinks) tops.push("links");
   if (seesSecrets) tops.push("secrets");
@@ -569,7 +570,7 @@ export function SettingsView({
         )}
         {lite ? row("members") : row("guide")}
         {(bash || manages) &&
-          (needs.length > 0 || held) &&
+          (requestNeeds.length > 0 || held) &&
           row(
             "requests",
             needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
@@ -669,7 +670,7 @@ export function SettingsView({
     ) : cur === "scripts" ? (
       <ScriptsPage />
     ) : cur === "requests" ? (
-      <RequestsList needs={needs} />
+      <RequestsList needs={needs} shown={requestNeeds} />
     ) : cur === "secrets" ? (
       <SecretsList />
     ) : cur === "members" && lite ? (
@@ -1616,14 +1617,15 @@ function ComputersPage({
 /** 请求: what waits on a person, each its card as the chat and the sidebar's 需要你 draw it (kumo,
  *  2026-12-08: one family, an app asking to join too: icon, title, what it waits on, 拒绝 and 允许,
  *  its details folded the same way). */
-function RequestsList({ needs }: { needs: Need[] }) {
+function RequestsList({ needs, shown }: { needs: Need[]; shown: Need[] }) {
+  const liveIds = new Set(needs.map((c) => c.id));
   return (
     <div className="flex flex-col">
       <Head name={t("manage.requests")} />
       <SecretHere at={NEED_HERE} />
       <div className="@container flex flex-col gap-2 pb-2">
-        {needs.map((c) => (
-          <ConfirmCard key={c.id} c={c} at={NEED_HERE} />
+        {shown.map((c) => (
+          <ConfirmCard key={c.id} c={c} at={NEED_HERE} live={liveIds.has(c.id)} />
         ))}
       </div>
     </div>

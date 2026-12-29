@@ -220,6 +220,9 @@ func callerSelf(r *http.Request) bool {
 	if rest == "pair" || strings.HasPrefix(rest, "pair/") {
 		return true
 	}
+	if rest == "computers/connect" {
+		return r.Method == http.MethodPost
+	}
 	if rest == "utils/names" || rest == "utils/names/groups" {
 		return r.Method == http.MethodGet || r.Method == http.MethodPost || r.Method == http.MethodDelete
 	}

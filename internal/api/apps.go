@@ -560,6 +560,9 @@ const (
 	// computer (Need.Connect; docs/app.md "申请连接"), or a login page here for one (docs/web.md
 	// "申请账号"). It waits till it is answered or taken back.
 	NeedConnect NeedKind = "connect"
+	// NeedComputerConnect: an agent asks a person in its channel to authorize connecting their
+	// personal computer to this Iridium (Need.ComputerConnect; POST /v1/internal/computers/connect).
+	NeedComputerConnect NeedKind = "computer_connect"
 )
 
 // Need is what waits for a person (docs/api.md "需要"): an app's or a login's request,
@@ -620,6 +623,38 @@ type Need struct {
 	ComputerNode *ComputerNodeAsk `json:"computerNode,omitempty"`
 	// Connect: connect, what is applied for (Name: who applies; Code: both sides show).
 	Connect *ConnectAsk `json:"connect,omitempty"`
+	// ComputerConnect: computer_connect, the target member, server and requested permissions.
+	ComputerConnect *ComputerConnectAsk `json:"computerConnect,omitempty"`
+}
+
+// ComputerConnectAsk is the payload of a computer_connect Need: an agent asks Target to authorize
+// connecting a personal computer to Server.
+type ComputerConnectAsk struct {
+	Target     string `json:"target"`
+	TargetName string `json:"targetName"`
+	Server     string `json:"server"`
+	Origin     string `json:"origin,omitempty"`
+	OriginName string `json:"originName,omitempty"`
+	Shell      bool   `json:"shell"`
+	Path       string `json:"path,omitempty"`
+	Note       string `json:"note,omitempty"`
+}
+
+// NewComputerConnect is POST /v1/internal/computers/connect.
+type NewComputerConnect struct {
+	Who     string `json:"who,omitempty"`
+	Shell   *bool  `json:"shell,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Note    string `json:"note,omitempty"`
+	Channel string `json:"channel,omitempty"`
+}
+
+// JoinCodeAsk is the optional body of POST /v1/internal/computers/code when minting a code for an
+// open computer_connect Need.
+type JoinCodeAsk struct {
+	Need        string `json:"need,omitempty"`
+	Computer    string `json:"computer,omitempty"`
+	ShareOrigin bool   `json:"shareOrigin,omitempty"`
 }
 
 // ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
@@ -762,6 +797,10 @@ type NeedAnswer struct {
 	Guilds   []int64  `json:"guilds,omitempty"`
 	Harness  []string `json:"harness,omitempty"`
 	Channels []string `json:"channels,omitempty"`
+	// Computer, ShareOrigin: computer_connect answered with an already-online computer owned by the
+	// caller, optionally granting the turn's initiator (ComputerConnect.Origin) use of it.
+	Computer    string `json:"computer,omitempty"`
+	ShareOrigin bool   `json:"shareOrigin,omitempty"`
 }
 
 // PairRequest is what an app says of itself asking to pair (POST /v1/internal/pair; no login): its name,

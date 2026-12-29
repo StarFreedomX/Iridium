@@ -133,6 +133,7 @@ func (s *Server) machineSeen(id string) {
 				s.logf("server: computer %s: its type: %v", id, err)
 			}
 		}
+		s.onComputerConnected(id)
 	}
 	s.terminalsChanged()
 }

@@ -1678,6 +1678,11 @@ export const NeedComputerNode: NeedKind = "computer_node";
  */
 export const NeedConnect: NeedKind = "connect";
 /**
+ * NeedComputerConnect: an agent asks a person in its channel to authorize connecting their
+ * personal computer to this Iridium (Need.ComputerConnect; POST /v1/internal/computers/connect).
+ */
+export const NeedComputerConnect: NeedKind = "computer_connect";
+/**
  * Need is what waits for a person (docs/api.md "需要"): an app's or a login's request,
  * or what an agent's ir asked for that only a person may give. It waits in the carried state
  * "needs" till the host or a login of this node not a guest answers it. No secrets.
@@ -1760,6 +1765,43 @@ export interface Need {
    * Connect: connect, what is applied for (Name: who applies; Code: both sides show).
    */
   connect?: ConnectAsk;
+  /**
+   * ComputerConnect: computer_connect, the target member, server and requested permissions.
+   */
+  computerConnect?: ComputerConnectAsk;
+}
+/**
+ * ComputerConnectAsk is the payload of a computer_connect Need: an agent asks Target to authorize
+ * connecting a personal computer to Server.
+ */
+export interface ComputerConnectAsk {
+  target: string;
+  targetName: string;
+  server: string;
+  origin?: string;
+  originName?: string;
+  shell: boolean;
+  path?: string;
+  note?: string;
+}
+/**
+ * NewComputerConnect is POST /v1/internal/computers/connect.
+ */
+export interface NewComputerConnect {
+  who?: string;
+  shell?: boolean;
+  path?: string;
+  note?: string;
+  channel?: string;
+}
+/**
+ * JoinCodeAsk is the optional body of POST /v1/internal/computers/code when minting a code for an
+ * open computer_connect Need.
+ */
+export interface JoinCodeAsk {
+  need?: string;
+  computer?: string;
+  shareOrigin?: boolean;
 }
 /**
  * ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
@@ -1935,6 +1977,12 @@ export interface NeedAnswer {
   guilds?: number /* int64 */[];
   harness?: string[];
   channels?: string[];
+  /**
+   * Computer, ShareOrigin: computer_connect answered with an already-online computer owned by the
+   * caller, optionally granting the turn's initiator (ComputerConnect.Origin) use of it.
+   */
+  computer?: string;
+  shareOrigin?: boolean;
 }
 /**
  * PairRequest is what an app says of itself asking to pair (POST /v1/internal/pair; no login): its name,

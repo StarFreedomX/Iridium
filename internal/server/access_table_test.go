@@ -184,7 +184,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/nodes/{node}/settings/{path}":      {who: "HMSGNAV", nf: true}, // the node or the path: a refusal of its own
 	"PATCH internal/nodes/{node}/settings/{path}":    {who: "HMSGNAV", nf: true}, // the node or the path: a refusal of its own
 	"DELETE internal/nodes/{node}/settings/{path}":   {who: "HMSGNAV", nf: true}, // the node or the path: a refusal of its own
-	"PUT internal/guilds/order":                      {who: "HMS", skip: true},  // not there without folder discovery (tests): manages() refuses the rest
+	"PUT internal/guilds/order":                      {who: "HMS", skip: true},   // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HMSGPLK", skip: true},
 	"GET internal/guilds/{id}/voice/members":         {who: "HMSGAPLK", skip: true},
 
@@ -267,6 +267,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/computers/{id}/grant":          {id: "$PC"},    // Only its owner can approve a grant. This Computer has none.
 	"DELETE internal/computers/nodes/{node}":      {who: "HMSGN"}, // each their own computers'
 	"POST internal/computers/code":                {who: "HMSGN"},
+	"POST internal/computers/connect":             {who: "AVU"},
 	"GET internal/joined":                         {who: "HMS"},
 	"POST internal/joined":                        {who: "HMS", body: `{"address":"https://other.example.com"}`},
 	"DELETE internal/joined/{host}":               {who: "HMS"},

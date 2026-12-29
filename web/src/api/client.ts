@@ -108,7 +108,7 @@ import type {
 } from "./types.gen";
 import type { BindPasskey, Device, DeviceRenewed, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, AttachedPhones, NewPhone, Phone, PhonePatch, Phones, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
-import type { Bind, BindGitHub, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
+import type { Bind, BindGitHub, BindLooks, JoinCode, JoinCodeAsk, NeedState, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
 import { farNode, isFar } from "../node";
 import { isAgent, selfNode } from "../who";
 import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
@@ -881,7 +881,7 @@ function makeApi(node: string) {
   /** A Bot's colour over its name ("" none). */
   appColor: (id: string, color: Color | "") => write<App>("PUT", `/v1/internal/apps/${enc(id)}/color`, { color } satisfies AppColor),
   /** POST /v1/internal/computers/code: a code by which one computer joins as the caller's own. */
-  joinCode: () => write<JoinCode>("POST", "/v1/internal/computers/code"),
+  joinCode: (body?: JoinCodeAsk) => write<JoinCode>("POST", "/v1/internal/computers/code", body),
   leaveJoined: (host: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/joined/${enc(host)}`),
   /** POST /v1/internal/serverlinks: a Link out to another Iridium; no TOKEN given, it pairs there. */
   newLink: (p: NewServerLink) => write<ServerLink>("POST", "/v1/internal/serverlinks", p),
@@ -950,6 +950,7 @@ function makeApi(node: string) {
   confirms: () => get<Needs>("/v1/internal/needs"),
   /** extra: a secret-set's value, a secret-use's "this session". */
   answerConfirm: (id: string, allow: boolean, extra?: Omit<NeedAnswer, "allow">) => write<NeedReply>("POST", `/v1/internal/needs/${enc(id)}`, { allow, ...extra } satisfies NeedAnswer),
+  waitNeed: (id: string, wait = 25, signal?: AbortSignal) => get<NeedState>(`/v1/internal/needs/${enc(id)}?wait=${wait}`, { signal }),
 
   // --- the credentials (docs/api.md "凭据"): never a value back ---
   secrets: () => get<Secrets>("/v1/internal/secrets"),

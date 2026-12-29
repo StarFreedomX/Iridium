@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -48,6 +49,21 @@ type PreapproveGrantRequest struct {
 // PreapproveGrantResponse is returned by IRApp.PreapproveGrant.
 type PreapproveGrantResponse struct {
 	OK bool `json:"ok"`
+}
+
+// AuthorizeComputerRequest is sent by a server page's computer_connect card when the person clicks
+// the explicit authorization button inside this computer's desktop app.
+type AuthorizeComputerRequest struct {
+	Code  string `json:"code,omitempty"`
+	Shell bool   `json:"shell"`
+	Path  string `json:"path,omitempty"`
+}
+
+// AuthorizeComputerResponse is returned by IRApp.AuthorizeComputer.
+type AuthorizeComputerResponse struct {
+	OK       bool   `json:"ok"`
+	Name     string `json:"name,omitempty"`
+	Canceled bool   `json:"canceled,omitempty"`
 }
 
 type preapprovedGrant struct {
@@ -98,6 +114,145 @@ func (b *bridge) PreapproveGrant(ctx context.Context, req PreapproveGrantRequest
 		return PreapproveGrantResponse{}, err
 	}
 	return PreapproveGrantResponse{OK: true}, nil
+}
+
+// AuthorizeComputer enables and scopes this computer's join for the calling page's configured
+// non-local server in response to an explicit click on a computer_connect approval card.
+func (b *bridge) AuthorizeComputer(ctx context.Context, req AuthorizeComputerRequest) (AuthorizeComputerResponse, error) {
+	o, err := b.callerOrigin(ctx)
+	if err != nil {
+		return AuthorizeComputerResponse{}, err
+	}
+	c0, err := loadConfig()
+	if err != nil {
+		return AuthorizeComputerResponse{}, err
+	}
+	addr := serverOf(c0, o)
+	s0 := c0.server(addr)
+	if s0 == nil || s0.Local {
+		return AuthorizeComputerResponse{}, errors.New("server is not configured for remote join")
+	}
+	code := strings.TrimSpace(req.Code)
+	if code != "" && !joinCodeLike(code) {
+		return AuthorizeComputerResponse{}, errors.New("invalid join code")
+	}
+	paired := hasToken(addr)
+	if !paired && code == "" {
+		return AuthorizeComputerResponse{}, errors.New("join code required")
+	}
+	cleanPath := strings.TrimSpace(req.Path)
+	if cleanPath != "" {
+		if strings.ContainsAny(cleanPath, "\r\n\x00") || !filepath.IsAbs(cleanPath) {
+			return AuthorizeComputerResponse{}, errors.New("path must be an absolute path on this computer")
+		}
+		cleanPath = filepath.Clean(cleanPath)
+	}
+
+	// Preserve "login != local grant" (docs/app.md "安全"): any widening of local computer access
+	// requested from a server WebView is confirmed through the desktop app's native dialog first.
+	wasInactive := s0.Off || c0.ShellModOff
+	var wider []string
+	host := hostOf(addr)
+	if wasInactive {
+		wider = append(wider, fmt.Sprintf(say("让这台电脑接入 %s"), host))
+	}
+	if req.Shell && (wasInactive || s0.NoShell) {
+		wider = append(wider, fmt.Sprintf(say("允许 %s 在这台电脑上执行命令"), host))
+	}
+	if cleanPath == "" {
+		if wasInactive || len(s0.Roots) > 0 {
+			wider = append(wider, fmt.Sprintf(say("允许 %s 访问这台电脑的全部文件夹"), host))
+		}
+	} else if wasInactive || (len(s0.Roots) > 0 && !desktopPathCovered(s0.Roots, cleanPath)) {
+		wider = append(wider, fmt.Sprintf(say("允许 %s 访问文件夹 %s"), host, cleanPath))
+	}
+	if len(wider) > 0 {
+		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		ok := b.confirmAuthorize(cctx, strings.Join(wider, "\n"))
+		cancel()
+		if !ok {
+			return AuthorizeComputerResponse{OK: false, Canceled: true}, nil
+		}
+	}
+
+	if items, err := buildPreapproveItems(PreapproveGrantRequest{
+		Shell: req.Shell,
+		Path:  cleanPath,
+		All:   cleanPath == "",
+	}); err == nil {
+		_ = writePreapprovedGrant(addr, items, false, preapproveTTL)
+	}
+
+	needStart := !c0.joinWanted(*s0) || !paired
+	nowMs := preapproveNow().UnixMilli()
+	var compName string
+	c, err := updateConfig(func(c *Config) {
+		s := c.server(addr)
+		if s == nil || s.Local {
+			return
+		}
+		wasInactive := s.Off || c.ShellModOff
+		c.ShellModOff = false
+		s.Off = false
+		if wasInactive {
+			s.NoShell = !req.Shell
+			if cleanPath != "" {
+				s.Roots = []string{cleanPath}
+			} else {
+				s.Roots = nil
+			}
+		} else {
+			if req.Shell {
+				s.NoShell = false
+			}
+			if cleanPath == "" {
+				s.Roots = nil
+			} else if len(s.Roots) > 0 && !desktopPathCovered(s.Roots, cleanPath) {
+				s.Roots = append(s.Roots, cleanPath)
+			}
+		}
+		if needStart && code != "" {
+			s.Code = code
+			s.Asked = nowMs
+		} else if s.Asked == 0 {
+			s.Asked = nowMs
+		}
+		compName = s.computerName()
+	})
+	if err != nil {
+		return AuthorizeComputerResponse{}, err
+	}
+	if b.u != nil {
+		b.u.joins.Sync(c)
+		b.u.redraw()
+		b.u.tellAppState(c)
+	}
+	return AuthorizeComputerResponse{OK: true, Name: compName}, nil
+}
+
+func (b *bridge) confirmAuthorize(ctx context.Context, q string) bool {
+	if b.confirmFn != nil {
+		return b.confirmFn(ctx, q)
+	}
+	if b.u != nil {
+		return b.u.confirm(ctx, q)
+	}
+	return false
+}
+
+func desktopPathCovered(roots []string, target string) bool {
+	cleanTarget := filepath.Clean(target)
+	for _, raw := range roots {
+		r := strings.TrimSpace(raw)
+		if r == "" {
+			continue
+		}
+		rel, err := filepath.Rel(filepath.Clean(r), cleanTarget)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 func joinedServerForOrigin(c Config, origin string) *Server {

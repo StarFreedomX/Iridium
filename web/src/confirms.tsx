@@ -4,15 +4,15 @@
 // secret goes to this panel alone, in a card where this one was (secret.tsx); the agent only learns how it went.
 // A credential's: secret-set has a password box, whose value goes to the daemon and
 // nowhere else; secret-use is allow, this session, or deny.
-import { Laptop, Link2, LockKeyhole, ShieldQuestion, Smartphone } from "lucide-react";
+import { Check, ChevronRight, Laptop, Link2, LockKeyhole, Monitor, ShieldQuestion, Smartphone } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
-import { TypeBot, type App, type Need, type Session } from "./api/types.gen";
+import { TypeBot, TypeComputer, type App, type Need, type Session } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
-import { secretsQ, useApps, useWhoList } from "./data";
+import { secretsQ, useApps, useMe, useWhoList } from "./data";
 import { region } from "./devices";
 import { bindGitHubsQ, GitHubChoice, githubsDiffer } from "./github";
 import { Choice } from "./choice";
@@ -22,18 +22,19 @@ import { Unfold } from "./rows";
 import { ChannelPicker, useShownGroups } from "./guest";
 import { grantOfRow, inviteRow, keepInviteRow, Rights, type Row } from "./members";
 import { t, useLang } from "./i18n";
+import { connectLine, type JoinOS } from "./joinline";
 import { NODE_TYPE } from "./node";
-import { preapproveGrant, selfComputer, type SelfComputerInfo } from "./irapp";
+import { authorizeComputer, inApp, preapproveGrant, selfComputer, useApp, type SelfComputerInfo } from "./irapp";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
 import { rowIn, useList } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { AGENTS, agentName, Avatar, cn, Logo, Switch, TerminalIcon, titleOf } from "./ui";
+import { AGENTS, agentName, Avatar, cn, CopyKey, IrMark, Logo, Switch, TerminalIcon, titleOf } from "./ui";
 
 export { confirmTitle, confirmName, ConfirmIcon };
 
 /** at: where it is drawn (the asking session's id, or the settings' 请求): the secret shows there. */
-export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
+export function ConfirmCard({ c, at: here, place, live = true }: { c: Need; at: string; place?: string; live?: boolean }) {
   if (c.kind === "ask") return <AskNeedCard c={c} />;
   if (c.kind === "secret_set") return <SecretSetCard c={c} />;
   if (c.kind === "secret_use") return <SecretUseCard c={c} />;
@@ -47,6 +48,7 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   if (c.kind === "link_offer") return <LinkOfferNeedCard c={c} />;
   if (c.kind === "connect") return <ConnectCard c={c} />;
   if (c.kind === "computer_node") return <ComputerNodeCard c={c} />;
+  if (c.kind === "computer_connect") return <ComputerConnectCard c={c} at={place ?? here} live={live} />;
   return null;
 }
 
@@ -1038,5 +1040,648 @@ function useWhoName(id?: string) {
   const who = useWhoList();
   if (!id) return undefined;
   return who.find((w) => w.id === id)?.name ?? id;
+}
+
+type HeldConnect = {
+  need: Need;
+  at: string;
+  done: boolean;
+  leaving: boolean;
+  name?: string;
+};
+
+const heldConnects = new Map<string, HeldConnect>();
+const heldTimers = new Map<string, number[]>();
+const heldSubs = new Set<() => void>();
+let heldTick = 0;
+
+function bumpHeld() {
+  if (typeof window === "undefined") return;
+  heldTick++;
+  for (const fn of heldSubs) fn();
+}
+
+function clearHeldTimers(id: string) {
+  const ts = heldTimers.get(id);
+  if (ts) {
+    for (const id2 of ts) clearTimeout(id2);
+    heldTimers.delete(id);
+  }
+}
+
+function holdConnectNeed(need: Need, at: string) {
+  const prev = heldConnects.get(need.id);
+  if (prev?.done && prev.at === at) return;
+  clearHeldTimers(need.id);
+  heldConnects.set(need.id, { need, at, done: false, leaving: false, name: prev?.at === at ? prev.name : undefined });
+  bumpHeld();
+}
+
+function dropHeldConnect(id: string, at?: string) {
+  const cur = heldConnects.get(id);
+  if (!cur) return;
+  if (at !== undefined && cur.at !== at) return;
+  clearHeldTimers(id);
+  heldConnects.delete(id);
+  bumpHeld();
+}
+
+function markConnectDone(need: Need, at: string, name?: string) {
+  const prev = heldConnects.get(need.id);
+  if (prev?.done && prev.at === at) return;
+  clearHeldTimers(need.id);
+  heldConnects.set(need.id, { need, at, done: true, leaving: false, name: name || prev?.name });
+  bumpHeld();
+  const t1 = window.setTimeout(() => {
+    const cur = heldConnects.get(need.id);
+    if (!cur || cur.at !== at) return;
+    heldConnects.set(need.id, { ...cur, leaving: true });
+    bumpHeld();
+  }, 620);
+  const t2 = window.setTimeout(() => {
+    const cur = heldConnects.get(need.id);
+    if (!cur || cur.at !== at) return;
+    clearHeldTimers(need.id);
+    if (heldConnects.delete(need.id)) bumpHeld();
+  }, 780);
+  heldTimers.set(need.id, [t1, t2]);
+}
+
+/** Keeps an authorized computer_connect card mounted briefly in the exact surface (at) where it was
+ *  acted on when needs removes it, so the connected animation finishes there without leaking elsewhere. */
+export function useHeldConfirms(confirms: Need[], at: string): Need[] {
+  useSyncExternalStore(
+    (fn) => (heldSubs.add(fn), () => void heldSubs.delete(fn)),
+    () => heldTick,
+    () => 0,
+  );
+  if (!at || heldConnects.size === 0) return confirms;
+  const liveIds = new Set(confirms.map((c) => c.id));
+  const out = [...confirms];
+  for (const [id, entry] of heldConnects) {
+    if (entry.at === at && !liveIds.has(id)) out.push(entry.need);
+  }
+  return out;
+}
+
+const isWindowsPath = (p?: string) => !!p && (/^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\"));
+const isUnixPath = (p?: string) => !!p && p.startsWith("/") && !p.startsWith("//");
+
+function pathMatchesOS(path?: string, os?: string): boolean {
+  if (!path || !os) return true;
+  if (isWindowsPath(path)) return os === "windows";
+  if (isUnixPath(path)) return os === "darwin" || os === "linux";
+  return true;
+}
+
+function defaultJoinOS(path?: string): JoinOS {
+  if (isWindowsPath(path)) return "win";
+  if (isUnixPath(path)) return "unix";
+  if (typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)) return "win";
+  return "unix";
+}
+
+const DOT_DELAY_CLASSES = ["", "g-link-dot-2", "g-link-dot-3"] as const;
+
+function ComputerConnectCard({ c, at, live = true }: { c: Need; at: string; live?: boolean }) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const ask = c.computerConnect;
+  const app = useApp();
+  const me = useMe().data;
+  const allApps = useApps().data?.apps ?? [];
+  const list = useList();
+  const from = rowIn(list, c.session);
+
+  const held = useSyncExternalStore(
+    (fn) => (heldSubs.add(fn), () => void heldSubs.delete(fn)),
+    () => {
+      const cur = heldConnects.get(c.id);
+      return cur?.at === at ? cur : undefined;
+    },
+    () => undefined,
+  );
+
+  const hasOrigin = !!ask?.origin && !!ask.originName;
+  const [shareOrigin, setShareOrigin] = useState(true);
+  const [busy, setBusy] = useState<"allow" | "deny" | "script" | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "connecting" | "connected">("idle");
+  const [connectedName, setConnectedName] = useState("");
+  const [scriptOpen, setScriptOpen] = useState(false);
+  const [scriptCode, setScriptCode] = useState("");
+  const [scriptOS, setScriptOS] = useState<JoinOS>(() => defaultJoinOS(ask?.path));
+  const [pickedID, setPickedID] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const doneRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      dropHeldConnect(c.id, at);
+    };
+  }, [c.id, at]);
+
+  useEffect(() => {
+    if (held?.done && phase !== "connected") {
+      setPhase("connected");
+      if (held.name) setConnectedName(held.name);
+    }
+  }, [held?.done, held?.name, phase]);
+
+  const inDesktop = inApp() && app?.os !== "android";
+  const peer = app?.servers.find((s) => s.current);
+  const desktopOS = app?.os;
+  const desktopName = peer?.computer || app?.name || app?.hostName || t("computerConnect.thisComputer");
+  const desktopCanHandle = inDesktop && pathMatchesOS(ask?.path, desktopOS);
+
+  const ownedComputers = allApps.filter(
+    (a): a is App =>
+      a.type === TypeComputer &&
+      !!me?.login &&
+      a.owner?.id === me.login,
+  );
+  const ownedOnline = ownedComputers.filter(
+    (a) => a.online && pathMatchesOS(ask?.path, a.computer?.os),
+  );
+  const selfPaired = desktopCanHandle
+    ? ownedComputers.find((a) => a.name.toLowerCase() === desktopName.toLowerCase())
+    : undefined;
+  const selfOnline = selfPaired?.online ? selfPaired : undefined;
+  const pickedOnline = ownedOnline.find((a) => a.id === pickedID) ?? selfOnline ?? ownedOnline[0];
+
+  const finishConnected = (compName: string) => {
+    const existing = heldConnects.get(c.id);
+    if (doneRef.current || (existing?.done && existing.at === at)) return;
+    doneRef.current = true;
+    abortRef.current?.abort();
+    const label = compName || desktopName || t("computerConnect.thisComputer");
+    setConnectedName(label);
+    setPhase("connected");
+    setBusy(null);
+    markConnectDone(c, at, label);
+    if (ask) toast(t("computerConnect.done", { name: label, server: ask.server }));
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+  };
+
+  // When the live needs stream removes this request before waitNeed's long-poll resolves, check its
+  // final state once so we either run the connected animation or drop a denied/expired hold promptly.
+  useEffect(() => {
+    if (live || !held || held.done) return;
+    let cancelled = false;
+    const fallbackName =
+      desktopCanHandle && !scriptOpen
+        ? desktopName
+        : pickedOnline && !scriptOpen
+          ? pickedOnline.name
+          : t("computerConnect.ownedComputer", { name: ask?.targetName ?? "" });
+    const safety = window.setTimeout(() => {
+      const cur = heldConnects.get(c.id);
+      if (!cancelled && cur?.at === at && !cur.done) {
+        dropHeldConnect(c.id, at);
+      }
+    }, 1800);
+    void api
+      .waitNeed(c.id, 0)
+      .then((st) => {
+        if (cancelled) return;
+        if (st.state === "allowed") {
+          finishConnected(st.name || fallbackName);
+        } else if (st.state !== "pending") {
+          dropHeldConnect(c.id, at);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      window.clearTimeout(safety);
+    };
+  }, [live, Boolean(held), Boolean(held?.done), c.id, at]);
+
+  if (!ask) return null;
+
+  const watchNeedUntilDone = async (fallbackName: string) => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    const deadline = Date.now() + 9 * 60_000;
+    while (!ac.signal.aborted && Date.now() < deadline) {
+      try {
+        const st = await api.waitNeed(c.id, 25, ac.signal);
+        if (ac.signal.aborted) return;
+        if (st.state === "allowed") {
+          finishConnected(st.name || fallbackName);
+          return;
+        }
+        if (st.state === "denied" || st.state === "failed") {
+          dropHeldConnect(c.id, at);
+          setPhase("idle");
+          setBusy(null);
+          return;
+        }
+      } catch {
+        if (ac.signal.aborted) return;
+        await new Promise((r) => window.setTimeout(r, 1200));
+      }
+    }
+  };
+
+  const onDeny = async () => {
+    abortRef.current?.abort();
+    dropHeldConnect(c.id, at);
+    setBusy("deny");
+    try {
+      await api.answerConfirm(c.id, false);
+      setLeaving(true);
+      toast(t("toast.denied"));
+    } catch (e) {
+      toast(t("err.confirm"), { error: true, description: nameError(e) || errText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openOtherScript = async () => {
+    if (scriptOpen) {
+      abortRef.current?.abort();
+      dropHeldConnect(c.id, at);
+      setScriptOpen(false);
+      setPhase("idle");
+      return;
+    }
+    setBusy("script");
+    holdConnectNeed(c, at);
+    try {
+      const { code } = await api.joinCode({ need: c.id, shareOrigin: hasOrigin && shareOrigin });
+      setScriptCode(code);
+      setScriptOpen(true);
+      setPhase("connecting");
+      setBusy(null);
+      void watchNeedUntilDone(t("computerConnect.ownedComputer", { name: ask.targetName }));
+    } catch (e) {
+      dropHeldConnect(c.id, at);
+      setPhase("idle");
+      setBusy(null);
+      toast(t("err.confirm"), { error: true, description: nameError(e) || errText(e) });
+    }
+  };
+
+  const onAuthorize = async () => {
+    // 1. Desktop App one-click authorization for this computer.
+    if (desktopCanHandle && !scriptOpen) {
+      setBusy("allow");
+      setPhase("connecting");
+      holdConnectNeed(c, at);
+      try {
+        const wantShare = hasOrigin && shareOrigin;
+        const { code } = await api.joinCode({
+          need: c.id,
+          computer: selfPaired?.id,
+          shareOrigin: wantShare,
+        });
+        const auth = await authorizeComputer({
+          code,
+          shell: ask.shell,
+          path: ask.path || undefined,
+        });
+        if (auth.canceled) {
+          dropHeldConnect(c.id, at);
+          setPhase("idle");
+          setBusy(null);
+          return;
+        }
+        if (!auth.ok) {
+          throw new Error(auth.error || t("err.action"));
+        }
+        if (peer?.joined && selfOnline) {
+          await preapproveGrant({
+            shell: ask.shell,
+            path: ask.path || undefined,
+            all: !ask.path,
+          });
+          const r = await api.answerConfirm(c.id, true, {
+            computer: selfOnline.id,
+            shareOrigin: wantShare,
+          });
+          if (r.state === "allowed") {
+            finishConnected(r.name || auth.name || selfOnline.name);
+            return;
+          }
+        }
+        void watchNeedUntilDone(auth.name || desktopName);
+      } catch (e) {
+        dropHeldConnect(c.id, at);
+        setPhase("idle");
+        setBusy(null);
+        toast(t("err.confirm"), { error: true, description: nameError(e) || errText(e) });
+      }
+      return;
+    }
+
+    // 2. Already-connected personal computer owned by the user (browser or cross-OS desktop).
+    if (pickedOnline && !scriptOpen) {
+      setBusy("allow");
+      setPhase("connecting");
+      holdConnectNeed(c, at);
+      try {
+        const r = await api.answerConfirm(c.id, true, {
+          computer: pickedOnline.id,
+          shareOrigin: hasOrigin && shareOrigin,
+        });
+        if (r.state === "failed") {
+          dropHeldConnect(c.id, at);
+          setPhase("idle");
+          setBusy(null);
+          toast(t("err.confirm"), { error: true, description: r.error });
+          return;
+        }
+        finishConnected(r.name || pickedOnline.name);
+      } catch (e) {
+        dropHeldConnect(c.id, at);
+        setPhase("idle");
+        setBusy(null);
+        toast(t("err.confirm"), { error: true, description: nameError(e) || errText(e) });
+      }
+      return;
+    }
+
+    // 3. Browser / remote machine: mint one-time join code and unfold single-line command.
+    await openOtherScript();
+  };
+
+  const activePhase = held?.done ? "connected" : phase;
+  const isLeaving = leaving || !!held?.leaving;
+  const shownComputer =
+    connectedName ||
+    (desktopCanHandle && !scriptOpen
+      ? desktopName
+      : pickedOnline && !scriptOpen
+        ? pickedOnline.name
+        : t("computerConnect.ownedComputer", { name: ask.targetName }));
+  const shownOS =
+    desktopCanHandle && !scriptOpen
+      ? systems[desktopOS ?? ""]
+      : pickedOnline && !scriptOpen
+        ? systems[pickedOnline.computer?.os ?? ""]
+        : isWindowsPath(ask.path)
+          ? "Windows"
+          : isUnixPath(ask.path)
+            ? "macOS / Linux"
+            : "";
+
+  const mainLabel =
+    activePhase === "connected"
+      ? t("computerConnect.connected")
+      : desktopCanHandle && !scriptOpen
+        ? t("computerConnect.allowThis")
+        : pickedOnline && !scriptOpen
+          ? t("computerConnect.allowNamed", { name: pickedOnline.name })
+          : t("computerConnect.allowScript");
+
+  const scriptPathMatches =
+    !ask.path ||
+    (scriptOS === "win" ? isWindowsPath(ask.path) : isUnixPath(ask.path));
+  const scriptRoots = ask.path && scriptPathMatches ? [ask.path] : undefined;
+  const cmdLine = scriptCode
+    ? connectLine(scriptOS, typeof location !== "undefined" ? location.origin : "", scriptCode, {
+        shell: ask.shell,
+        roots: scriptRoots,
+      })
+    : "";
+
+  const requesterNode = from ? (
+    <span>
+      {c.asker}
+      {" · "}
+      <button type="button" onClick={() => openChat(from.id)} className="text-left text-ink underline decoration-ink-4 underline-offset-2">
+        {titleOf(from)}
+      </button>
+    </span>
+  ) : (
+    c.asker
+  );
+
+  const manifestRows: [string, ReactNode][] = [
+    [t("computerConnect.asker"), requesterNode],
+    ...(ask.note ? ([[t("computerConnect.purpose"), <span className="text-ink">{ask.note}</span>]] as [string, ReactNode][]) : []),
+    [t("computerConnect.target"), <span className="font-medium text-ink">{ask.server}</span>],
+    [
+      t("computerConnect.permissions"),
+      <span className="text-ink">{t(ask.shell ? "computerConnect.permShell" : "computerConnect.permFiles")}</span>,
+    ],
+    [
+      t("computerConnect.scope"),
+      ask.path ? (
+        <span>
+          <code className="font-mono text-xs break-all text-ink">{ask.path}</code>
+          {ask.shell && <span className="text-ink-3">{t("computerConnect.scopeShellNote")}</span>}
+        </span>
+      ) : (
+        <span>{t("computerConnect.allFolders")}</span>
+      ),
+    ],
+    [
+      t("computerConnect.manage"),
+      <span>{t(inDesktop ? "computerConnect.manageApp" : "computerConnect.manageWeb", { owner: ask.targetName })}</span>,
+    ],
+  ];
+
+  const LaptopOrMonitor = desktopOS === "darwin" ? Laptop : Monitor;
+
+  return (
+    <CardFrame label={confirmTitle(c)} leaving={isLeaving}>
+      <div className="flex flex-col gap-3 p-1" data-computer-connect="" data-phase={activePhase}>
+        {/* Animated directional topology: Computer ── ● ● ● ▶ Server */}
+        <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 shadow-[inset_0_0_0_0.5px_var(--edge)]">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="relative flex size-9 shrink-0 items-center justify-center rounded-lg g-disc text-ink">
+              <LaptopOrMonitor size={17} aria-hidden />
+              <span
+                aria-hidden
+                className={cn(
+                  " absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-(--run) text-white transition-[transform,opacity] duration-(--dur-2) ease-(--ease-spring)",
+                  activePhase === "connected" ? "scale-100 opacity-100" : "scale-50 opacity-0",
+                )}
+              >
+                <Check size={10} strokeWidth={3} />
+              </span>
+            </div>
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate text-sm font-semibold text-ink">{shownComputer}</span>
+              <span className="truncate text-xs text-ink-3">
+                {activePhase === "connected"
+                  ? t("computerConnect.connected")
+                  : activePhase === "connecting"
+                    ? t(scriptOpen ? "computerConnect.waiting" : "computerConnect.connecting")
+                    : shownOS || ask.targetName}
+              </span>
+            </div>
+          </div>
+
+          <div aria-hidden className="relative flex min-w-14 flex-1 items-center justify-center px-1">
+            <div className="relative h-[1.5px] w-full max-w-28 overflow-hidden rounded-full bg-(--edge)">
+              <div
+                className={cn(
+                  "h-full w-full origin-left rounded-full bg-(--run) transition-transform duration-(--dur-3) ease-(--ease-out)",
+                  activePhase === "connected" ? "scale-x-100" : "scale-x-0",
+                )}
+              />
+            </div>
+            {activePhase !== "connected" && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
+                {DOT_DELAY_CLASSES.map((delayCls, idx) => (
+                  <span
+                    key={idx}
+                    className={cn(
+                      "g-link-dot absolute size-1.5 rounded-full",
+                      delayCls,
+                      activePhase === "connecting" ? "bg-(--run)" : "bg-ink-3",
+                    )}
+                  />
+                ))}
+              </div>
+            )}
+            <ChevronRight
+              size={14}
+              className={cn(
+                "-ml-1 shrink-0 transition-colors duration-(--dur-2)",
+                activePhase === "idle" ? "text-ink-3" : "text-(--run)",
+              )}
+            />
+          </div>
+
+          <div className="flex min-w-0 items-center gap-2.5 text-right">
+            <div className="flex min-w-0 flex-col items-end">
+              <span className="truncate text-sm font-semibold text-ink">{ask.server}</span>
+              <span className="truncate text-xs text-ink-3">
+                {typeof location !== "undefined" && location.host ? location.host : "Iridium"}
+              </span>
+            </div>
+            <div
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-lg g-disc text-ink",
+                activePhase === "connecting" && "g-breathe",
+              )}
+            >
+              <IrMark size={18} />
+            </div>
+          </div>
+        </div>
+
+        {/* Explicit permission disclosure (需写明) */}
+        <div className="px-1 text-xs">
+          <Facts rows={manifestRows} />
+        </div>
+
+        {/* Optional picker when user owns multiple matching online computers */}
+        {!desktopCanHandle && !scriptOpen && ownedOnline.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
+            {ownedOnline.map((comp) => {
+              const active = pickedOnline?.id === comp.id;
+              return (
+                <button
+                  key={comp.id}
+                  type="button"
+                  disabled={activePhase !== "idle"}
+                  onClick={() => setPickedID(comp.id)}
+                  className={cn(
+                    "g-press flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs",
+                    active ? "g-picked font-medium text-ink" : "text-ink-2 hover:g-picked",
+                  )}
+                >
+                  <Monitor size={12} aria-hidden />
+                  <span>{comp.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Turn initiator co-authorization switch when another member triggered the turn */}
+        {hasOrigin && (
+          <div className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 shadow-[inset_0_0_0_0.5px_var(--edge)]">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="truncate text-sm font-medium text-ink">
+                {t("computerConnect.shareOrigin", { name: ask.originName ?? "" })}
+              </span>
+              <span className="text-xs leading-4 text-ink-3">
+                {t("computerConnect.shareOriginHint", { name: ask.originName ?? "" })}
+              </span>
+            </div>
+            <Switch
+              label={t("computerConnect.shareOrigin", { name: ask.originName ?? "" })}
+              on={shareOrigin}
+              disabled={activePhase !== "idle"}
+              onChange={setShareOrigin}
+            />
+          </div>
+        )}
+
+        {/* Single-line horizontal-scroll Lite Bash command for browser or connecting another machine */}
+        <Unfold open={scriptOpen && !!cmdLine}>
+          <div className="flex flex-col gap-1.5 px-1 pt-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                {(["win", "unix"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setScriptOS(k)}
+                    className={cn(
+                      "g-press h-6 rounded-md px-2 text-xs",
+                      scriptOS === k ? "g-picked font-medium text-ink" : "text-ink-3 hover:text-ink",
+                    )}
+                  >
+                    {k === "win" ? "Windows" : "macOS / Linux"}
+                  </button>
+                ))}
+              </div>
+              <CopyKey text={cmdLine} />
+            </div>
+            <pre className="no-bar m-0 overflow-x-auto rounded-md g-field px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap select-all text-ink">
+              <code>{cmdLine}</code>
+            </pre>
+            {ask.path && !scriptPathMatches && (
+              <p className="m-0 text-xs text-ink-2">{t("computerConnect.scriptCrossOS")}</p>
+            )}
+            <p className="m-0 text-xs text-ink-3">{t("computerConnect.scriptHint")}</p>
+          </div>
+        </Unfold>
+
+        {/* Action row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div>
+            {(desktopCanHandle || !!pickedOnline) && activePhase !== "connected" && (
+              <button
+                type="button"
+                disabled={busy === "allow" || busy === "deny"}
+                onClick={() => void openOtherScript()}
+                className="g-press h-8 rounded-md px-2 text-xs text-ink-3 hover:g-picked hover:text-ink"
+              >
+                {t(scriptOpen ? "computerConnect.hideScript" : "computerConnect.otherComputer")}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {activePhase !== "connected" && (
+              <SecondKey disabled={busy === "deny"} onClick={() => void onDeny()}>
+                {t("ask.deny")}
+              </SecondKey>
+            )}
+            {(!scriptOpen || activePhase === "connected") && (
+              <MainKey
+                busy={busy === "allow" || (activePhase === "connecting" && !scriptOpen)}
+                disabled={!!busy || activePhase !== "idle"}
+                onClick={() => void onAuthorize()}
+              >
+                {activePhase === "connected" && <Check size={13} strokeWidth={2.5} aria-hidden />}
+                {mainLabel}
+              </MainKey>
+            )}
+          </div>
+        </div>
+      </div>
+    </CardFrame>
+  );
 }
 

@@ -4,7 +4,7 @@
 # ASCII only (irm and PowerShell 5.1 may read scripts using any system code page).
 #
 # Usage:
-#   powershell -c "& ([scriptblock]::Create((irm '<origin>/connect.ps1'))) '<origin>' '<code>' [--no-service] [--no-shell] [--name '<name>']"
+#   powershell -c "& ([scriptblock]::Create((irm '<origin>/connect.ps1'))) '<origin>' '<code>' [--no-service] [--no-shell] [--root '<dir>'] [--name '<name>']"
 param(
   [string]$Origin = '{{ORIGIN}}',
   [string]$Code = '',
@@ -13,6 +13,7 @@ param(
   [switch]$NoService,
   [switch]$NoShell,
   [string]$Name = '',
+  [string[]]$Roots = @(),
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$ExtraArgs
 )
@@ -39,6 +40,8 @@ if ($Mode -ne 'run') {
     elseif ($tok -eq '--service') { $NoService = $false }
     elseif ($tok -eq '--no-shell' -or $tok -eq '-NoShell') { $NoShell = $true }
     elseif ($tok -eq '--shell') { $NoShell = $false }
+    elseif (($tok -eq '--root' -or $tok -eq '-Root') -and ($fi + 1) -lt $flagTokens.Count) { $fi++; if ($flagTokens[$fi]) { $Roots += $flagTokens[$fi] } }
+    elseif ($tok -like '--root=*') { $rv = $tok.Substring(7); if ($rv) { $Roots += $rv } }
     elseif ($tok -eq '--name' -and ($fi + 1) -lt $flagTokens.Count) { $fi++; $Name = $flagTokens[$fi] }
     elseif ($tok -like '--name=*') { $Name = $tok.Substring(7) }
   }
@@ -1710,8 +1713,15 @@ for ($i = 0; $i -lt 100; $i++) {
 }
 if (-not $token) { throw 'Pairing timed out' }
 
+$cleanRoots = @()
+foreach ($rp in $Roots) {
+  if ($rp -and $rp.Trim()) {
+    $fullRp = [System.IO.Path]::GetFullPath($rp.Trim())
+    if ($cleanRoots -notcontains $fullRp) { $cleanRoots += $fullRp }
+  }
+}
 $cfgFile = Join-Path $stateDir "$key.json"
-$cfgJson = @{ url = $Origin; token = $token; name = $chosen; shell = $shellEnabled; roots = @() } | ConvertTo-Json -Compress
+$cfgJson = @{ url = $Origin; token = $token; name = $chosen; shell = $shellEnabled; roots = [string[]]@($cleanRoots) } | ConvertTo-Json -Compress
 [System.IO.File]::WriteAllText($cfgFile, $cfgJson, (New-Object System.Text.UTF8Encoding($false)))
 
 if ($NoService) {

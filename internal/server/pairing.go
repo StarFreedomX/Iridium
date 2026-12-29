@@ -111,6 +111,7 @@ func (s *Server) pairRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/pair/back", s.pairBack)
 	mux.HandleFunc("GET /v1/internal/pair/{request}", s.pairState)
 	mux.HandleFunc("POST /v1/internal/computers/code", s.joinCodeMake)
+	mux.HandleFunc("POST /v1/internal/computers/connect", s.computerConnectAsk)
 	for _, p := range joinscript.Paths {
 		mux.HandleFunc("GET "+p, func(w http.ResponseWriter, r *http.Request) { joinscript.Serve(w, r, requestOrigin(r)) })
 	}

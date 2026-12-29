@@ -40,6 +40,8 @@ export const confirmTitle = (c: Need) => {
       return t(c.connect?.page ? "need.apply" : "need.connect", { name });
     case "computer_node":
       return t("need.computerNode", { name });
+    case "computer_connect":
+      return t("need.computerConnect", { server: c.computerConnect?.server || name });
     case "ask":
       return t(c.card?.kind === "plan" ? "need.ask.plan" : c.card?.kind === "question" ? "need.ask.question" : "need.ask.permission");
   }
@@ -47,7 +49,7 @@ export const confirmTitle = (c: Need) => {
 };
 
 /** What a need names: the invite's or secret's name, the secrets a use wants, a pairing's code. */
-export const confirmName = (c: Need) => (c.kind === "link_bind" ? t("bind.who", { node: c.bind?.node ?? "", name: c.bind?.name ?? "" }) : c.kind === "link_access" ? `${c.linkAccess?.whoName || c.name || ""}${c.linkAccess?.node ? ` · ${c.linkAccess.node}` : ""}` : c.kind === "link_offer" ? (c.linkOffer?.node || c.name) : c.kind === "computer_node" ? c.computerNode?.nodeName || c.computerNode?.node : c.kind === "computer_grant" ? c.path : c.kind === "secret_use" || c.kind === "app_make" || c.kind === "app_token" ? (c.secrets ?? []).join(", ") : isPair(c) || c.kind === "connect" ? c.code : c.kind === "computer_join" || c.kind === "computer_leave" ? hostOf(c.name ?? "") : c.name);
+export const confirmName = (c: Need) => (c.kind === "link_bind" ? t("bind.who", { node: c.bind?.node ?? "", name: c.bind?.name ?? "" }) : c.kind === "link_access" ? `${c.linkAccess?.whoName || c.name || ""}${c.linkAccess?.node ? ` · ${c.linkAccess.node}` : ""}` : c.kind === "link_offer" ? (c.linkOffer?.node || c.name) : c.kind === "computer_node" ? c.computerNode?.nodeName || c.computerNode?.node : c.kind === "computer_connect" ? (c.computerConnect?.path || c.computerConnect?.note || c.computerConnect?.targetName || c.name) : c.kind === "computer_grant" ? c.path : c.kind === "secret_use" || c.kind === "app_make" || c.kind === "app_token" ? (c.secrets ?? []).join(", ") : isPair(c) || c.kind === "connect" ? c.code : c.kind === "computer_join" || c.kind === "computer_leave" ? hostOf(c.name ?? "") : c.name);
 
 /** An address's host. */
 const hostOf = (address: string) => address.replace(/^[a-z]+:\/\//, "");
@@ -66,7 +68,7 @@ export function ConfirmIcon({ c, size, className }: { c: Need; size: number; cla
     ? RefreshCw
     : c.kind === "connect"
     ? Laptop
-    : c.kind === "computer_join" || c.kind === "computer_leave" || c.kind === "computer_node"
+    : c.kind === "computer_join" || c.kind === "computer_leave" || c.kind === "computer_node" || c.kind === "computer_connect"
     ? Monitor
     : c.kind === "computer_grant"
     ? c.shell

@@ -397,7 +397,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 ## 配对
 
-配对是应用唯一的来路（电脑接入、轻量 Bash 连接、`ir bot`、dsh 插件、Link 都走它）。电脑带接入码（`joinCode`）来的不出配对卡：直接归要码的人，`GET …/pair/{request}` 第一次就给 TOKEN；码不对 403 `bad_code`，不是电脑带码 422 `bad_code`（码不消耗）。接入码：`POST /v1/internal/computers/code` → `{code, expiresAt}`，人本人（访客也行），一次，10 分钟。这台机器接到了哪些 Iridium：`GET /v1/internal/joined`、`POST /v1/internal/joined {address}`、`DELETE /v1/internal/joined/{host}`（非访客；agent 的得 202 和请求 `computer_join`、`computer_leave`），见 `docs/exec.md`“接入码”。
+配对是应用唯一的来路（电脑接入、轻量 Bash 连接、`ir bot`、dsh 插件、Link 都走它）。电脑带接入码（`joinCode`）来的不出配对卡：直接归要码的人，`GET …/pair/{request}` 第一次就给 TOKEN；码不对 403 `bad_code`，不是电脑带码 422 `bad_code`（码不消耗）。接入码：`POST /v1/internal/computers/code` → `{code, expiresAt}`，人本人（访客也行），一次，10 分钟；答复 `computer_connect` 时可带 `{need, computer?, shareOrigin?}` 只绑定该码新配对的电脑或本人指定的已有电脑 ID。会话内 agent 可调 `POST /v1/internal/computers/connect {who?, shell?, path?, note?, channel?}` 向频道成员发 `computer_connect` 授权卡。这台机器接到了哪些 Iridium：`GET /v1/internal/joined`、`POST /v1/internal/joined {address}`、`DELETE /v1/internal/joined/{host}`（非访客；agent 的得 202 和请求 `computer_join`、`computer_leave`），见 `docs/exec.md`“接入码”。
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
@@ -419,6 +419,8 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 - `ask`：会话开着的提问、审批、计划，`id` 和 `card.id` 一样（`ask:<会话>:<请求>`），带 `session`、`card`、`origin`（发起这个回合的应用或登录）。只给看得见这个会话的。用 `POST /v1/internal/button` 回答，不走 `POST /v1/internal/needs/{id}`。
 
 - `connect`：没有登录的人从桌面应用申请连接，或在登录页申请账号（`docs/web.md`“申请账号”；`connect` 是 `{way: "use", page: true, browser, place}`），`id` 是 `connect:<id>`，带 `name`、`code`、`connect: {way, computer, os, node}`，等到答复或撤回为止。只有管理员本人能看和批；设置的 `apply` 关着时不在 `pending`，在 `Needs.applied`，只能拒绝（删除），允许回 409 `apply_off`。`member: true` 时新登录获得管理权限，不带群组和 Harness（`docs/app.md`“申请连接”）。
+
+- `computer_connect`：会话内 agent 请求频道成员将其个人电脑接入本机（`POST /v1/internal/computers/connect`），仅目标成员本人可见并可批；通过绑定接入码配对、桌面端桥接或指定名下在线电脑完成后自动唤醒会话，触发回合者非本人时默认开启长期授予使用权（写明长期有效与可在成员名单移除，关闭则本回合无法使用此电脑）。
 
 网页在设置 › 请求和侧栏“需要你”里画成卡片（会话里的提问仍在会话里画，不重复）（命令行走 `ir api internal/needs`）。
 

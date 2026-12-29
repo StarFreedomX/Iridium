@@ -120,6 +120,8 @@ func needRefusal(c caller, n api.Need) error {
 	switch n.Kind {
 	case api.NeedComputerGrant, api.NeedComputerNode:
 		return errNotOwner.Doing("handling a computer access request")
+	case api.NeedComputerConnect:
+		return &access.Denied{Need: access.NeedPerson, Rule: "use the login receiving this computer connection request"}
 	case api.NeedSecretSet, api.NeedSecretUse:
 		return &access.Denied{Need: access.NeedRule, Rule: "the credential's Master or an Admin of its roster, or for a new one an administrator with Bash, in person"}
 	case api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerLeave:
@@ -139,6 +141,8 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 	switch n.Kind {
 	case api.NeedComputerGrant:
 		return s.seesGrant(c, n)
+	case api.NeedComputerConnect:
+		return webPerson(c) && n.Login != "" && s.loginHere(c) == n.Login
 	case api.NeedComputerNode:
 		return s.answersComputerNode(c, n.ID)
 	case api.NeedLinkConfirm:

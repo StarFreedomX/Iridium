@@ -147,3 +147,110 @@ func TestPreapproveGrantExpiryAndValidation(t *testing.T) {
 		t.Fatalf("expired ticket should not be consumed")
 	}
 }
+
+func TestAuthorizeComputerBridge(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_STATE_HOME", tmp)
+	t.Setenv("LOCALAPPDATA", tmp)
+	t.Setenv("IR_APP_CONFIG", filepath.Join(tmp, "app.json"))
+
+	projDir := filepath.Join(tmp, "projects", "radio")
+	otherDir := filepath.Join(tmp, "docs")
+	if err := saveConfig(Config{
+		ShellModOff:       true,
+		JoinGrantsChecked: true,
+		Servers: []Server{
+			{URL: "https://ir.kumo.ltd", Computer: "JasonYiL", Off: true, NoShell: true},
+			{URL: "https://other.kumo.ltd", Computer: "JasonYiL", Off: false, NoShell: true, Roots: []string{otherDir}, Asked: 1},
+			{URL: "http://127.0.0.1:7810", Local: true},
+		},
+	}); err != nil {
+		t.Fatalf("saveConfig: %v", err)
+	}
+
+	// Untrusted / app / local origins must be rejected.
+	for _, origin := range []string{"mygo://localhost", "https://evil.example", "http://127.0.0.1:7810"} {
+		bBad := &bridge{originFn: func(context.Context) string { return origin }}
+		if _, err := bBad.AuthorizeComputer(context.Background(), AuthorizeComputerRequest{Code: "ABCDEF234567", Shell: true}); err == nil {
+			t.Fatalf("origin %q: expected error", origin)
+		}
+	}
+
+	b := &bridge{
+		originFn:  func(context.Context) string { return "https://ir.kumo.ltd/c/1" },
+		confirmFn: func(context.Context, string) bool { return true },
+	}
+	// Unpaired server requires a valid join code and absolute path on this OS.
+	if _, err := b.AuthorizeComputer(context.Background(), AuthorizeComputerRequest{Shell: true}); err == nil {
+		t.Fatalf("expected error when unpaired and code is empty")
+	}
+	if _, err := b.AuthorizeComputer(context.Background(), AuthorizeComputerRequest{Code: "bad code!", Shell: true}); err == nil {
+		t.Fatalf("expected error for invalid join code")
+	}
+	if _, err := b.AuthorizeComputer(context.Background(), AuthorizeComputerRequest{Code: "ABCDEF234567", Shell: true, Path: "relative/path"}); err == nil {
+		t.Fatalf("expected error for relative path")
+	}
+
+	// Declining native desktop confirmation leaves local settings untouched (login != local grant).
+	bDecline := &bridge{
+		originFn:  func(context.Context) string { return "https://ir.kumo.ltd/c/1" },
+		confirmFn: func(context.Context, string) bool { return false },
+	}
+	declined, err := bDecline.AuthorizeComputer(context.Background(), AuthorizeComputerRequest{
+		Code:  "ABCDEF234567",
+		Shell: true,
+		Path:  projDir,
+	})
+	if err != nil || declined.OK || !declined.Canceled {
+		t.Fatalf("expected Canceled=true when native confirm declined, got %+v, %v", declined, err)
+	}
+	if cDeclined, _ := loadConfig(); !cDeclined.ShellModOff || !cDeclined.server("https://ir.kumo.ltd").Off {
+		t.Fatalf("config mutated despite declined confirmation: %+v", cDeclined)
+	}
+
+	// Authorize previously Off server with ShellModOff=true, shell=true, scoped to projDir.
+	res, err := b.AuthorizeComputer(context.Background(), AuthorizeComputerRequest{
+		Code:  "ABCDEF234567",
+		Shell: true,
+		Path:  projDir,
+	})
+	if err != nil || !res.OK || res.Name != "JasonYiL" {
+		t.Fatalf("AuthorizeComputer: %+v, %v", res, err)
+	}
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if c.ShellModOff {
+		t.Fatalf("expected ShellModOff=false after AuthorizeComputer")
+	}
+	s := c.server("https://ir.kumo.ltd")
+	if s == nil || s.Off || s.NoShell || s.Code != "ABCDEF234567" || s.Asked == 0 {
+		t.Fatalf("unexpected server state after AuthorizeComputer: %+v", s)
+	}
+	if len(s.Roots) != 1 || s.Roots[0] != filepath.Clean(projDir) {
+		t.Fatalf("unexpected roots: %+v, want [%s]", s.Roots, filepath.Clean(projDir))
+	}
+
+	// Widening an already-enabled server appends the new root and enables shell without dropping existing roots.
+	bOther := &bridge{
+		originFn:  func(context.Context) string { return "https://other.kumo.ltd" },
+		confirmFn: func(context.Context, string) bool { return true },
+	}
+	if _, err := bOther.AuthorizeComputer(context.Background(), AuthorizeComputerRequest{
+		Code:  "ZXCVBN234567",
+		Shell: true,
+		Path:  projDir,
+	}); err != nil {
+		t.Fatalf("AuthorizeComputer widen: %v", err)
+	}
+	c2, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig 2: %v", err)
+	}
+	s2 := c2.server("https://other.kumo.ltd")
+	if s2 == nil || s2.Off || s2.NoShell || len(s2.Roots) != 2 {
+		t.Fatalf("unexpected widened server state: %+v", s2)
+	}
+}

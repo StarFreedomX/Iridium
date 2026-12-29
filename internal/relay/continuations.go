@@ -46,7 +46,7 @@ func (c ContinuationResult) Valid() bool {
 	}
 	switch api.NeedKind(c.Kind) {
 	case api.NeedComputerGrant, api.NeedSecretSet, api.NeedSecretUse,
-		api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin:
+		api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerConnect:
 		switch c.Outcome {
 		case "allowed", "denied", "expired", "failed":
 			return true
@@ -71,6 +71,9 @@ func (c ContinuationResult) Older() (ContinuationResult, bool) {
 	c.Credential = ""
 	if c.Outcome == terminalGone {
 		c.Outcome = "exited"
+	}
+	if c.Kind == string(api.NeedComputerConnect) {
+		c.Kind = string(api.NeedComputerJoin)
 	}
 	return c, c != was
 }

@@ -31,17 +31,82 @@ const (
 type joinCodes struct {
 	mu    sync.Mutex
 	codes map[string]joinCode
+	waits map[string]connectWait // needID -> authorized computer_connect waiting for hello
+	byApp map[string]connectBind // appID -> explicit needID binding (via pairByCode or explicit Computer)
+}
+
+type connectBind struct {
+	needID string
+	paired bool
 }
 
 type joinCode struct {
-	owner string // the login of this node it was made for; "": at the host (nobody's)
-	at    time.Time
+	owner       string // the login of this node it was made for; "": at the host (nobody's)
+	at          time.Time
+	needID      string
+	shareOrigin bool
 }
 
-func newJoinCodes() *joinCodes { return &joinCodes{codes: map[string]joinCode{}} }
+type matchedConnectWait struct {
+	needID      string
+	shareOrigin bool
+	paired      bool
+}
 
-// make is a new code for owner.
-func (j *joinCodes) make(owner string, now time.Time) (string, bool) {
+func newJoinCodes() *joinCodes {
+	return &joinCodes{
+		codes: map[string]joinCode{},
+		waits: map[string]connectWait{},
+		byApp: map[string]connectBind{},
+	}
+}
+
+func (j *joinCodes) dropWait(needID string) {
+	if j == nil || needID == "" {
+		return
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	delete(j.waits, needID)
+	for appID, b := range j.byApp {
+		if b.needID == needID {
+			delete(j.byApp, appID)
+		}
+	}
+}
+
+func (j *joinCodes) takeConnectedWaits(compID string, accept func(needID string, paired bool) bool, now time.Time) []matchedConnectWait {
+	if j == nil || compID == "" {
+		return nil
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for id, w := range j.waits {
+		if now.Sub(w.at) > JoinCodeTTL {
+			delete(j.waits, id)
+		}
+	}
+	b, ok := j.byApp[compID]
+	if !ok {
+		return nil
+	}
+	w, ok2 := j.waits[b.needID]
+	if !ok2 {
+		delete(j.byApp, compID)
+		return nil
+	}
+	if accept != nil && !accept(b.needID, b.paired) {
+		return nil
+	}
+	delete(j.byApp, compID)
+	delete(j.waits, b.needID)
+	return []matchedConnectWait{{needID: b.needID, shareOrigin: w.shareOrigin, paired: b.paired}}
+}
+
+// make is a new code for owner. When compID is non-empty (an existing computer owned by owner that
+// the desktop app is re-enabling), it binds needID strictly to that compID (or to whichever new
+// appID pairs with this single-use code), never matching unrelated computers owned by owner.
+func (j *joinCodes) make(owner, needID, compID string, shareOrigin bool, now time.Time) (string, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for c, v := range j.codes {
@@ -55,7 +120,18 @@ func (j *joinCodes) make(owner string, now time.Time) (string, bool) {
 	b := make([]byte, 10)
 	_, _ = rand.Read(b)
 	code := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)
-	j.codes[code] = joinCode{owner: owner, at: now}
+	j.codes[code] = joinCode{owner: owner, at: now, needID: needID, shareOrigin: shareOrigin}
+	if needID != "" && owner != "" {
+		for appID, prev := range j.byApp {
+			if prev.needID == needID {
+				delete(j.byApp, appID)
+			}
+		}
+		j.waits[needID] = connectWait{shareOrigin: shareOrigin, at: now}
+		if compID != "" {
+			j.byApp[compID] = connectBind{needID: needID, paired: false}
+		}
+	}
 	return code, true
 }
 
@@ -95,8 +171,34 @@ func (s *Server) joinCodeMake(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, &access.Denied{What: "making a join code", Need: access.NeedLogin, Rule: "a personal computer belongs to one person"})
 		return
 	}
+	var ask api.JoinCodeAsk
+	if r.ContentLength != 0 {
+		if !readJSON(w, r, &ask) {
+			return
+		}
+	}
+	var boundCompID string
+	if ask.Need != "" {
+		cf, ok := s.asks.lookup(ask.Need, true)
+		if !ok || cf.Kind != api.NeedComputerConnect {
+			refuse(w, fault.NoSuchNeed, "no such computer connection request waiting")
+			return
+		}
+		if !s.mayHandleNeed(c, cf) {
+			s.forbid(w, r, needRefusal(c, cf))
+			return
+		}
+		if strings.TrimSpace(ask.Computer) != "" {
+			id, err := s.ownedComputerID(c, ask.Computer)
+			if err != nil {
+				s.error(w, r, err)
+				return
+			}
+			boundCompID = id
+		}
+	}
 	now := time.Now()
-	code, ok := s.joins.make(owner, now)
+	code, ok := s.joins.make(owner, ask.Need, boundCompID, ask.ShareOrigin, now)
 	if !ok {
 		refuse(w, fault.TooManyPending, "too many join codes waiting: try again later")
 		return
@@ -126,6 +228,11 @@ func (s *Server) pairByCode(w http.ResponseWriter, r *http.Request, m api.PairRe
 		s.joins.give(code, jc)
 		s.nameRefused(w, r, m.Name, err)
 		return
+	}
+	if jc.needID != "" {
+		s.joins.mu.Lock()
+		s.joins.byApp[p.app.ID] = connectBind{needID: jc.needID, paired: true}
+		s.joins.mu.Unlock()
 	}
 	req := randHex(16)
 	ps := s.pairs

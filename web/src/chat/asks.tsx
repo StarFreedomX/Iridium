@@ -10,7 +10,7 @@ import { useState, useSyncExternalStore } from "react";
 import { api } from "../api/client";
 import type { Ask, CardAnswer, Me, Need, Needs } from "../api/types.gen";
 import { CardFrame } from "../card";
-import { ConfirmCard } from "../confirms";
+import { ConfirmCard, useHeldConfirms } from "../confirms";
 import { SecretHere } from "../secret";
 import { useSecret } from "../secrets";
 import { t } from "../i18n";
@@ -161,20 +161,24 @@ export function AskDone({ asked, answer, text }: { asked?: { kind?: string; tool
   );
 }
 
-export function Asks({ session, asks, cwd, confirms = [] }: { session: string; asks: Ask[]; cwd: string; confirms?: Need[] }) {
+export function Asks({ session, place, asks, cwd, confirms }: { session: string; place?: string; asks: Ask[]; cwd: string; confirms?: Need[] }) {
   const { busy, leaving, answer } = useAnswer(session);
   useSyncExternalStore(subscribeAsks, () => optimisticAsks.size);
+  const scope = place ?? session;
+  const heldConfirms = useHeldConfirms(confirms ?? [], scope);
+  const shownConfirms = confirms !== undefined ? heldConfirms : [];
+  const liveIds = confirms ? new Set(confirms.map((c) => c.id)) : undefined;
   const visibleAsks = asks.filter((a) => !optimisticAsks.get(a.card.id)?.gone);
   const secretHere = useSecret()?.at === session;
-  if (!visibleAsks.length && !confirms.length && !secretHere) return null;
+  if (!visibleAsks.length && !shownConfirms.length && !secretHere) return null;
   return (
     // Padded out under negative margins: the cards' shadows (12px down, 32px blur) are not cut, nor
     // over the meters row under it. Whole, however long (the user, 2026-11-06): it scrolls only
     // where it would go past the top bar.
     <div className="no-bar -mx-8 -mt-3 mb-[-36px] flex max-h-[calc(100dvh-10rem)] flex-col gap-2 overflow-y-auto overscroll-contain px-8 pt-3 pb-11">
       <SecretHere at={session} />
-      {confirms.map((c) => (
-        <ConfirmCard key={c.id} c={c} at={session} />
+      {shownConfirms.map((c) => (
+        <ConfirmCard key={c.id} c={c} at={session} place={scope} live={liveIds?.has(c.id) ?? false} />
       ))}
       {visibleAsks.map((a) => (
         <CardFrame key={a.requestId} leaving={leaving === a.requestId} label={titleOf(a)}>

@@ -15,7 +15,7 @@ import { flushSync } from "react-dom";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { api, sat } from "../../api/client";
-import type { Ask, Block, ChannelReads, ChannelUnreads, NodeRows, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
+import type { Ask, Block, ChannelReads, ChannelUnreads, Need, NodeRows, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
 import { commandDone, firstPending, firstScreen, fresh, freshState, isWhole, nodeStateSoon, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
 import { NO_ME, useApps, useMe, useHostAccess, useWhoList, useWorkspaces } from "../../data";
 import { t, useLang } from "../../i18n";
@@ -31,6 +31,7 @@ import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
 import { agentName, cn, PHONE, PopSurface, ServerFace, useEver, useMedia } from "../../ui";
 import { Marked, useAgentColor } from "../../colors";
+import { useHeldConfirms } from "../../confirms";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
 import { placeDropped, procDropped } from "../at";
@@ -874,11 +875,16 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
             <ShellRuns s={s} />
             {agents.map((a) => {
               const needs = confirms.filter((c) => c.session === a.session && c.kind !== "ask");
-              return needs.length ? (
-                <Of key={a.session} a={a} off={!may}>
-                  <Asks session={a.session} asks={[]} cwd={stateAt(a.session)?.cwd ?? s.cwd} confirms={needs} />
-                </Of>
-              ) : null;
+              return (
+                <AgentConfirms
+                  key={a.session}
+                  a={a}
+                  place={`${id}:${a.session}`}
+                  cwd={stateAt(a.session)?.cwd ?? s.cwd}
+                  confirms={needs}
+                  off={!may}
+                />
+              );
             })}
             <AskQueue agents={agents} states={agents.map((a) => stateAt(a.session))} asks={asks} cwd={s.cwd} off={!may} />
             {!may ? (
@@ -1067,9 +1073,21 @@ export function Of({ a, children, off }: { a: AgentRow; children: ReactNode; off
   );
 }
 
+function AgentConfirms({ a, place, cwd, confirms, off }: { a: AgentRow; place: string; cwd: string; confirms: Need[]; off: boolean }) {
+  const shown = useHeldConfirms(confirms, place);
+  const secretHere = useSecret()?.at === a.session;
+  if (!shown.length && !secretHere) return null;
+  return (
+    <Of a={a} off={off}>
+      <Asks session={a.session} place={place} asks={[]} cwd={cwd} confirms={confirms} />
+    </Of>
+  );
+}
+
 /** The channel's agents' asks as one queue (docs/channels.md "提问"): the oldest open, the rest one
  *  line, 还有 N 个, pressed open too. Each under its agent. */
 const SEEN = new Map<string, Map<string, number>>();
+
 export function AskQueue({ agents, states, asks, cwd, off }: { agents: AgentRow[]; states: (LiveSession | undefined)[]; asks: Map<string, Ask[]>; cwd: string; off: boolean }) {
   const [all, setAll] = useState(false);
   const key = agents.map((a) => a.session).join(",");
