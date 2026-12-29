@@ -903,7 +903,7 @@ const en: GuideContent = {
       actions: [{ target: "roles", label: "Open Settings › Templates & appearances" }],
       sections: [
         {
-          title: "Channels, groups and templates and appearances",
+          title: "Channels, groups, templates and appearances",
           points: [
             {
               title: "Shared channels",

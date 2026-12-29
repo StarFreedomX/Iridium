@@ -46,7 +46,7 @@ function LibrarySection({
         <h3 className="text-sm font-semibold">{t(templates ? "role.roles" : "role.decors")}</h3>
         <span className="text-xs text-ink-3">{items.length}</span>
         {folder && (
-          <button type="button" className="g-press flex min-w-0 items-center gap-1 rounded-md bg-fill px-2 py-1 text-xs" onClick={() => go(parentOf(folder))}>
+          <button type="button" className="g-press flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-2 ring-1 ring-edge hover:g-picked hover:text-ink" onClick={() => go(parentOf(folder))}>
             <ChevronLeft size={13} />
             <span className="truncate">{folder}</span>
           </button>
@@ -56,7 +56,7 @@ function LibrarySection({
             type="button"
             aria-label={add}
             onClick={() => open("new")}
-            className="g-press ml-auto grid size-7 shrink-0 place-items-center rounded-lg bg-fill hover:bg-fill-2"
+            className="g-press ml-auto grid size-7 shrink-0 place-items-center rounded-lg text-ink-2 hover:g-picked hover:text-ink"
           >
             <Plus size={16} />
           </button>
@@ -67,7 +67,7 @@ function LibrarySection({
           <button
             type="button"
             key={dir}
-            className="g-press flex min-h-26 flex-col items-center justify-center gap-2 rounded-xl bg-fill p-3 text-sm"
+            className={cn(LIFT, LIFT_KEY, "!aspect-auto min-h-26 items-center justify-center gap-2 p-3 text-sm")}
             onClick={() => go(dir)}
           >
             <Folder size={23} className="text-ink-3" />
@@ -98,7 +98,7 @@ function LibrarySection({
         {!dirs.length && !cards.length && !readOnly && (
           <button
             type="button"
-            className="g-press flex min-h-27 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-edge text-xs text-ink-3 hover:bg-fill"
+            className="g-press flex min-h-27 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-edge text-xs text-ink-3 hover:g-picked hover:text-ink"
             onClick={() => open("new")}
           >
             <Plus size={18} />
@@ -168,7 +168,7 @@ function Editor({
   return (
     <div className="g-fade flex flex-col gap-4 py-4">
       <header className="flex items-center gap-2">
-        <button type="button" aria-label={t("cards.back")} className="g-press grid size-8 place-items-center rounded-lg hover:bg-fill" onClick={back}>
+        <button type="button" aria-label={t("cards.back")} className="g-press grid size-8 place-items-center rounded-lg text-ink-2 hover:g-picked hover:text-ink" onClick={back}>
           <ChevronLeft size={18} />
         </button>
         <b className="min-w-0 flex-1 truncate text-sm">{entry?.name || t(tpl ? "role.new" : "role.decorNew")}</b>
@@ -193,7 +193,7 @@ function Editor({
             disabled={readOnly}
             aria-label={t("profile.avatar")}
             onClick={portrait.face.run}
-            className="g-press grid size-24 place-items-center overflow-hidden rounded-full bg-fill"
+            className="g-press grid size-24 place-items-center overflow-hidden rounded-full g-disc text-ink-3 hover:g-picked"
           >
             {pic ? <img src={pic} alt="" className="size-full object-cover" /> : <Palette size={30} />}
           </button>
@@ -247,7 +247,7 @@ function Editor({
           type="button"
           onBlur={() => arm(false)}
           onClick={() => void save(true)}
-          className="g-press flex items-center gap-1 self-start rounded-lg px-2 py-1.5 text-sm text-err hover:bg-fill"
+          className="g-press flex items-center gap-1 self-start rounded-lg px-2 py-1.5 text-sm text-err hover:g-picked"
         >
           <Trash2 size={15} />
           {t(armed ? "role.deleteSure" : tpl ? "role.delete" : "role.decorDelete")}

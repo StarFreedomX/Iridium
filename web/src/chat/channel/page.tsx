@@ -827,7 +827,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
           </div>
         )}
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
-        {(mayDeal || emptyHand) && <Hand channel={id} show={emptyHand} />}
+        {(mayDeal || emptyHand) && <Hand channel={id} show={emptyHand} bottom={stackH} />}
         {overlays}
         <Scroll key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={agents.some((a, i) => inTurn(a, states[i])) || farAgents.some((a, i) => inTurn(a, farStates[i]))} onFollow={setAtEnd} bottom={stackH + trimRoom} quiet={asking} top={padTop}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6 phone:px-3.5">

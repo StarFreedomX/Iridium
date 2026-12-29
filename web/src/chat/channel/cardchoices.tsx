@@ -65,9 +65,9 @@ function SelectionList({
           "g-press relative flex shrink-0 items-center gap-2 rounded-lg text-sm outline-none transition-[transform,background] focus-visible:ring-2 focus-visible:ring-ink/40",
           hand
             ? "h-full max-h-44 w-28 flex-col justify-center overflow-hidden bg-paper px-2 py-3 shadow-md ring-1 ring-edge"
-            : "min-h-8 w-full px-2 py-1 text-left hover:bg-fill",
+            : "min-h-8 w-full px-2 py-1 text-left hover:g-picked-in",
           hand && on && "-translate-y-1.5",
-          !hand && on && "bg-fill",
+          !hand && on && "g-picked-in",
         )}
       >
         {hand && <span className="absolute inset-x-0 top-0 h-[30%]" style={{ background: tint, opacity: on ? 1 : 0.2 }} />}

@@ -75,7 +75,7 @@ export function Paged({ force, children }: { force?: boolean; children: ReactNod
 
 /** The page id of a Paged menu, drawn while it is in the stack (or going back out): ‹ title at its
  *  head, back (bare: none). Its key is the caller's: a row (Deeper), or a key of its own (the members' +). */
-export function PageOf({ pages, id, title, bare, bounded, children }: { pages: Pages; id: string; title: string; bare?: boolean; bounded?: boolean; children: ReactNode }) {
+export function PageOf({ pages, id, title, onBack, bare, bounded, children }: { pages: Pages; id: string; title: string; onBack?: () => void; bare?: boolean; bounded?: boolean; children: ReactNode }) {
   const at = pages.stack.findIndex((p) => p.id === id);
   // Not in the stack: no page drawn (with none open, at -1 is no top: every row's page was drawn
   // at once, kumo 2026-11-25).
@@ -85,7 +85,7 @@ export function PageOf({ pages, id, title, bare, bounded, children }: { pages: P
     <Layer place={place} bounded={bounded}>
       {/* bare: no 返回 at its head, a page with no way back (邀请 from the members' +, kumo 2026-11-26). */}
       {!bare && (
-        <Menu.Item closeOnClick={false} onClick={pages.pop} className={cn(ITEM, "shrink-0 text-ink-2")}>
+        <Menu.Item closeOnClick={false} onClick={onBack ?? pages.pop} className={cn(ITEM, "shrink-0 text-ink-2")}>
           <ChevronLeft size={15} />
           <span className="min-w-0 flex-1 truncate">{title}</span>
         </Menu.Item>
@@ -99,7 +99,7 @@ export function PageOf({ pages, id, title, bare, bounded, children }: { pages: P
 /** A row opening a next level: row, what the row shows (its icon, name, what is picked); title,
  *  the page's head; popup, the submenu's surface; bare: no › at its end.
  *  Bounded pages scroll their lists internally so the actions stay in view. */
-export function Deeper({ row, title, i, popup, bare, rowClass, disabled, bounded, children }: { row: ReactNode; title: string; i: number; popup: string; bare?: boolean; rowClass?: string; disabled?: boolean; bounded?: boolean; children: ReactNode }) {
+export function Deeper({ row, title, onBack, i, popup, bare, rowClass, disabled, bounded, children }: { row: ReactNode; title: string; onBack?: () => void; i: number; popup: string; bare?: boolean; rowClass?: string; disabled?: boolean; bounded?: boolean; children: ReactNode }) {
   const pages = useContext(Ctx);
   const id = useId();
   const style = { "--i": i } as CSSProperties;
@@ -109,7 +109,7 @@ export function Deeper({ row, title, i, popup, bare, rowClass, disabled, bounded
         <Menu.Item closeOnClick={false} disabled={disabled} onClick={() => pages.push({ id, title })} style={style} className={cn(ITEM, rowClass, "data-disabled:opacity-40")}>
           {row}
         </Menu.Item>
-        <PageOf pages={pages} id={id} title={title} bounded={bounded}>
+        <PageOf pages={pages} id={id} title={title} onBack={onBack} bounded={bounded}>
           {children}
         </PageOf>
       </>

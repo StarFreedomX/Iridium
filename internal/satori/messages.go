@@ -421,22 +421,19 @@ func cutAfter(bs []api.Block, limit int) (int, bool) {
 // a command goes to an agent as "@nick /<command>" in a channel it is in (docs/channels.md "叫起谁").
 func (s *Service) messageCreate(ctx context.Context, c Caller, body []byte) (any, error) {
 	var req struct {
-		ChannelID string   `json:"channel_id"`
-		Content   string   `json:"content"`
-		Data      SendOpts `json:"_data"`
-	}
-	if err := decode(body, &req); err != nil {
-		return nil, err
-	}
-	// A message written live, or an ask, by an app's login: what an Iridium before 0.2.108 sent
-	// its agents' words here by (docs/link.md "镜像"). Refused, not taken as words to send.
-	var old struct {
-		Data struct {
+		ChannelID string `json:"channel_id"`
+		Content   string `json:"content"`
+		Data      struct {
+			SendOpts
+			// Older agents sent live messages and asks here (docs/link.md "镜像").
 			Writing bool            `json:"writing"`
 			Ask     json.RawMessage `json:"ask"`
 		} `json:"_data"`
 	}
-	if json.Unmarshal(body, &old) == nil && (old.Data.Writing || len(old.Data.Ask) > 0) {
+	if err := decodeCreate(body, &req); err != nil {
+		return nil, err
+	}
+	if req.Data.Writing || len(req.Data.Ask) > 0 {
 		return nil, bad("_data.writing, _data.ask: no longer taken")
 	}
 	if t := req.Data.Text; t != nil {
@@ -466,7 +463,7 @@ func (s *Service) messageCreate(ctx context.Context, c Caller, body []byte) (any
 	}
 	out := []Message{}
 	for i, els := range groups {
-		o := req.Data
+		o := req.Data.SendOpts
 		if i > 0 {
 			o.Attachments, o.Paths, o.ID, o.Members = nil, nil, "", nil // the id is the first message's
 		}

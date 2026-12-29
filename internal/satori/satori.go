@@ -593,6 +593,31 @@ func decode(body []byte, v any) error {
 	return nil
 }
 
+// Satori permits unrelated extensions. Refuse obsolete card selections
+// before either create method can start an agent without its instructions or face.
+func decodeCreate(body []byte, v any) error {
+	type card struct {
+		Role  *json.RawMessage `json:"role"`
+		Decor *json.RawMessage `json:"decor"`
+	}
+	var fields struct {
+		Data struct {
+			card
+			Members struct {
+				Agents []card `json:"agents"`
+			} `json:"members"`
+		} `json:"_data"`
+	}
+	if err := decode(body, &fields); err != nil {
+		return err
+	}
+	retired := func(c card) bool { return c.Role != nil || c.Decor != nil }
+	if retired(fields.Data.card) || slices.ContainsFunc(fields.Data.Members.Agents, retired) {
+		return bad("role and decor are no longer supported. Upgrade the node or refresh the page, then choose a template or appearance again.")
+	}
+	return decode(body, v)
+}
+
 // logins are app's approved logins as Satori's Login, sn by place unless sns gives one.
 func (s *Service) logins(app string, sns map[string]int64) []Login {
 	out := []Login{}

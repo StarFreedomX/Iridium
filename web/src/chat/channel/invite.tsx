@@ -46,19 +46,25 @@ import { dropPicks } from "./picks";
 const pointing = (f: Fig) => ({ onPointerEnter: () => point(f), onFocus: () => point(f) });
 
 /** Open the model picker on click, hover or long press. */
-function InviteRow({ title, row, fig, i, off, children }: { title: string; row: ReactNode; fig: Fig; i: number; off: boolean; children: ReactNode }) {
+function InviteRow({ title, row, fig, i, off, onBack, children }: { title: string; onBack?: () => void; row: ReactNode; fig: Fig; i: number; off: boolean; children: ReactNode }) {
   const pages = usePages();
   const [open, setOpen] = useState(false);
   const lp = useLongPress(() => setOpen(true), { suppressTouchClick: true });
   if (pages)
     return (
-      <Deeper row={row} title={title} i={i} popup="" disabled={off} bounded>
+      <Deeper row={row} title={title} onBack={onBack} i={i} popup="" disabled={off} bounded>
         <Points fig={fig} />
         {children}
       </Deeper>
     );
   return (
-    <Menu.SubmenuRoot open={open} onOpenChange={setOpen}>
+    <Menu.SubmenuRoot
+      open={open}
+      onOpenChange={(value) => {
+        setOpen(value);
+        if (!value) onBack?.();
+      }}
+    >
       <Menu.SubmenuTrigger
         disabled={off}
         onClick={(e) => {
@@ -406,6 +412,7 @@ export function Kind({
   ...options
 }: { id: string; k: Agent; m?: Machine; far?: Far; i: number; off: boolean; busy: boolean; put: ReturnType<typeof useAdd>["put"]; cwd?: string } & Waking) {
   const pages = usePages();
+  const [next, setNext] = useState(false);
   const at = far ? farAt(far.app.id, far.login.id, isFar(id) ? id : undefined) : m ? HERE : { channel: id };
   const { data: asked, isFetching } = useQuery({ ...choicesQ(k, at), enabled: !far || !!far.app.far });
   const base = far && !farKind(far.login) ? far.login.name : agentName(k);
@@ -428,11 +435,14 @@ export function Kind({
       ...(far ? { node: far.app.id } : {}),
       ...(folder ? { cwd: folder } : {}),
     });
+    setNext(false);
     pages?.pop();
   };
   return (
-    <InviteRow row={row} title={base} fig={of} i={i} off={off}>
+    <InviteRow row={row} title={base} fig={of} i={i} off={off} onBack={next ? () => setNext(false) : undefined}>
       <KindConfirm
+        next={next}
+        setNext={setNext}
         k={k}
         at={at}
         asked={asked}
@@ -447,6 +457,8 @@ export function Kind({
 }
 
 function KindConfirm({
+  next,
+  setNext,
   k,
   at,
   channel,
@@ -457,6 +469,8 @@ function KindConfirm({
   wake,
   setWake,
 }: {
+  next: boolean;
+  setNext: (next: boolean) => void;
   k: Agent;
   at: At;
   channel: string;
@@ -465,7 +479,7 @@ function KindConfirm({
   add: (draft: Draft, cards: Selection) => void;
   off: boolean;
 } & Waking) {
-  const [next, setNext] = useState(false);
+  const pages = usePages();
   const [cards, setCards] = useState<Selection>({});
   const last = useRememberedModel(k, at);
   const [p, setP] = useState<Draft>({});
@@ -490,16 +504,18 @@ function KindConfirm({
         {next ? (
           <>
             <div className="mb-1 flex shrink-0 items-center gap-1.5 px-1">
-              <button type="button" aria-label={t("row.back")} onClick={() => setNext(false)} className="g-press rounded-md p-1 hover:bg-fill">
-                <ChevronLeft size={16} />
-              </button>
+              {!pages && (
+                <button type="button" aria-label={t("row.back")} onClick={() => setNext(false)} className="g-press rounded-md p-1 text-ink-2 hover:g-picked hover:text-ink">
+                  <ChevronLeft size={16} />
+                </button>
+              )}
               <input
                 aria-label={t("local.name")}
                 placeholder={t("cards.autoName")}
                 value={cards.nick ?? ""}
                 onKeyDown={(e) => e.stopPropagation()}
                 onChange={(e) => setCards({ ...cards, nick: e.target.value || undefined })}
-                className="min-w-0 flex-1 rounded-lg bg-fill px-2 py-1 text-sm outline-none"
+                className="g-field min-w-0 flex-1 rounded-lg px-2.5 py-1 text-sm outline-none"
               />
             </div>
             <CardChoices channel={channel} value={cards} change={setCards} />

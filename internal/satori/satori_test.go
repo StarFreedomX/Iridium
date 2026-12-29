@@ -960,6 +960,36 @@ func TestAskButtons(t *testing.T) {
 	}
 }
 
+// Reject the complete request even when only a later invite refers to an old card.
+func TestRetiredCardsOnCreate(t *testing.T) {
+	r := newRig(t)
+	r.channel("s1")
+	for _, key := range []string{"role", "decor"} {
+		old := map[string]string{"agent": "claude", key: "old-card"}
+		hand := map[string]any{"members": map[string]any{"agents": []map[string]string{{"agent": "claude"}, old}}}
+		for _, req := range []struct {
+			method string
+			data   any
+		}{
+			{"channel.create", old},
+			{"channel.create", hand},
+			{"message.create", hand},
+		} {
+			body := map[string]any{"_data": req.data}
+			if req.method == "message.create" {
+				body["channel_id"] = "s1"
+				body["content"] = "hello"
+			}
+			if status, e := r.as("u1", req.method, body, nil); status != 400 || e.Code != "bad_request" || !strings.Contains(e.Message, "refresh") {
+				t.Errorf("%s with %s: %d %+v", req.method, key, status, e)
+			}
+		}
+	}
+	if len(r.f.sent) != 0 || len(r.f.created) != 0 {
+		t.Fatalf("sent %v, created %v", r.f.sent, r.f.created)
+	}
+}
+
 // message.create: <message> elements each a message of its own; a data: URL stored as an upload.
 func TestCreateSplitAndDataURL(t *testing.T) {
 	r := newRig(t)

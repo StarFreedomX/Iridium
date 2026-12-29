@@ -278,7 +278,7 @@ function Strength({ card, set }: { card: Card; set: (level: string) => void }) {
 
 type Drag = { key: string; origin: number; x: number; y: number; dx: number; dy: number; mode: "place" | "remove" | "sort" | "pending"; target: number };
 const paper = "flex shrink-0 flex-col items-center rounded-2xl bg-paper text-center ring-1 ring-edge shadow-[0_5px_16px_rgba(0,0,0,.12)]";
-const tiny = "g-press grid size-6 shrink-0 place-items-center rounded-full hover:bg-fill text-ink-3";
+const tiny = "g-press grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:g-picked hover:text-ink";
 let serial = 0;
 function HandColor({ channel, card, cards }: { channel: string; card: Card; cards: readonly Card[] }) {
   const [open, setOpen] = useState(false);
@@ -322,13 +322,13 @@ export function LeadCard({ channel, card }: { channel: string; card: Card }) {
   );
 }
 
-export function Hand({ channel, show }: { channel: string; show: boolean }) {
+export function Hand({ channel, show, bottom }: { channel: string; show: boolean; bottom?: number }) {
   const dealt = useDealt(channel);
   if (!show || dealt) return null;
-  return <Table key={channel} channel={channel} />;
+  return <Table key={channel} channel={channel} bottom={bottom} />;
 }
 
-function Table({ channel }: { channel: string }) {
+function Table({ channel, bottom }: { channel: string; bottom?: number }) {
   const qc = useQueryClient();
   const { hosts, apps, noAgents, sources } = useSources(channel);
   const me = useMe().data;
@@ -353,8 +353,8 @@ function Table({ channel }: { channel: string }) {
   const appearances = useChannelAppearances(channel, true);
   const hidden = noAgents && !cards.length;
   const { el, w, h } = useBox(hidden);
-  const small = w < 640 || h < 480;
-  const compact = h < 390;
+  const small = w < 640 || h < 432;
+  const compact = h < 342;
   const width = compact ? 116 : small ? 132 : 158;
   const panel = !!current && w >= 740;
   const drawerW = Math.min(370, w * 0.4);
@@ -468,10 +468,10 @@ function Table({ channel }: { channel: string }) {
   // Expand the scrollport upward only while dragging, leaving its track in place.
   const lift = drag?.mode === "place" ? -drag.dy : 0;
   const faceSize = compact ? "size-8" : small ? "size-[42px]" : "size-[54px]";
-  const bodyStyle = { bottom: "calc(var(--phone-dock-bottom,0px) + var(--phone-dock-h,70px))" };
+  const dock = "calc(var(--phone-dock-bottom,0px) + var(--phone-dock-h,70px))";
   return (
-    <div ref={el} data-hand-mode="compose" className="absolute inset-x-0 top-0 z-1 flex overflow-hidden pt-3 text-ink" style={bodyStyle}>
-      <div className="no-bar flex min-w-0 flex-1 flex-col justify-center-safe overflow-y-auto" style={{ paddingTop: small ? 10 : 28 }}>
+    <div ref={el} data-hand-mode="compose" className="absolute inset-x-0 top-12 z-1 flex overflow-hidden text-ink" style={{ bottom: bottom ? `max(${bottom}px, ${dock})` : dock }}>
+      <div className="no-bar flex min-w-0 flex-1 flex-col justify-center-safe overflow-y-auto" style={{ paddingTop: small ? 4 : 12 }}>
         {!cards.length && !compact && (
           <div className="mb-5 text-center text-xl font-medium tracking-tight text-ink-3 sm:text-2xl">
             <b className="text-ink">I</b>nvite any harness, <b className="text-ink">r</b>un anywhere.
@@ -743,7 +743,7 @@ function Table({ channel }: { channel: string }) {
                 <button
                   type="button"
                   key={k}
-                  className={cn(tiny, "rounded-lg", kind === k && "bg-fill")}
+                  className={cn(tiny, "rounded-lg", kind === k && "g-picked text-ink")}
                   aria-label={agentName(k)}
                   aria-pressed={kind === k}
                   onClick={() => setKind(kind === k ? undefined : k)}
@@ -757,7 +757,7 @@ function Table({ channel }: { channel: string }) {
               <button
                 type="button"
                 key={x.id}
-                className="g-press flex shrink-0 items-center gap-1 rounded-full bg-fill px-3 py-1.5"
+                className="g-press flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-ink-2 ring-1 ring-inset ring-edge hover:g-picked hover:text-ink"
                 onClick={() => setNode(x.id)}
               >
                 {x.name}
