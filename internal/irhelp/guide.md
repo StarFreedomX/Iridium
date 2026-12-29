@@ -6,7 +6,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 - **Groups (Guilds)**: Logical workspaces that may bind a local folder or one available via Lite Bash, share one folder across multiple topic groups, or stay unbound; support one level of subgroups.
 - **Channels**: Independent threads hosting 0..N local or linked agents and people, with live work rows and optional channel scripts (`ir api help wake`).
 - **Agents & Harnesses**: Native drivers for Claude Code, Codex, pi, DeepSeek Harness (`dsh`), Antigravity (`agy`), and OpenCode (see `GET internal/agents` for what is available here).
-- **Roles (`Settings › Roles / 角色`)**: Reusable cards storing title, persona, avatar, color, and optional harness/model/effort. A card with `agentName` reserves that name (excluded from random draws).
+- **Roles (`Settings › Roles / 角色`)**: Reusable cards storing title, persona, avatar, and optional harness/model/effort. A card with `agentName` reserves that name (excluded from random draws).
 - **Name pool**: Unnamed new agents draw a free name from the node's pool (`ir utils names`).
 
 ## 2. Access Model & Rosters (0.3.0)

@@ -668,7 +668,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		}
 	} else {
 		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Computer: st.Computer, Model: req.Model, Mode: req.Mode,
-			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Role: req.Role, Decor: req.Decor, Nick: req.Nick, Color: req.Color, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
+			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Role: req.Role, Decor: req.Decor, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
 		switch {
 		case req.Cwd != "":
 			ns.Computer = "" // as written: its prefix, or the caller's own place (where)
@@ -680,13 +680,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 			ns.Computer = gate.HostID
 		}
 		ns.JoinTo = ch
-		if ns.Color == "" {
-			taken, _ := (relayFacts{s}).AgentColors(ch)
-			ns.UsedColors = make(map[api.Color]bool, len(taken))
-			for _, color := range taken {
-				ns.UsedColors[api.Color(color)] = true
-			}
-		}
+		ns.UsedColors = s.usedChannelAgentColors(ch)
 		var err error
 		if req.Agent == agents.Link {
 			// Another Iridium's agent: its session made there, none here (docs/link.md "会话接口").
@@ -850,24 +844,6 @@ func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api
 		last.FromTerminal = m.Author
 	}
 	return last
-}
-
-// agentColor is an agent session's colour tag: its last state when run by another Iridium, else
-// its tag stored here.
-func (s *Server) agentColor(id string, over map[string]store.Overlay) api.Color {
-	if s.far != nil {
-		if st, ok := s.far.FarLast(id); ok {
-			if st != nil {
-				return st.Color
-			}
-			s.warmFarState(s.far.Far(id), id)
-			return ""
-		}
-	}
-	if over != nil {
-		return api.Color(over[id].Color)
-	}
-	return api.Color(s.st.SessionColor(id))
 }
 
 // channelLast are the last words session id is listed with, where they are not its record's

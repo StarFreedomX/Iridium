@@ -63,7 +63,6 @@ var upgrades = []upgradeStep{
 	{"0.2.123-far-cards", (*Server).upgradeFarCards},
 	{"0.2.124-far-login-kind", (*Server).upgradeFarLoginKind},
 	{"0.2.124-wake-gone", (*Server).upgradeWakeGone},
-	{"0.3.0-role-colors", (*Server).upgradeRoleColors},
 	{"0.3.0-drop-web-token", (*Server).upgradeDropWebToken},
 	{"0.3.0-agent-avatar-layers", (*Server).upgradeAgentAvatarLayers},
 }
@@ -400,23 +399,6 @@ const (
 func (s *Server) upgradeDropWebToken() error {
 	if err := os.Remove(filepath.Join(s.cfg.StatePath(), "web-token")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
-	}
-	return nil
-}
-
-// upgradeRoleColors canonicalizes short and mixed-case hex colours on existing templates.
-func (s *Server) upgradeRoleColors() error {
-	roles, err := s.st.Roles()
-	if err != nil {
-		return err
-	}
-	for _, r := range roles {
-		if color, ok := api.ParseColor(r.Color); ok && string(color) != r.Color {
-			r.Color = string(color)
-			if err := s.st.PutRole(r); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }

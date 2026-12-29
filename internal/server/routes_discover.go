@@ -19,7 +19,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -396,6 +395,10 @@ func (e managerErr) Is(target error) bool { return target == errPatchManager }
 // patchAs changes session or channel id as p says, for cl (channel.update, channel.delete,
 // PATCH internal/sessions/{id}).
 func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.SessionPatch) error {
+	ch, isChannel := s.ch.Channel(id)
+	if !isChannel && p.Color != nil {
+		return fmt.Errorf("%w: color is read-only for agents", session.ErrBadRequest)
+	}
 	// A guest: of a channel it acts in, or an agent there, what a member changes (guestPatch);
 	// an agent of its turn names its own session.
 	guest := !s.nonGuest(cl) && (cl.session == "" || cl.session != id)
@@ -411,7 +414,7 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	}
 	// A channel named as it is already (channel.create's data.name, given as it was made):
 	// nothing to change.
-	if ch, is := s.ch.Channel(id); is && p.Name != nil && *p.Name == ch.Name && (p == api.SessionPatch{Name: p.Name}) {
+	if isChannel && p.Name != nil && *p.Name == ch.Name && (p == api.SessionPatch{Name: p.Name}) {
 		return nil
 	}
 	// A channel: whoever manages it, an agent not in it too (managesChannel); a session: inChannel.
@@ -437,11 +440,7 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	if cl.session != "" {
 		p.By = ident.AgentOf(s.self, cl.session)
 	}
-	// Its colour: where it runs (Sessions.PatchAgent: another Iridium's kept there), once the
-	// rest is done.
-	color := p.Color
-	p.Color = nil
-	if _, channel := s.ch.Channel(id); channel && p.Archived != nil {
+	if isChannel && p.Archived != nil {
 		if err := s.archiveChannelSet(ctx, cl, []string{id}, *p.Archived); err != nil {
 			return err
 		}
@@ -450,9 +449,6 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	err := s.patch(ctx, id, p)
 	if errors.Is(err, errPatchManager) {
 		return errors.Unwrap(err)
-	}
-	if err == nil && color != nil {
-		err = s.ss.PatchAgent(ctx, id, sessions.AgentPatch{Color: color})
 	}
 	return err
 }

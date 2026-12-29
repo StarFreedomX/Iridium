@@ -206,25 +206,6 @@ func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
 	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode}, true
 }
 
-// AgentColors are the colours of channel ch's agents that have one (their sessions' colour tags),
-// by session; false: no channel ch here.
-func (f relayFacts) AgentColors(ch string) (map[string]string, bool) {
-	s := f.s
-	if _, is := s.ch.Channel(ch); !is {
-		return nil, false
-	}
-	ms, _ := s.ch.Named(ch)
-	out := map[string]string{}
-	for _, m := range ms {
-		if m.Agent() {
-			if c := s.agentColor(m.Session, nil); c != "" {
-				out[m.Session] = string(c)
-			}
-		}
-	}
-	return out, true
-}
-
 // Computers are the computers the turns of person o may use, as session id's agent is told them
 // (docs/inputs.md "电脑"): those its ir may run command lines at then (usesComputer, termsAt), by
 // the names ir sh takes, as termPlaces lists them on a wrong name. This Iridium's own (host) only
@@ -297,7 +278,7 @@ var hostName = func() string {
 func (s *Server) selfText(id string) assemble.Self {
 	p := s.st.Profile(store.ChannelProfileKey(id))
 	out := assemble.Self{Session: id, ID: ident.AgentOf(s.self, id), Name: s.ch.Name(id), Ir: s.ownName(),
-		Machine: hostName, Color: s.st.SessionColor(id), Role: p.Role, Persona: p.Persona, IR: s.m.HasIR(id)}
+		Machine: hostName, Color: string(s.agentColors.Get(id)), Role: p.Role, Persona: p.Persona, IR: s.m.HasIR(id)}
 	if st, err := s.m.State(id); err == nil {
 		out.Dir, out.Agent = st.Cwd, string(st.Agent)
 		if st.Computer == "" {

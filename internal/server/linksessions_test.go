@@ -933,7 +933,7 @@ func TestFarAskOrigin(t *testing.T) {
 	}
 }
 
-// Another Iridium's agent in a channel here, as one of this one's: renamed and coloured there, as the person here, its state saying them here; archived
+// Another Iridium's agent in a channel here, as one of this one's: renamed there, its state carrying both name and colour here; archived
 // out of the channel and brought back, that Iridium carrying it on for this one again.
 func TestFarAgentCard(t *testing.T) {
 	t.Parallel()
@@ -988,32 +988,8 @@ func TestFarAgentCard(t *testing.T) {
 	if len(local) != 7 || len(initial.Color) != 7 || string(initial.Color) == local {
 		t.Fatalf("initial colours: local %q, linked %q", local, initial.Color)
 	}
-	// Its colour: its card's and its row's tag, kept at A alone, said here as A says it.
-	red, blue := api.ColorRed, api.ColorBlue
-	b.want(200, "web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Color: &red}, nil)
-	var card api.Profile
-	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
-	if a.s.st.Overlay(far).Color != string(red) || b.s.st.Overlay(far).Color != "" || card.Color != red {
-		t.Fatalf("colour at A %q, here %q, its card %q", a.s.st.Overlay(far).Color, b.s.st.Overlay(far).Color, card.Color)
-	}
-	b.want(200, "web", "PATCH", "/v1/internal/sessions/"+far, api.SessionPatch{Color: &blue}, nil)
-	if a.s.st.Overlay(far).Color != string(blue) {
-		t.Fatalf("row's colour at A: %q", a.s.st.Overlay(far).Color)
-	}
-	if st, err := b.s.ss.State(far); err != nil || st.Color != blue {
-		t.Fatalf("B's state: %+v %v", st, err)
-	}
-	// Set at A (its agent's own): here as its state says it.
-	green := api.ColorGreen
-	if err := a.s.patch(context.Background(), far, api.SessionPatch{Color: &green}); err != nil {
-		t.Fatal(err)
-	}
-	a.s.m.Refresh([]string{far})
-	farColor := func() api.Color { st, _ := b.s.ss.State(far); return st.Color }
-	for deadline := time.Now().Add(10 * time.Second); farColor() != green; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("A's colour here: %q", farColor())
-		}
+	if st, err := b.s.ss.State(far); err != nil || st.Color != initial.Color || a.s.st.SessionColor(far) != string(initial.Color) || b.s.st.SessionColor(far) != "" {
+		t.Fatalf("linked colour: state %+v, profile %q, err %v", st, initial.Color, err)
 	}
 
 	// Archived out of the channel: A is done with it; kept here, listed as archived.

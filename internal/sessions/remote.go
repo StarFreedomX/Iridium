@@ -715,7 +715,7 @@ func (r *Remote) Choices(ctx context.Context, login string) (api.AgentChoices, e
 	return c, err
 }
 
-// PatchAgent changes its agent there as p says (its name, its colour); its state is read again
+// PatchAgent changes its agent's profile there; its state is read again
 // at once and told (OnState), what it is called here settled before the caller goes on.
 func (r *Remote) PatchAgent(ctx context.Context, id string, p AgentPatch) error {
 	if err := r.call(ctx, "PatchAgent", nil, id, p); err != nil {

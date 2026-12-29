@@ -102,7 +102,7 @@ func TestRecallAndRoles(t *testing.T) {
 		t.Errorf("an ambiguous label: %q", code)
 	}
 	var e api.Error
-	l.want(409, "web", "PATCH", "/v1/internal/roles/claude", api.RolePatch{Color: new(api.ColorRed)}, &e)
+	l.want(409, "web", "PATCH", "/v1/internal/roles/claude", api.RolePatch{Folder: new("team")}, &e)
 	if e.Code != "role_ambiguous" || !strings.Contains(e.Message, role.ID) || !strings.Contains(e.Message, again.ID) {
 		t.Errorf("an ambiguous label: %+v", e)
 	}
@@ -111,13 +111,13 @@ func TestRecallAndRoles(t *testing.T) {
 	if e.Code != "agent_name_taken" {
 		t.Errorf("an agentName twice: %+v", e)
 	}
-	l.want(200, "web", "PATCH", "/v1/internal/roles/kaze", api.RolePatch{Color: new(api.ColorRed)}, &again)
-	if again.Color != api.ColorRed {
+	l.want(200, "web", "PATCH", "/v1/internal/roles/kaze", api.RolePatch{Folder: new("team")}, &again)
+	if again.Folder != "team" {
 		t.Errorf("by its agentName: %+v", again)
 	}
 	// The card gone, the sessions keep their own persona.
 	l.want(200, "web", "DELETE", "/v1/internal/roles/"+role.ID, nil, nil)
-	l.want(200, "web", "PATCH", "/v1/internal/roles/claude", api.RolePatch{Color: new(api.ColorBlue)}, nil)
+	l.want(200, "web", "PATCH", "/v1/internal/roles/claude", api.RolePatch{Folder: new("other")}, nil)
 	l.want(200, "agent-in:"+third, "GET", "/v1/internal/self", nil, &p)
 	if p.Persona != "updated persona" {
 		t.Errorf("after role delete: %+v", p)
@@ -192,7 +192,7 @@ func TestRoleLabel(t *testing.T) {
 		t.Errorf("label with persona: %+v", role)
 	}
 	// By its label, the last resort.
-	l.want(200, "web", "PATCH", path+"/morfonica!", api.RolePatch{Color: new(api.ColorRed)}, &role)
+	l.want(200, "web", "PATCH", path+"/morfonica!", api.RolePatch{Folder: new("team")}, &role)
 	if role.ID != blank.ID {
 		t.Errorf("by its label: %+v", role)
 	}
@@ -259,13 +259,12 @@ func TestDecorCardsAndOverlay(t *testing.T) {
 	l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Kind: api.RoleKindDecor, Persona: "hi"}}, nil)
 	l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Kind: api.RoleKindDecor, Name: "Boss", Persona: "hi"}}, nil)
 
-	// Create a role card (with its own default color, avatar, label, persona, agent/model).
+	// Create a role card (with its own default avatar, label, persona, agent/model).
 	var role api.Role
 	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{
 		Name:    "Supervisor",
 		Persona: "review everything carefully",
 		Agent:   api.AgentClaude,
-		Color:   api.ColorGreen,
 		Avatar:  "🍰",
 	}}, &role)
 	if role.Kind != "" {
@@ -277,11 +276,10 @@ func TestDecorCardsAndOverlay(t *testing.T) {
 	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{
 		Kind:      api.RoleKindDecor,
 		AgentName: "Haruka",
-		Color:     "#e22b30",
 		Avatar:    "🎀",
 		Folder:    "765PRO",
 	}}, &decor)
-	if decor.Kind != api.RoleKindDecor || decor.AgentName != "Haruka" || decor.Color != "#e22b30" || decor.Folder != "765PRO" {
+	if decor.Kind != api.RoleKindDecor || decor.AgentName != "Haruka" || decor.Folder != "765PRO" {
 		t.Fatalf("decor created: %+v", decor)
 	}
 	// Patching decor with agent/persona refused.
@@ -304,8 +302,8 @@ func TestDecorCardsAndOverlay(t *testing.T) {
 	if card.Name != "Haruka" {
 		t.Fatalf("expected decor name Haruka, got %q", card.Name)
 	}
-	if card.Color != "#e22b30" {
-		t.Fatalf("expected decor color #e22b30, got %q", card.Color)
+	if tag, ok := api.ParseColor(string(card.Color)); !ok || len(tag) != 7 || tag[0] != '#' {
+		t.Fatalf("missing automatic colour: %q", card.Color)
 	}
 	if card.Role != "Supervisor" || card.Persona != "review everything carefully" {
 		t.Fatalf("expected role label+persona preserved under decor, got role=%q persona=%q", card.Role, card.Persona)
@@ -317,22 +315,14 @@ func TestDecorCardsAndOverlay(t *testing.T) {
 	// Decor card cannot be passed as PATCH member role=.
 	l.want(400, "web", "PATCH", "/v1/internal/members/"+sid, map[string]any{"role": decor.ID}, nil)
 
-	// An explicit tag overrides both cards, including when the same decor is reused.
-	custom := l.agentOf(l.create(200, "web", api.NewSession{
-		Cwd: atHost(l.work), Role: role.ID, Decor: decor.ID, Nick: "Mina", Color: "#47A",
-	}))
-	var override api.MemberCard
-	l.want(200, "web", "GET", "/v1/internal/members/"+custom, nil, &override)
-	if override.Color != "#4477aa" {
-		t.Fatalf("explicit colour lost to role or decor: %q", override.Color)
-	}
+	// A session shares a row-patch type with channels, but only channels accept colour changes.
+	l.want(400, "web", "PATCH", "/v1/internal/sessions/"+sid, map[string]any{"color": "red"}, nil)
 
 	// Start a bare agent with a second decor card: appearance applied AND recent kind use still recorded.
 	var decor2 api.Role
 	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{
 		Kind:      api.RoleKindDecor,
 		AgentName: "Chihaya",
-		Color:     "#2743d2",
 		Avatar:    "🎵",
 	}}, &decor2)
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{
@@ -367,7 +357,7 @@ func TestDecorCardsAndOverlay(t *testing.T) {
 	// Saving a session as a decor card keeps appearance only (no agent, label or persona).
 	var savedDecor api.Role
 	l.want(200, "web", "POST", path, api.NewRole{Session: sid, Role: api.Role{Kind: api.RoleKindDecor}}, &savedDecor)
-	if savedDecor.Kind != api.RoleKindDecor || savedDecor.Agent != "" || savedDecor.Name != "" || savedDecor.Persona != "" || savedDecor.Color != "#e22b30" {
+	if savedDecor.Kind != api.RoleKindDecor || savedDecor.Agent != "" || savedDecor.Name != "" || savedDecor.Persona != "" {
 		t.Fatalf("saved decor from session: %+v", savedDecor)
 	}
 }

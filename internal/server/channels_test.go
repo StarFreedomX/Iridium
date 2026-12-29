@@ -1253,7 +1253,7 @@ func TestChannelForwardFiles(t *testing.T) {
 	}
 }
 
-// New channel agents automatically draw distinct names and colours from the node's name pool
+// New channel agents automatically draw distinct names from the node's name pool
 // (never the role's name), and never receive a self-naming <todo>. Explicit renames still
 // enforce uniqueness.
 func TestNoNameTillChosen(t *testing.T) {

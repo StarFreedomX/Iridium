@@ -406,7 +406,7 @@ func (s *Server) guestSetMode(id, mode string) error {
 
 // guestPatch checks what a guest changes of channel or agent id (patchAs): of a channel it acts
 // in, its name, pin, colour, place in the list, and archiving it where none but guests are
-// (nonGuestsIn); not its folder group. Of an agent of one, its name and colour.
+// (nonGuestsIn); not its folder group. Of an agent of one, its name.
 func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
 	// Another Iridium's: as one not a guest (nonGuestAt).
 	if s.nonGuestAt(c, id) {
@@ -421,7 +421,7 @@ func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
 		}
 		return nil
 	}
-	if s.guestSteers(c, id) && (p == api.SessionPatch{Name: p.Name, Color: p.Color}) {
+	if s.guestSteers(c, id) && (p == api.SessionPatch{Name: p.Name}) {
 		return nil
 	}
 	return errGuest

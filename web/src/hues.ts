@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AGY_DATA_URI } from "./logos";
 import { keptPicAny } from "./piccache";
-import { colorVar } from "./tagcolor";
 
 /** A hue as the chart's colour: as light and as strong as the series' (styles.css). */
 export const hueColor = (h: number) => `oklch(0.66 0.16 ${Math.round(h)})`;
@@ -302,8 +301,8 @@ export const KIND_HUES: Record<string, string> = {
   opencode: "#0e7490",
 };
 
-/** A card's colour: its own (Role.color) if it has one, else its hue's (the hand's band, roleboard.tsx). */
-export const cardTint = (hue: number, own?: string) => own ? colorVar(own) : `oklch(0.62 0.14 ${Math.round(hue)})`;
+/** The colour of a card's band in the hand and on the role board. */
+export const cardTint = (hue: number) => `oklch(0.62 0.14 ${Math.round(hue)})`;
 
 /** Cards' hues are only nudged apart (two alike by less than this), never moved off their own
  *  colour far (kumo, 2026-12-08). */

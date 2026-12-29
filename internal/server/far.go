@@ -248,7 +248,7 @@ func (s *Server) farRenamed(app, old, next string) error {
 
 // farHere makes st, a state of the Iridium that runs it, this one's: what this one keeps of it
 // over that one's (its name, group; the channels it is in here; where it was started). Its
-// colour is that one's, as its name is (Sessions.PatchAgent); archived here, as a session of this
+// colour and agent name come from the hosting node; archived here, as a session of this
 // one's is kept so (its shown marker, by its kind: farArchived).
 func (s *Server) farHere(st *api.SessionState) {
 	o := s.st.Overlay(st.ID)
@@ -389,9 +389,6 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		start.Decor = ""
 		if start.Nick == "" && d.AgentName != "" {
 			start.Nick = d.AgentName
-		}
-		if start.Color == "" && d.Color != "" {
-			start.Color = api.Color(d.Color)
 		}
 		if start.Avatar == "" {
 			dkey := store.RoleProfileKey(d.ID)

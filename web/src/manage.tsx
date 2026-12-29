@@ -2019,7 +2019,7 @@ function BotCard({ a, defaultOpen }: { a: App; defaultOpen?: boolean }) {
     setColor(c);
     api.appColor(a.id, c).then(
       () => qc.invalidateQueries({ queryKey: ["apps"] }),
-      (e) => (setColor(was), toast(t("role.colour"), { error: true, description: errText(e) })),
+      (e) => (setColor(was), toast(t("bot.colour"), { error: true, description: errText(e) })),
     );
   };
   const sure = useSure(() => void revoke(qc, a.id, a.name));
@@ -2071,7 +2071,7 @@ function BotCard({ a, defaultOpen }: { a: App; defaultOpen?: boolean }) {
           </div>
         )}
         {canEdit && (
-          <Field label={t("role.colour")}>
+          <Field label={t("bot.colour")}>
             <ColorDots value={color || undefined} onChange={paint} />
           </Field>
         )}
@@ -2600,14 +2600,13 @@ function NewBot({ done }: { done: (id: string) => void }) {
   // Its face, picked (and cropped) before it is made: given to it as it is made.
   const [face, setFace] = useState<{ blob: Blob; url: string } | null>(null);
   const pick = useFacePick(async (b) => setFace((old) => (old && URL.revokeObjectURL(old.url), { blob: b, url: URL.createObjectURL(b) })));
-  // A decor card: its name, colour and picture filled in; the picture copied as it is made.
+  // A decor card supplies the name and picture. The Bot has its own colour.
   const decors = useRoles().filter(isDecor);
   const [decor, setDecor] = useState<Role | null>(null);
   const take = (id: string) => {
     const d = decors.find((r) => r.id === id) ?? null;
     setDecor(d);
     if (d?.agentName) setName(d.agentName);
-    setColor(d?.color ?? "");
   };
   const ready = !!name.trim();
   const make = async () => {
@@ -2643,7 +2642,7 @@ function NewBot({ done }: { done: (id: string) => void }) {
         <div className="px-2.5 pb-3">
           <input autoFocus={fine()} value={name} maxLength={32} placeholder={t("term.name")} aria-label={t("term.name")} onChange={(e) => setName(e.target.value)} className="no-ring g-field h-11.5 w-full min-w-0 rounded-[14px] px-3.5 text-base placeholder:text-ink-3" />
         </div>
-        <Field label={t("role.colour")}>
+        <Field label={t("bot.colour")}>
           <ColorDots value={color || undefined} onChange={setColor} />
         </Field>
         {decors.length > 0 && (

@@ -121,13 +121,13 @@ func TestRolePoolIdentity(t *testing.T) {
 	const roles = "/v1/internal/roles"
 	onlyNames(t, l, "Hina", "Sakura")
 	var role api.Role
-	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: "Review", Agent: api.AgentClaude, AgentName: "Hina", Color: "#7BD", Persona: "review changes"}}, &role)
+	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: "Review", Agent: api.AgentClaude, AgentName: "Hina", Persona: "review changes"}}, &role)
 	first := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
 	a := l.s.selfText(first)
-	if a.Name != "Hina" || a.Color != "#77bbdd" {
+	if a.Name != "Hina" || len(a.Color) != 7 || a.Color[0] != '#' {
 		t.Fatalf("from the role: %+v", a)
 	}
-	if !strings.Contains(a.Section("self"), `name="Hina" color="#77bbdd" role="Review"`) ||
+	if !strings.Contains(a.Section("self"), `name="Hina" color="`+a.Color+`" role="Review"`) ||
 		!strings.Contains(a.Section("role"), "<role name=\"Review\">\nreview changes\n</role>") {
 		t.Fatalf("initial prompt: %s %s", a.Section("self"), a.Section("role"))
 	}
@@ -139,19 +139,16 @@ func TestRolePoolIdentity(t *testing.T) {
 	}
 	// A draw skips the reserved name.
 	drawn := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude}))
-	if got := l.s.selfText(drawn); got.Name != "Sakura" {
+	got := l.s.selfText(drawn)
+	if got.Name != "Sakura" {
 		t.Fatalf("draw: %+v", got)
 	}
-	// Switching to a different template does not import its agent name or colour.
+	// Switching roles preserves the agent's name and assigned colour.
 	ref := "Write"
 	var other api.Role
-	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: ref, Agent: api.AgentClaude, AgentName: "Other", Color: "purple", Persona: "write docs"}}, &other)
-	l.want(200, "agent-in:"+first, "PATCH", roles+"/"+other.ID, api.RolePatch{Color: new(api.Color("#F0A"))}, &other)
-	if other.Color != "#ff00aa" || other.AgentName != "Other" {
-		t.Fatalf("edited role: %+v", other)
-	}
+	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: ref, Agent: api.AgentClaude, AgentName: "Other", Persona: "write docs"}}, &other)
 	l.want(200, "web", "PATCH", "/v1/internal/members/"+drawn, api.ProfilePatch{Role: &ref}, nil)
-	if now := l.s.selfText(drawn); now.Role != ref || now.Persona != "write docs" || now.Name != "Sakura" {
+	if now := l.s.selfText(drawn); now.Role != ref || now.Persona != "write docs" || now.Name != "Sakura" || now.Color != got.Color {
 		t.Fatalf("after role change: %+v", now)
 	}
 	l.want(200, "agent-in:"+first, "DELETE", roles+"/"+other.ID, nil, nil)

@@ -118,7 +118,7 @@ func (s *Server) makeBot(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, errColor)
 		return
 	}
-	// A decor card: its agentName, colour and picture, where the request says none.
+	// A decor card: its agentName and picture, where the request says none.
 	var face []byte
 	if req.Decor != "" {
 		d, err := s.decorBy(req.Decor)
@@ -127,7 +127,6 @@ func (s *Server) makeBot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Name = cmp.Or(strings.TrimSpace(req.Name), d.AgentName)
-		req.Color = cmp.Or(req.Color, api.Color(d.Color))
 		face, _, _, _ = s.st.Avatar(store.RoleProfileKey(d.ID))
 	}
 	if agent {

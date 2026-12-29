@@ -17,7 +17,6 @@ import { validLabel, validNick } from "./chat/channel/lib";
 import { choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort, type At } from "./chat/choices";
 import { CardEffortLine, CardRunsLine, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
 import { Choose } from "./choose";
-import { ColorDots } from "./colors";
 import { agentsQ } from "./data";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "./hues";
 import { t, useLang } from "./i18n";
@@ -311,7 +310,7 @@ function FolderTile({ path, cards, hueOf, small, open }: { path: string; cards: 
           <span
             aria-hidden
             className={cn("absolute inset-x-0 top-0", small ? "h-[35%]" : "h-[42%]")}
-            style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hueOf(`role:${first.id}`), first.color)} 22%, var(--paper))` }}
+            style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hueOf(`role:${first.id}`))} 22%, var(--paper))` }}
           />
         )}
         <span data-folder-faces="row" className="relative mb-auto flex">
@@ -576,7 +575,7 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
           role={role}
           agent={role.agent}
           avatar={role.avatar}
-          tint={cardTint(hue, role.color)}
+          tint={cardTint(hue)}
           runs={runs}
           intro={introOf(role.persona)}
           little={small}
@@ -905,14 +904,6 @@ function FolderLine({ value, folders, save, onChange }: { value: string; folders
   );
 }
 
-function ColourPick({ value, set }: { value: string; set: (color: string) => void }) {
-  return (
-    <Line label={t("role.colour")}>
-      <ColorDots value={value} onChange={set} />
-    </Line>
-  );
-}
-
 /** One role whole: each change saved as it is made, or static read-only when viewing a peer without
  *  admin. Its agent: one of the kinds, or none (不绑定: a generic card, no model nor effort). */
 function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role: Role; kinds: Agent[]; kindName: (k: Agent) => string; hue: number; node?: string; readOnly?: boolean; folders: string[] }) {
@@ -955,7 +946,7 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
   const pick = ({ model, ...p }: Draft) => patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
   const portrait = usePortrait(role.avatar, decor ? <Palette size={16} className="text-ink-3" /> : <Logo agent={role.agent} size={16} />, (avatar) => patch({ avatar }));
   const face = readOnly ? undefined : portrait.face;
-  const tint = cardTint(hue, role.color);
+  const tint = cardTint(hue);
   return (
     <Page
       tail={readOnly ? <span className="ml-auto text-xs text-ink-3">{t("role.readOnly")}</span> : undefined}
@@ -1024,7 +1015,6 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
       ) : decor ? (
         <>
           <ReservedName value={role.agentName ?? ""} save={saveAgentName} onChange={() => setNameErr("")} error={nameErr} />
-          <ColourPick value={role.color ?? ""} set={(color) => void patch({ color })} />
           <FolderLine value={role.folder ?? ""} folders={folders} save={(folder) => patch({ folder })} />
           {portrait.editor}
           <SureFoot label={t("role.decorDelete")} sure={t("role.deleteSure")} run={() => void remove()} />
@@ -1045,7 +1035,6 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
               set={pick}
             />
           )}
-          <ColourPick value={role.color ?? ""} set={(color) => void patch({ color })} />
           <FolderLine value={role.folder ?? ""} folders={folders} save={(folder) => patch({ folder })} />
           {portrait.editor}
           {/* A label kept from before a persona was asked for it shown too, to be cleared. */}
@@ -1086,7 +1075,7 @@ function AgentPick({ agent, kinds, kindName, set }: { agent: Agent; kinds: Agent
 }
 
 /** A new card: its reserved name, its agent (none: generic; else one this Iridium has) with its
- *  model (the agent's default ticked) and effort, its colour, its face; then its 设定, written or a
+ *  model (the agent's default ticked) and effort, its face; then its 设定, written or a
  *  host's taken (its name the label where none is typed), and its label (职位) once there is one;
  *  创建 makes it and opens it whole. */
 function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders }: { decor?: boolean; first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string; folder: string; folders: string[] }) {
@@ -1099,7 +1088,6 @@ function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders 
   // What it starts with (useDraft's Draft): the agent's own till one is picked.
   const [draft, setDraft] = useState<Draft>({});
   const { model = "", effort = "", preset = "", attach = "" } = draft;
-  const [color, setColor] = useState("");
   // Made inside a folder: in it. null: one typed that is no folder.
   const [folder, setFolder] = useState<string | null>(inFolder);
   const [preferred, setPreferred] = useState("");
@@ -1136,7 +1124,6 @@ function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders 
             agent: NO_AGENT,
             ...(avatar && { avatar }),
             ...(preferred.trim() && { agentName: preferred.trim() }),
-            ...(color && { color }),
             ...(folder && { folder }),
           }
         : {
@@ -1148,7 +1135,6 @@ function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders 
             ...(level && { effort: level }),
             ...(agent && preset && { preset }),
             ...(agent && attach && { attach }),
-            ...(color && { color }),
             ...(folder && { folder }),
             ...(persona.trim() ? { persona: persona.trim() } : {}),
           };
@@ -1162,7 +1148,7 @@ function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders 
     }
   };
   // Its face is its agent's mark till one is given: its colour the mark's.
-  const tint = cardTint(BRAND[agent] ?? 250, color);
+  const tint = cardTint(BRAND[agent] ?? 250);
   return (
     <Page
       card={
@@ -1202,7 +1188,6 @@ function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders 
           set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: pickedEffort(asked, p.model) } : {}) }))}
         />
       )}
-      <ColourPick value={color} set={setColor} />
       <FolderLine value={inFolder} folders={folders} onChange={setFolder} />
       {portrait.editor}
       {!decor && (

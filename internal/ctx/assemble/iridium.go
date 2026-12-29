@@ -108,7 +108,6 @@ func ComputersLine(person string, cs []Computer) string {
 
 // The changes a person made, as a <changed> tells them: why, and the section now where it has one.
 func ChangedName(name string) Changed { return Changed{Reason: prompts.Must("changed-name", name)} }
-func ChangedColor(c string) Changed   { return Changed{Reason: prompts.Must("changed-color", c)} }
 func ChangedModel(m string) Changed   { return Changed{Reason: prompts.Must("changed-model", m)} }
 func ChangedMode(m string) Changed    { return Changed{Reason: prompts.Must("changed-mode", m)} }
 func ChangedPersona(s Self) Changed {

@@ -220,7 +220,7 @@ test("handOf filters hidden non-role and far-role tombstones unless launched mor
 test("handOf excludes decor cards while including unbound behaviour role cards on the latest kind", () => {
   const cards = handOf(
     [
-      { id: "d1", kind: "decor", name: "", agent: "" as Agent, agentName: "Haruka", color: "#e22b30" },
+      { id: "d1", kind: "decor", name: "", agent: "" as Agent, agentName: "Haruka" },
       { id: "r-gen", name: "Architect", agent: "" as Agent, persona: "design carefully", used: 50 },
       role("r-bound", "claude", 10, "opus", "code"),
     ],
@@ -238,18 +238,18 @@ test("handOf excludes decor cards while including unbound behaviour role cards o
 });
 
 test("applyDecor overlays appearance without touching role, agent, model or effort", () => {
-  const roleCard: Role = { id: "r1", name: "Supervisor", agent: "claude", model: "opus", effort: "high", color: "#014b13", persona: "review" };
-  const decor: Role = { id: "d1", kind: "decor", name: "", agent: "" as Agent, agentName: "Haruka", color: "#e22b30", avatar: "/v1/internal/roles/d1/avatar" };
+  const roleCard: Role = { id: "r1", name: "Supervisor", agent: "claude", model: "opus", effort: "high", persona: "review" };
+  const decor: Role = { id: "d1", kind: "decor", name: "", agent: "" as Agent, agentName: "Haruka", avatar: "/v1/internal/roles/d1/avatar" };
   const src = { key: "role:r1", name: "Claude", agent: "claude" as const, role: roleCard, body: { role: "r1" } };
-  const picked = { ...src, body: { role: "r1", model: "sonnet", effort: "medium", nick: "Mina", color: "#014b13" } };
+  const picked = { ...src, body: { role: "r1", model: "sonnet", effort: "medium", nick: "Mina" } };
 
   const dressed = applyDecor(src, picked, decor);
   expect(dressed.decor?.id).toBe("d1");
-  expect(dressed.body).toEqual({ role: "r1", decor: "d1", model: "sonnet", effort: "medium", nick: "Haruka", color: "#e22b30" });
+  expect(dressed.body).toEqual({ role: "r1", decor: "d1", model: "sonnet", effort: "medium", nick: "Haruka" });
 
   const undressed = applyDecor(src, dressed, undefined, () => "Yuki");
   expect(undressed.decor).toBeUndefined();
-  expect(undressed.body).toEqual({ role: "r1", model: "sonnet", effort: "medium", nick: "Yuki", color: "#014b13" });
+  expect(undressed.body).toEqual({ role: "r1", model: "sonnet", effort: "medium", nick: "Yuki" });
 });
 
 test("handOf always binds a concrete fixed model (last used, else catalog default/first) onto recommended cards", () => {

@@ -10,11 +10,13 @@ import (
 func TestPalette(t *testing.T) {
 	var p Palette
 	used := map[api.Color]bool{"#44aa88": true}
-	for _, c := range api.Colors {
-		used[c] = true
-	}
 	var prev [3]float64
 	for i := range 24 {
+		// A sparse set has room for a full gap. Once crowded, only the
+		// gap from the preceding draw is guaranteed.
+		if i < len(api.Colors) {
+			used[api.Colors[i]] = true
+		}
 		c := p.Next("team", used)
 		if norm, ok := api.ParseColor(string(c)); !ok || c != norm || len(c) != 7 || c[0] != '#' {
 			t.Fatalf("draw %d: invalid tag %q", i, c)
@@ -27,16 +29,18 @@ func TestPalette(t *testing.T) {
 		if i > 0 && oklabDist(lab, prev) < 0.06 {
 			t.Fatalf("draw %d: %s too close to previous colour", i, c)
 		}
-		// With many tags the best of eight candidates may be closer than the target gap.
-		if i < 3 {
+		if i < len(api.Colors) {
 			for tag := range used {
 				other, _ := ColorToOKLab(tag)
 				if oklabDist(lab, other) < 0.06 {
 					t.Fatalf("draw %d: %s too close to %s", i, c, tag)
 				}
 			}
+			delete(used, api.Colors[i])
+		} else {
+			used[c] = true
 		}
-		used[c], prev = true, lab
+		prev = lab
 	}
 }
 

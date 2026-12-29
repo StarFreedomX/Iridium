@@ -15,7 +15,7 @@
 // nowhere; at most eight (five on a phone), the rest in the + panel. Fewer than three: a kind
 // shown again with another model till there are three (handOf). Each says its model and the
 // effort it starts at.
-// A card's colour is a role's own (Role.color), else its face's: a picture's main colour, an
+// A card's colour comes from its face: a picture's main colour, an
 // agent's mark's (hues.ts BRAND), else one its key gives; only nudged apart from one alike
 // (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { Dialog } from "@base-ui/react/dialog";
@@ -26,9 +26,8 @@ import { useQueries, useQuery } from "../../api/query";
 import { Check, ChevronLeft, Folder, Palette, Pencil, Plus, RefreshCw, Server, Shuffle, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
-import type { Agent, AgentChoices, ChannelMembers, Color, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
+import type { Agent, AgentChoices, ChannelMembers, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
-import { colorVar } from "../../colors";
 import { agentsAt, canUseAll, canUseHost, manages, useApps, useAppsAt, useHostAccess, useMe, readsNames } from "../../data";
 import { asDataURL, shrink } from "../../facepick";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
@@ -55,13 +54,13 @@ import { availableAgents } from "../../agentkinds";
 import { farAt, wakeOn } from "./invite";
 import { defaultFirst } from "./pick";
 import { joining } from "./joining";
-import { repick, setFocusPick, toggle, undeal, useDealt, useFocusPick, usePicks, withPickColor } from "./picks";
+import { repick, setFocusPick, toggle, undeal, useDealt, useFocusPick, usePicks } from "./picks";
 
 /** A card: what it shows, and who it brings in (a role, or a kind with its default model or, model
  *  set, with that one: its name). decor: a decoration card applied onto a picked card (appearance
- *  only: agentName, color, avatar; body.decor its id; never touches role/model/effort). generic:
+ *  only: agentName, avatar; body.decor its id; never touches role/model/effort). generic:
  *  a generic role card put on a card from the naming panel. */
-export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; decor?: Role; generic?: Role; manualColor?: Color; model?: string; sub?: string; node?: { id: string; name: string }; body: NewMember };
+export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; decor?: Role; generic?: Role; model?: string; sub?: string; node?: { id: string; name: string }; body: NewMember };
 
 /** An online linked node's roles and shared kinds offered to the empty channel's hand (by the IDs the channel's node gives it). */
 export type FarNodeHand = { id: string; name: string; roles: readonly Role[]; kinds: readonly Agent[] };
@@ -976,7 +975,7 @@ function keptNick(c: Card, p: Card) {
   if (nick && ![p.decor, p.generic, c.role].some((r) => r?.agentName?.trim().toLowerCase() === nick.toLowerCase())) return nick;
 }
 
-/** Overlay a decor card's appearance (agentName, color, avatar) onto picked card p without ever
+/** Overlay a decor card's appearance (agentName, avatar) onto picked card p without ever
  *  touching its role, agent, model, effort, preset or start key (kumo #1, #5, #11). Passing
  *  d = undefined removes the decor and restores the role's default appearance or a fresh draw. */
 export function applyDecor(
@@ -989,12 +988,12 @@ export function applyDecor(
   const nick = d
     ? d.agentName?.trim() || keptNick(c, p) || fresh?.()
     : c.role?.agentName?.trim() || fresh?.() || keptNick(c, p);
-  return withPickColor({
+  return {
     ...p,
     decor: d,
     name: d?.agentName?.trim() || c.name,
     body: { ...rest, ...(d ? { decor: d.id } : {}), ...(nick ? { nick } : {}) },
-  });
+  };
 }
 
 /** p, picked of the hand's card c, with generic card g put on (or decor card when g.kind === "decor"),
@@ -1014,13 +1013,13 @@ function wear(c: Card, p: Card, g: Role | undefined, fresh: () => string | undef
   }
   if (g) body.role = g.id;
   const nick = g ? g.agentName?.trim() || keptNick(c, p) || fresh() : fresh() || keptNick(c, p) || c.role?.agentName?.trim();
-  return withPickColor({
+  return {
     ...p,
     decor: undefined,
     generic: g,
     name: g?.agentName?.trim() || c.name,
     body: { ...body, ...(nick ? { nick } : {}) },
-  });
+  };
 }
 
 type ExitingCard = {
@@ -1932,7 +1931,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const lockCard = (as: Card): Card => {
     const pool = poolFor(as.node?.id ?? basePoolNode);
     const nick = as.body.nick || drawHandNick(pool, takenBy(as), as.role?.agentName);
-    return withPickColor(nick ? { ...as, body: { ...as.body, nick } } : as);
+    return nick ? { ...as, body: { ...as.body, nick } } : as;
   };
 
   /** Apply or toggle off decor card d on the currently focused picked card (left-side target). */
@@ -2119,7 +2118,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                   >
                     <div
                       style={{
-                        "--tint": cardTint(exiting.hue, exiting.card.body.color || exiting.card.decor?.color || exiting.card.role?.color),
+                        "--tint": cardTint(exiting.hue),
                         "--pop-from": "scale(0.9) translateY(12px)",
                         animation: "g-pop-out 180ms var(--ease-out) forwards",
                       } as CSSProperties}
@@ -2497,7 +2496,7 @@ export function CardKey({
           : entry && knownModel(entry.value)
             ? entry.name
             : (c.model && knownModel(c.model) ? c.model : (fallbackEntry?.name ?? ""));
-  // A decor card overlays appearance only (agentName, color, avatar), preserving the role's label
+  // A decor card overlays appearance only (agentName, avatar), preserving the role's label
   // (职位) and runtime config. A generic role card put on it replaces label/persona as before.
   const decor = pickedCard?.decor;
   const generic = pickedCard?.generic;
@@ -2530,7 +2529,6 @@ export function CardKey({
     const body: NewMember = {
       ...c.body,
       ...(pickedCard?.body.nick ? { nick: pickedCard.body.nick } : {}),
-      ...(pickedCard?.body.color ? { color: pickedCard.body.color } : {}),
       ...(pickedCard?.body.preset ? { preset: pickedCard.body.preset } : {}),
       ...(pickedCard?.body.attach ? { attach: pickedCard.body.attach } : {}),
       ...(decor ? { decor: decor.id } : {}),
@@ -2543,7 +2541,7 @@ export function CardKey({
       ...(level ? { effort: level } : {}),
       ...(cwdPlace ? { cwd: cwdPlace } : {}),
     };
-    return { ...c, decor, generic, manualColor: pickedCard?.manualColor, name: title, avatar: nextAvatar ?? avatar, body };
+    return { ...c, decor, generic, name: title, avatar: nextAvatar ?? avatar, body };
   };
   const setEffort = (level: string) => {
     setMine(level);
@@ -2670,10 +2668,7 @@ export function CardKey({
     : knownModel(model)
       ? model
       : (c.sub ?? "");
-  // Its own colour (picked colour, else decor colour, else Role.color), else its hue's.
-  const activeColor = pickedCard?.body.color || decor?.color || c.role?.color;
-  const tint = cardTint(hue, activeColor);
-  const dotBg = activeColor ? colorVar(activeColor) : tint;
+  const tint = cardTint(hue);
   return (
     // The card's press is a key over the whole of it, under its words (which let a pointer through
     // to it), so the avatar disc, ↻ and name, effort chip, and working-directory button sit cleanly above it.
@@ -2773,7 +2768,7 @@ export function CardKey({
               e.stopPropagation();
               onReroll?.();
             }}
-            style={{ backgroundColor: dotBg }}
+            style={{ backgroundColor: tint }}
             className={cn("g-press pointer-events-auto grid shrink-0 place-items-center rounded-full text-[#fff] shadow-[0_0_0_0.5px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/35", phone ? "size-4" : "size-5")}
           >
             <RefreshCw size={phone ? 9 : 11} strokeWidth={3} aria-hidden />
@@ -2901,7 +2896,7 @@ function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: stri
       {/* A node's roles are its own, not edited here. */}
       {!isFar(channel) && <button type="button" aria-label={t("hand.edit")} onPointerEnter={rolesBoardAhead} onPointerDown={rolesBoardAhead} onFocus={rolesBoardAhead} onClick={() => openRoles(near?.role?.id)} className={cn("g-press relative shrink-0 border-t border-edge whitespace-nowrap outline-none hover:text-ink", phone ? "h-9 text-[10.5px]" : "h-11 text-[12px]")}>
         <span className={cn("absolute inset-0 grid place-items-center transition-opacity duration-(--dur-2)", near ? "opacity-0" : "opacity-100")}>{t("hand.edit")}</span>
-        <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hue, near?.role?.color)} 22%, var(--paper))` }}>
+        <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hue)} 22%, var(--paper))` }}>
           {near && (
             <>
               <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]">
@@ -3023,7 +3018,7 @@ function DecorHandCard({ role, current, held, phone, onPick }: { role: Role; cur
       data-decor-card={role.id}
       onClick={onPick}
       title={own || t("role.decor")}
-      tint={cardTint(nameHue(role.id), role.color)}
+      tint={cardTint(nameHue(role.id))}
       on={current}
       held={held}
       phone={phone}
@@ -3111,7 +3106,7 @@ function GenericHandCard({ role, current, held, phone, onPick }: { role: Role; c
       data-generic={role.id}
       onClick={onPick}
       title={own || label || t("role.generic")}
-      tint={cardTint(nameHue(role.id), role.color)}
+      tint={cardTint(nameHue(role.id))}
       on={current}
       held={held}
       phone={phone}

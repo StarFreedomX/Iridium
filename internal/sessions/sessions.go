@@ -106,12 +106,10 @@ type Sessions interface {
 	Watch(f func(session.Notice))
 }
 
-// AgentPatch is what is changed of a session's agent (PatchAgent): its name ("": none), its
-// colour ("": none); nil, as it is.
+// AgentPatch updates an agent's name, role, persona or avatar where it runs.
 type AgentPatch struct {
-	Role  *string    `json:"role,omitempty"`
-	Name  *string    `json:"name,omitempty"`
-	Color *api.Color `json:"color,omitempty"`
+	Role *string `json:"role,omitempty"`
+	Name *string `json:"name,omitempty"`
 	// Persona: its persona, as kept (trimmed, at most api.PersonaMax); Avatar: its face.
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *Avatar `json:"avatar,omitempty"`

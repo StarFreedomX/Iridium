@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -913,11 +914,7 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		// computer; nothing of B's place (its session, workspace, channel). Its name and card are
 		// here, where it runs (docs/link.md).
 		start.UsedColors = o.UsedColors
-		if chKey := cmp.Or(o.ChannelID, o.Channel); chKey != "" {
-			start.ColorScope = app + "/" + chKey
-		} else {
-			start.ColorScope = app
-		}
+		start.ColorScope = agentcolor.LinkScope(app, o.ChannelID, o.Channel)
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
 		start.Caller, start.Workspace, start.Members, start.Node, start.Text = "", 0, nil, "", ""
 		host := caller{Identity: gate.HostIdentity}

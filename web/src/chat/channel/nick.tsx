@@ -25,7 +25,8 @@ import { Worded } from "../mention";
 import { fromSatori } from "../refs";
 import { ALL_AGENTS, ALL_MEMBERS, findMember, nickParts, plain, userOf, type AgentRow, type Author } from "./lib";
 import { CARD_POP } from "./profilecard";
-import { Marked, useAgentColor } from "../../colors";
+import { useAgentColor } from "../../agentcolor";
+import { Marked } from "../../marked";
 
 /** The channel's members as words may name them: its agents, its people and apps (person rows:
  *  their name as nick); names, all that an @ may name, the names of all among them; card, what a

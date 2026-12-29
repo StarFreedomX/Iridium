@@ -248,9 +248,9 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
     queryClient.setQueryData(choicesQ("claude", { channel: "c1" }).queryKey, claudeChoices);
     const role: Role = { id: "r1", name: "Supervisor", agent: "claude", model: "opus", effort: "high", persona: "Review carefully." };
     const decors: Role[] = [
-      { id: "d1", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Haruka", color: "#e22b30", folder: "765PRO" },
-      { id: "d2", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Chihaya", color: "#2743d2", folder: "765PRO" },
-      { id: "d3", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Miki", color: "#b4e04b" },
+      { id: "d1", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Haruka", folder: "765PRO" },
+      { id: "d2", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Chihaya", folder: "765PRO" },
+      { id: "d3", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Miki" },
     ];
     const added: { as: unknown; who?: string }[] = [];
 

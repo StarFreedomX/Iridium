@@ -583,9 +583,6 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 			return err
 		}
 	}
-	if !p.Color.Normalize() {
-		return errColor
-	}
 	var what []string
 	// Its own name (docs/channels.md "称呼").
 	name := p.Name
@@ -636,9 +633,6 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 			return err
 		}
 	}
-	if err := s.colorAgent(ctx, c, id, p.Color); err != nil {
-		return err
-	}
 	if p.Packs != nil {
 		if err := s.wearPacks(ident.AgentOf(s.self, id), *p.Packs); err != nil {
 			return err
@@ -674,27 +668,6 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 }
 
 var errColor = fmt.Errorf("%w: color: a preset, #rgb, #rrggbb, rgb(r,g,b) or \"\"", session.ErrBadRequest)
-
-// colorAgent gives session id's agent the colour color (nil: none asked; "" takes it off): its
-// session's colour tag, set as the list's row sets it (patchAs: who may, the list carried again;
-// where it runs: Sessions.PatchAgent; docs/channels.md "称呼"). Not a line in its channels (a
-// row's tag is none); its own change it is not told back (relay.Own), a person's it is
-// (<changed>).
-func (s *Server) colorAgent(ctx context.Context, c caller, id string, color *api.Color) error {
-	if color == nil {
-		return nil
-	}
-	if st, err := s.ss.State(id); err == nil && st.Color == *color {
-		return nil
-	}
-	if err := s.patchAs(ctx, c, id, api.SessionPatch{Color: color}); err != nil {
-		return err
-	}
-	if c.session == id {
-		s.relay.Own(id, "color")
-	}
-	return nil
-}
 
 // noteChannels are the channels a change to session id's agent's card is said in: in, if it
 // is one the agent is in; else the one c's agent works in, if the agent is there; else every
@@ -1084,9 +1057,6 @@ func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) rela
 func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
 	if !s.inPerson(c) {
 		return &access.Denied{What: "changing another person's card", Rule: "a person's card is their own to change"}
-	}
-	if p.Color != nil {
-		return fmt.Errorf("%w: color: an agent's alone", session.ErrBadRequest)
 	}
 	if p.Packs != nil {
 		return s.wearPacks(s.memberOf(c), *p.Packs)

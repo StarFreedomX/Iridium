@@ -8,7 +8,7 @@ package ledger
 // Session is a session's ledger: the system-prompt hash its process started with (BaseSystem),
 // that of the instructions told it since, still in its context (ToldUpdate), the persona
 // hash in its system prompt (BasePersona), what it was last told of itself, and how often it was
-// asked for a name and a colour.
+// asked for a name.
 type Session struct {
 	Dir string `json:"cwd,omitempty"`
 	// BaseSystem is the hash of the instruction sections in the session's process system prompt
@@ -28,11 +28,7 @@ type Session struct {
 	Model   string `json:"model,omitempty"`
 	Mode    string `json:"mode,omitempty"`
 	Persona string `json:"persona,omitempty"`
-	// Color: the colour it was last told it has ("" none); nil in a ledger of before an agent had
-	// one (what it knew is not known: no change told).
-	Color *string `json:"color,omitempty"`
-	// Calls: how many times it was called; NameAt: the call it was last asked for a name or a
-	// colour at (0 never; its nick's before 0.2.113).
+	// Calls: how many times it was called; NameAt: the call it was last asked for a name at (0 never; its nick's before 0.2.113).
 	Calls  int `json:"calls,omitempty"`
 	NameAt int `json:"nickAt,omitempty"`
 	// Notes: lines waiting for its next <iridium> (a plain @ that called no one).

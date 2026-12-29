@@ -61,14 +61,12 @@ type FaceInfo struct {
 // ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
 // Avatar: an image (a data: URL or
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
-// Role: copy a role's label and persona without renaming the agent. Color: its session's
-// colour tag, set as the list's row sets it (SessionPatch.Color).
+// Role: copy a role's label and persona without renaming the agent.
 type ProfilePatch struct {
 	Name    *string `json:"name,omitempty"`
 	Role    *string `json:"role,omitempty"`
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *string `json:"avatar,omitempty"`
-	Color   *Color  `json:"color,omitempty"`
 	// Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
 	// or an agent's alone.
 	Packs *[]string `json:"packs,omitempty"`
@@ -199,7 +197,7 @@ type MemberCard struct {
 }
 
 // RoleKind distinguishes a role card (behaviour + optional runtime preset + optional default
-// appearance) from a decoration card (appearance only: agentName, color, avatar, folder).
+// appearance) from a decoration card (appearance only: agentName, avatar, folder).
 type RoleKind string
 
 const (
@@ -211,8 +209,8 @@ const (
 // card, Kind "decor" is a decoration card (appearance only, overlayable onto any model or role
 // card at start). On a role card, Name is its label (职位: one line, at most 32 characters, may be
 // empty; cards may share one), Agent/Model/Effort/Preset/Attach its optional runtime preset
-// (Agent "": generic role card), Persona its behaviour prompt, and AgentName/Color/Avatar its
-// optional default appearance. On a decor card, only AgentName, Color, Avatar and Folder are kept.
+// (Agent "": generic role card), Persona its behaviour prompt, and AgentName/Avatar its
+// optional default appearance. On a decor card, only AgentName, Avatar and Folder are kept.
 // Used: when the caller last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
 type Role struct {
 	ID        string   `json:"id"`
@@ -225,7 +223,6 @@ type Role struct {
 	Effort    string   `json:"effort,omitempty"`
 	Preset    string   `json:"preset,omitempty"`
 	Attach    string   `json:"attach,omitempty"`
-	Color     Color    `json:"color,omitempty"`
 	Folder    string   `json:"folder,omitempty"`
 	Persona   string   `json:"persona,omitempty"`
 	Avatar    string   `json:"avatar,omitempty"`
@@ -267,7 +264,6 @@ type RolePatch struct {
 	Effort    *string   `json:"effort,omitempty"`
 	Preset    *string   `json:"preset,omitempty"`
 	Attach    *string   `json:"attach,omitempty"`
-	Color     *Color    `json:"color,omitempty"`
 	Folder    *string   `json:"folder,omitempty"`
 	Persona   *string   `json:"persona,omitempty"`
 	Avatar    *string   `json:"avatar,omitempty"`

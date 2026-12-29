@@ -124,7 +124,7 @@ type Session struct {
 	// Never of one whose computer is not connected, nor while its agent works.
 	Gone      bool  `json:"gone,omitempty"`
 	Workspace int64 `json:"workspace,omitempty"` // 0: none
-	// Color: the colour tag it was given in its menu, if any.
+	// Color: a channel's tag or an agent's assigned colour.
 	Color Color `json:"color,omitempty"`
 	// Order: the key it was dragged to in the list (ms, as UpdatedAt), sorted by in place of
 	// UpdatedAt; 0 none.
@@ -689,13 +689,12 @@ type NewSession struct {
 	// Role: start it as this role (its id or name): the role's agent, model, effort (while its
 	// model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
 	// those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-	// agent's own. Decor: overlay this decoration card's appearance (agentName, color, avatar) over
-	// the role's without altering its label, persona or runtime settings. Nick, Color, Persona,
+	// agent's own. Decor: overlay this decoration card's appearance (agentName, avatar) over
+	// the role's without altering its label, persona or runtime settings. Nick, Persona,
 	// Avatar: explicit overrides over both.
 	Role    string `json:"role,omitempty"`
 	Decor   string `json:"decor,omitempty"`
 	Nick    string `json:"nick,omitempty"`
-	Color   Color  `json:"color,omitempty"`
 	Persona string `json:"persona,omitempty"`
 	Avatar  string `json:"avatar,omitempty"`
 	// Name: the name channel.create gives it (its data.name), for one an agent starts to be

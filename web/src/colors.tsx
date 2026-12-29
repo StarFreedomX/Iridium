@@ -1,23 +1,15 @@
-// Colour tags (the user, 2026-11-06): at the foot of a session's or a folder's menu, a row of
-// presets and a colour wheel (TagDots); one press tags it, a press on its own colour takes the tag off. A session's
-// is a highlighter's stroke over its name (Marked), a folder's tints the folder. Kept by the
-// daemon: a session's on its row (Session.color), a folder's on its mark in the carried "guilds".
-// An agent's colour is its session's tag (kumo, 2026-12-08): the stroke over its name wherever a
-// channel shows it, the dots at the foot of its face's menu, so that agents of one model are told
-// apart.
+// Colour tags for channels and folders, and the shared preset and custom colour picker.
 import { Menu } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
 import type { CSSProperties } from "react";
-import type { Color, Session, SessionState } from "./api/types.gen";
+import type { Color, Session } from "./api/types.gen";
 import { ColorPicker, spectrum } from "./colorwheel";
 import { colorsOf, NO_GUILDS, useGuilds, type FolderColors } from "./guilds";
 import { t } from "./i18n";
 import { patchSessions } from "./pending";
-import { useRowField, useCarriedPick } from "./store";
 import { COLORS, colorVar, inkOn, isPreset } from "./tagcolor";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
-import { isAgent, localSession, recordID, recordOf } from "./who";
 
 export { COLORS, colorVar };
 export { Marked } from "./marked";
@@ -29,21 +21,10 @@ export const useFolderColors = (): FolderColors => colorsOf(useGuilds() ?? NO_GU
 /** A colour tag and how to set it ("" takes it off). */
 export type Tags = { value?: Color; set: (c: Color | "") => void };
 
-/** A session's colour tag, set from its menu (pending.ts: drawn at once); a guest's of a channel it
- *  is in (an archived one's none); another Iridium's set there. An agent's is its session's. */
+/** Only channel rows have editable colour tags. */
 export function sessionTags(s: Session, full = true): Tags | undefined {
-  if (!full && s.archived) return undefined;
+  if (!s.channel || (!full && s.archived)) return undefined;
   return { value: s.color, set: (c) => void patchSessions(s.id, { color: c as Color }).catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
-}
-
-/** An agent's colour: its session's tag as the list has it (a change drawn at once), or from its
- *  live session state when the list has no row for it or the session runs on another node (a far:
- *  session, a guest's view, or another Iridium's agent). A person, nothing, none. */
-export function useAgentColor(a: { session: string; member: string; node?: string; person?: boolean } | undefined): Color | undefined {
-  const here = a && !a.person ? localSession(a) : undefined;
-  const color = useRowField(here, (row) => row && (row.color ?? ""));
-  const id = a && !a.person ? (here ?? (a.member && isAgent(a.member) ? recordOf(a) : a.node && a.session ? recordID(a.session, a.node) : null)) : null;
-  return useCarriedPick<SessionState, Color | undefined>(id ? "session:" + id : null, (st) => (color !== undefined && !st?.node ? color : st?.color) || undefined);
 }
 
 const DOT_KEY = "group/tag relative grid min-w-0 flex-1 cursor-pointer place-items-center rounded-md select-none outline-none data-highlighted:bg-fill focus-visible:after:absolute focus-visible:after:bottom-0 focus-visible:after:h-0.5 focus-visible:after:w-4 focus-visible:after:rounded-full focus-visible:after:bg-ink";

@@ -1,23 +1,18 @@
-// Picked cards above the composer. The dot edits the colour, the name edits the nickname.
-import { Popover } from "@base-ui/react/popover";
+// Picked cards above the composer. Press a name to edit the nickname.
 import { useState } from "react";
-import type { Color } from "../../api/types.gen";
-import { ColorDots } from "../../colors";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t } from "../../i18n";
 import { toast } from "../../toast";
-import { cn, PHONE, PopSurface, useMedia } from "../../ui";
+import { cn, PHONE, useMedia } from "../../ui";
 import type { Card } from "./hand";
 import { validNick } from "./lib";
-import { repick, setFocusPick, useFocusPick, withPickColor } from "./picks";
+import { repick, setFocusPick, useFocusPick } from "./picks";
 
 function PickChip({ channel, card, hue, focused }: { channel: string; card: Card; hue: number; focused: boolean }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [colorOpen, setColorOpen] = useState(false);
   const nick = card.body.nick ?? "";
-  const color = card.body.color || card.decor?.color || card.role?.color;
-  const tint = cardTint(hue, color);
+  const tint = cardTint(hue);
 
   const startEdit = () => {
     setDraft(nick);
@@ -38,11 +33,7 @@ function PickChip({ channel, card, hue, focused }: { channel: string; card: Card
     repick(channel, { ...card, body: nextBody });
   };
 
-  const setColor = (c: Color) => {
-    repick(channel, withPickColor({ ...card, manualColor: c || undefined }));
-  };
-
-  const active = editing || colorOpen || focused;
+  const active = editing || focused;
   return (
     <div
       data-hand-chip={card.key}
@@ -53,20 +44,7 @@ function PickChip({ channel, card, hue, focused }: { channel: string; card: Card
         active ? "g-picked" : "hover:g-picked focus-within:g-picked",
       )}
     >
-      <Popover.Root open={colorOpen} onOpenChange={setColorOpen}>
-        <Popover.Trigger
-          type="button"
-          data-hand-chip-color=""
-          aria-label={`${card.name} · ${t("hand.pickColor")}`}
-          title={t("hand.pickColor")}
-          className="g-press grid size-4.5 shrink-0 cursor-pointer place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
-        >
-          <span className="size-2.5 rounded-full ring-1 ring-black/15 dark:ring-white/20" style={{ background: tint }} />
-        </Popover.Trigger>
-        <PopSurface side="top" align="start" sideOffset={8} className="p-2">
-          <ColorDots value={color} onChange={setColor} />
-        </PopSurface>
-      </Popover.Root>
+      <span aria-hidden className="ml-1 size-2.5 shrink-0 rounded-full ring-1 ring-black/15 dark:ring-white/20" style={{ background: tint }} />
       {nick || editing ? (
         <>
           <button

@@ -142,7 +142,7 @@ export interface Session {
   gone?: boolean;
   workspace?: number /* int64 */; // 0: none
   /**
-   * Color: the colour tag it was given in its menu, if any.
+   * Color: a channel's tag or an agent's assigned colour.
    */
   color?: Color;
   /**
@@ -772,14 +772,13 @@ export interface NewSession {
    * Role: start it as this role (its id or name): the role's agent, model, effort (while its
    * model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
    * those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-   * agent's own. Decor: overlay this decoration card's appearance (agentName, color, avatar) over
-   * the role's without altering its label, persona or runtime settings. Nick, Color, Persona,
+   * agent's own. Decor: overlay this decoration card's appearance (agentName, avatar) over
+   * the role's without altering its label, persona or runtime settings. Nick, Persona,
    * Avatar: explicit overrides over both.
    */
   role?: string;
   decor?: string;
   nick?: string;
-  color?: Color;
   persona?: string;
   avatar?: string;
 }
@@ -1586,8 +1585,8 @@ export interface Invite {
 export interface NewApp {
   name: string;
   /**
-   * Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose agentName,
-   * colour and picture it is made with, copied once; Name and Color said win over the card's.
+   * Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose name and
+   * picture are copied once. An explicit Name takes precedence.
    */
   color?: Color;
   decor?: string;
@@ -2557,11 +2556,10 @@ export interface NewMember {
   preset?: string;
   attach?: string;
   nick?: string;
-  color?: Color;
   on?: Trigger[];
   /**
    * Role: start it as this role (its id or name), as NewSession.Role. Decor: overlay this
-   * decoration card's appearance (agentName, color, avatar). Persona, Avatar: its card
+   * decoration card's appearance (agentName, avatar). Persona, Avatar: its card
    * (ProfilePatch).
    */
   role?: string;
@@ -3389,8 +3387,7 @@ export interface GuildOrder {
 }
 /**
  * SessionPatch changes what lies over a session; a field left out stays. Name "" takes the name
- * off. Workspace moves it (0: none), and it is never moved by discovery again. Color "" takes the
- * colour tag off. ByAgent: Name is the session's agent's (ir rename from a session), which does
+ * off. Workspace moves it (0: none), and it is never moved by discovery again. Color applies only to channels ("" clears the tag). ByAgent: Name is the session's agent's (ir rename from a session), which does
  * not replace a name the user gave (409) and is cleaned as a title line is. Order: the key it was
  * dragged to among those beside it (Session.Order); 0 takes it off. Archived archives (or brings
  * back) the sessions hung under it too, all the way down. Detach takes it out from under its
@@ -4394,15 +4391,13 @@ export interface FaceInfo {
  * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
  * Avatar: an image (a data: URL or
  * base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
- * Role: copy a role's label and persona without renaming the agent. Color: its session's
- * colour tag, set as the list's row sets it (SessionPatch.Color).
+ * Role: copy a role's label and persona without renaming the agent.
  */
 export interface ProfilePatch {
   name?: string;
   role?: string;
   persona?: string;
   avatar?: string;
-  color?: Color;
   /**
    * Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
    * or an agent's alone.
@@ -4554,7 +4549,7 @@ export interface MemberCard extends Profile {
 }
 /**
  * RoleKind distinguishes a role card (behaviour + optional runtime preset + optional default
- * appearance) from a decoration card (appearance only: agentName, color, avatar, folder).
+ * appearance) from a decoration card (appearance only: agentName, avatar, folder).
  */
 export const RoleKindRole = "role";
 export const RoleKindDecor = "decor";
@@ -4564,8 +4559,8 @@ export type RoleKind = typeof RoleKindRole | typeof RoleKindDecor;
  * card, Kind "decor" is a decoration card (appearance only, overlayable onto any model or role
  * card at start). On a role card, Name is its label (职位: one line, at most 32 characters, may be
  * empty; cards may share one), Agent/Model/Effort/Preset/Attach its optional runtime preset
- * (Agent "": generic role card), Persona its behaviour prompt, and AgentName/Color/Avatar its
- * optional default appearance. On a decor card, only AgentName, Color, Avatar and Folder are kept.
+ * (Agent "": generic role card), Persona its behaviour prompt, and AgentName/Avatar its
+ * optional default appearance. On a decor card, only AgentName, Avatar and Folder are kept.
  * Used: when the caller last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
  */
 export interface Role {
@@ -4579,7 +4574,6 @@ export interface Role {
   effort?: string;
   preset?: string;
   attach?: string;
-  color?: Color;
   folder?: string;
   persona?: string;
   avatar?: string;
@@ -4623,7 +4617,6 @@ export interface RolePatch {
   effort?: string;
   preset?: string;
   attach?: string;
-  color?: Color;
   folder?: string;
   persona?: string;
   avatar?: string;

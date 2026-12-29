@@ -30,7 +30,8 @@ import { getCarried, rowIn, setCarried, useCarried, useConfirms, useList, useLis
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
 import { agentName, cn, PHONE, PopSurface, ServerFace, useEver, useMedia } from "../../ui";
-import { Marked, useAgentColor } from "../../colors";
+import { useAgentColor } from "../../agentcolor";
+import { Marked } from "../../marked";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
 import { placeDropped, procDropped } from "../at";

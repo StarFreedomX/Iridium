@@ -1,4 +1,4 @@
-// Roles (docs/channels.md "角色"; kumo, 2026-11-16): a card (name, persona, face, its colour) kept
+// Roles (docs/channels.md "角色"; kumo, 2026-11-16): a card (name, persona, face) kept
 // with an agent, a model, an effort, dsh's mode and a start key (UltraCode; kumo, 2026-12-08), to
 // start sessions as; each start may pick another. What every place that shows them shares: the
 // list, one's face, its line ("DeepSeek · Flash · 高"), its card, and what a start as one sends.
@@ -191,13 +191,13 @@ export async function saveAsRole(session: string, over?: string): Promise<Role |
   }
 }
 
-/** Whether a card is a decoration card (appearance only: agentName, color, avatar, folder). */
+/** Whether a card is a decoration card (appearance only: agentName, avatar, folder). */
 export const isDecor = (r: Pick<Role, "kind">): boolean => r.kind === "decor";
 
 /** Whether a card is a role card (behaviour + optional runtime preset + optional default appearance). */
 export const isRoleCard = (r: Pick<Role, "kind">): boolean => r.kind !== "decor";
 
-/** 存为装饰: copy a session's appearance (colour, avatar) into a new decoration card. */
+/** 存为装饰: copy a session's appearance into a new decoration card. */
 export async function saveAsDecor(session: string): Promise<Role | undefined> {
   try {
     const r = await api.roleOf(session, undefined, "decor");

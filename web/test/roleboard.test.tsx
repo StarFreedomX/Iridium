@@ -474,7 +474,7 @@ test("decor cards stack directly below role cards on the same page (no tab toggl
   choices();
   queryClient.setQueryData(["roles", 0], [
     ...roles,
-    { id: "d1", kind: "decor", name: "", agent: "", agentName: "Haruka", color: "#e22b30", folder: "765PRO" },
+    { id: "d1", kind: "decor", name: "", agent: "", agentName: "Haruka", folder: "765PRO" },
   ] as Role[]);
   const made = vi.spyOn(api, "newRole").mockImplementation(async (r) => ({ ...r, id: "d2" }) as Role);
   const host = draw(<RoleBoard />);

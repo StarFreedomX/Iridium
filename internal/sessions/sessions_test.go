@@ -195,19 +195,21 @@ func (p peer) Choices(ctx context.Context, login string) (api.AgentChoices, erro
 func (p peer) PeerSessions(context.Context) ([]api.Session, error)    { return nil, nil }
 func (p peer) PeerUsage(context.Context, UsageAsk) (api.Usage, error) { return api.Usage{}, nil }
 func (p peer) PeerQuota(context.Context, int) (api.Quota, error)      { return api.Quota{}, nil }
-func (p peer) PeerSync(context.Context, bool) error                                 { return nil }
-func (p peer) PeerGitHub(context.Context, string, bool) (api.GitHubPeer, error)     { return api.GitHubPeer{}, nil }
-func (p peer) Decline(context.Context, int64) error                   { return nil }
-func (p peer) From(_ string, c session.Call) string                   { return session.FromLogin("app", c.Who, "link") }
-func (p peer) Ir() string                                             { return "l1" }
+func (p peer) PeerSync(context.Context, bool) error                   { return nil }
+func (p peer) PeerGitHub(context.Context, string, bool) (api.GitHubPeer, error) {
+	return api.GitHubPeer{}, nil
+}
+func (p peer) Decline(context.Context, int64) error { return nil }
+func (p peer) From(_ string, c session.Call) string { return session.FromLogin("app", c.Who, "link") }
+func (p peer) Ir() string                           { return "l1" }
 func (p peer) Greeted(h Hello) error {
 	if p.greeted != nil {
 		p.greeted <- h
 	}
 	return nil
 }
-func (p peer) Reports(id, turn string) string { return "" }
-func (p peer) Embed(_, text string) string    { return text }
+func (p peer) Reports(id, turn string) string                              { return "" }
+func (p peer) Embed(_, text string) string                                 { return text }
 func (p peer) EmbedSaid(_ context.Context, _, text string) (string, error) { return text, nil }
 func (p peer) AskFor(id, request string) string {
 	if request == "r-theirs" {
@@ -347,16 +349,16 @@ func TestRemote(t *testing.T) {
 	if _, err := r.AskApproval(ctx, id, "x"); !errors.Is(err, session.ErrBadRequest) {
 		t.Fatalf("approval asked from afar: %v", err)
 	}
-	// Its name and colour: changed there (PatchAgent), its state told again at once; not of a
+	// Its name: changed there (PatchAgent), its state told again at once; not of a
 	// session not run for it.
-	name, color := "Kai", api.Color("red")
+	name := "Kai"
 	if err := rm.PatchAgent(ctx, "s2", AgentPatch{Name: &name}); !errors.Is(err, session.ErrNotFound) {
 		t.Fatalf("patched not its: %v", err)
 	}
-	if err := rm.PatchAgent(ctx, id, AgentPatch{Name: &name, Color: &color}); err != nil {
+	if err := rm.PatchAgent(ctx, id, AgentPatch{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
-	if got := local.patched; got.Name == nil || *got.Name != "Kai" || got.Color == nil || *got.Color != "red" {
+	if got := local.patched; got.Name == nil || *got.Name != "Kai" {
 		t.Fatalf("patched: %+v", got)
 	}
 	mu.Lock()

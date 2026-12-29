@@ -351,7 +351,7 @@ export function RoleConfirm({
   const activePreset = draft.preset !== undefined ? draft.preset : (role.preset ?? "");
   const activeAttach = draft.attach !== undefined ? draft.attach : (role.attach ?? "");
   const shown = picked(role, { model: activeModel || undefined, effort: activeEffort || undefined, preset: activePreset || undefined, attach: activeAttach || undefined });
-  const faceRole = decor ? { ...role, avatar: decor.avatar || role.avatar, color: decor.color || role.color } : role;
+  const faceRole = decor ? { ...role, avatar: decor.avatar || role.avatar } : role;
   const shownTitle = decor?.agentName?.trim() || roleCalled(role);
 
   if (pickingCard) {

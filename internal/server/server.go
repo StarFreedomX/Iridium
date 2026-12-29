@@ -21,10 +21,10 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/colorseq"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
@@ -144,10 +144,10 @@ type Server struct {
 	logf func(string, ...any)
 	// packs are the appearance packs (packs.go); packsMu: the state "packs" worked out one at a
 	// time; packPuts: one import or deletion at a time.
-	packs    *packs.Shelf
-	packsMu  sync.Mutex
-	packPuts sync.Mutex
-	colors   colorseq.Palette
+	packs       *packs.Shelf
+	packsMu     sync.Mutex
+	packPuts    sync.Mutex
+	agentColors *agentcolor.Service
 	// ConfigPath is where PUT /v1/internal/public saves public.origin; "" saves it nowhere.
 	ConfigPath string
 	// Updater, if set, serves /v1/internal/update and carries the state "update".
@@ -298,7 +298,7 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 		logf = log.Printf
 	}
 	parts := laps.New()
-	s := &Server{linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(), logf: logf, terms: term.NewRegistry(), sideUrgent: make(chan struct{}, 1)}
+	s := &Server{linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(), agentColors: agentcolor.New(m.Store()), logf: logf, terms: term.NewRegistry(), sideUrgent: make(chan struct{}, 1)}
 	s.watching.onChange = func() { s.unreadSoon() }
 	s.self = s.st.Node()
 	s.used.Store(time.Now().UnixMilli())
@@ -411,6 +411,11 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 		c := card.caller
 		if err := s.carded(c, id, req, card.role, card.decor); err != nil {
 			return nil, err
+		}
+		if req.ForChannel {
+			if err := s.agentColors.AssignNew(id, cmp.Or(req.ColorScope, req.JoinTo), req.UsedColors); err != nil {
+				return nil, err
+			}
 		}
 		// Started for a channel: known as its member before it is first listed (joiningTo).
 		if req.JoinTo != "" {
@@ -772,7 +777,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		by = st.Session.ID
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
-		Role: req.Role, Decor: req.Decor, Persona: req.Persona, Avatar: req.Avatar, Color: req.Color, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
+		Role: req.Role, Decor: req.Decor, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
 	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
 		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
 			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}

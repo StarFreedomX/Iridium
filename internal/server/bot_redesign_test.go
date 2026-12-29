@@ -361,21 +361,20 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	}
 }
 
-// A Bot's colour: made with one, from a decor card (its agentName, colour and picture, what the
-// request says winning), changed by PUT …/color, gone with the Bot.
+// A decor card supplies the Bot's name and avatar. The Bot keeps its own editable colour.
 func TestBotColorAndDecor(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	pic := botTestPNG(color.RGBA{R: 30, G: 90, B: 200, A: 255})
 	var decor api.Role
 	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{
-		Kind: api.RoleKindDecor, AgentName: "Kobayashi", Color: "blue",
+		Kind: api.RoleKindDecor, AgentName: "Kobayashi",
 		Avatar: "data:image/png;base64," + base64.StdEncoding.EncodeToString(pic),
 	}}, &decor)
 
 	var made api.App
 	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Decor: decor.ID}, &made)
-	if made.Name != "Kobayashi" || made.Color != "blue" || made.Avatar == "" {
+	if made.Name != "Kobayashi" || made.Color != "" || made.Avatar == "" {
 		t.Fatalf("Bot from a decor card: %+v", made)
 	}
 	if img, _ := l.s.gate().AvatarOf(made.ID); img == nil {
@@ -385,7 +384,7 @@ func TestBotColorAndDecor(t *testing.T) {
 	var other api.App
 	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Tohru", Color: "red", Decor: decor.ID}, &other)
 	if other.Name != "Tohru" || other.Color != "red" {
-		t.Fatalf("name and colour said lose to the card's: %+v", other)
+		t.Fatalf("explicit Bot name or colour lost: %+v", other)
 	}
 	l.want(400, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Kanna", Color: "nope"}, nil)
 

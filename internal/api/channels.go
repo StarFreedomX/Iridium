@@ -117,7 +117,6 @@ type NewMember struct {
 	Preset  string    `json:"preset,omitempty"`
 	Attach  string    `json:"attach,omitempty"`
 	Nick    string    `json:"nick,omitempty"`
-	Color   Color     `json:"color,omitempty"`
 	On      []Trigger `json:"on,omitempty"`
 	// App, Login: Node and Agent as the server settles them (agent "link", an agent another
 	// Iridium runs: that Iridium as an app here, and the login it shares); never sent.
@@ -126,7 +125,7 @@ type NewMember struct {
 	// FromArchive marks an old nickname, never a choice by the caller.
 	FromArchive bool `json:"-"`
 	// Role: start it as this role (its id or name), as NewSession.Role. Decor: overlay this
-	// decoration card's appearance (agentName, color, avatar). Persona, Avatar: its card
+	// decoration card's appearance (agentName, avatar). Persona, Avatar: its card
 	// (ProfilePatch).
 	Role    string `json:"role,omitempty"`
 	Decor   string `json:"decor,omitempty"`

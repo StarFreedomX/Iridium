@@ -14,15 +14,16 @@ import { AtSign, Box, Check, ChevronRight, CircleStop, Contact, FoldVertical, Ma
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
-import type { ChannelMembers, Color, Profile, ProfilePatch, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
+import type { ChannelMembers, Profile, ProfilePatch, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
 import { CardHead, MainKey, SecondKey } from "../../card";
 import { WorkingDirectory } from "../../directory";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
-import { getCarried, rowIn, setCarried, useCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
+import { getCarried, rowIn, useCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
-import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
+import { useAgentColor } from "../../agentcolor";
+import { Marked } from "../../marked";
 import { sameRole, saveAsRole, useRoles } from "../../roles";
 import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, Switch, Tip, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
@@ -730,12 +731,6 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
   const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: far ? 0 : mode.modes.length, busy: can.stop && (BUSY.has(s.status) || !!s.background), session: !!view, keep: !a.person, approve: (s.agent || a.agent) === "claude" });
-  // Its colour at the foot (kumo, 2026-12-08): its session's tag, the dots of its row's menu
-  // (colors.tsx), for one of the channel's people, a guest too (guestPatch); a node's agent's set
-  // there, its node deciding (agentTags). One run elsewhere for this one: kept there, set through
-  // this one (its state says it).
-  const listed = useListRow(far || s.node ? undefined : localSession(a));
-  const tags = !may ? undefined : far ? agentTags(far, s) : listed ? sessionTags(listed) : agentTags(a.session, s);
   const quotaAt: UsageAt = s.node || a.node ? { session: sid } : {};
   return (
     <>
@@ -749,34 +744,12 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
           using={[s.model, s.pick, modelView(s).name]}
           usage={can.usage}
           done={done}
-          sep={list.length > 0 || !!tags}
+          sep={list.length > 0}
         />
       )}
       {list.map((x, i) => draw[x.key](i, x.disabled))}
-      {tags && <TagDots tags={tags} i={list.length} />}
     </>
   );
-}
-
-/** The colour tag of an agent the list has no row of (a node's agent, "<node>/<session>"; one a
- *  guest is shown): set on its session (PATCH), done there for a node's; its state drawn with it
- *  at once, as it was again where it is refused. */
-function agentTags(id: string, s: LiveSession): Tags {
-  const key = `session:${id}`;
-  return {
-    value: s.color,
-    set: (c) => {
-      const was = getCarried<LiveSession>(key);
-      if (was) setCarried(key, { ...was, color: (c || undefined) as Color | undefined });
-      void api
-        .patch(id, { color: c as Color }, false)
-        .then(() => isFar(id) && nodeStateAhead(id, true))
-        .catch((e) => {
-          if (was) setCarried(key, was);
-          toast(t("err.action"), { error: true, description: errText(e) });
-        });
-    },
-  };
 }
 
 /** The sessions archiving session id archives too: those it started that hang under it (its ir
