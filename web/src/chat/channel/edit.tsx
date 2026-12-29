@@ -4,6 +4,7 @@
 // the popover: persona.tsx), its face, its background; saving templates and appearances. A channel's: its name in place of the nick, its face apart from its agents' (kumo,
 // 2026-11-16). Each is saved as it is changed. The face itself changes the face (docs/前端设计规范.md "点头像就是换头像"): a picture
 // chosen, cropped round as this panel's own avatar is (profile.tsx Crop).
+import { hasInstructions, hasPortrait } from "./savecards";
 import { isFar } from "../../node";
 import { WorkingDirectory } from "../../directory";
 import { useQueryClient } from "@tanstack/react-query";
@@ -52,7 +53,12 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
   const pq = profileQ(channel, agent);
   const key = pq.queryKey;
   // An agent's: its card, which its face opened, there from the first frame (gate.ts prefetchEdit).
-  const q = useQuery({ ...pq, staleTime: 0, initialData: agent ? () => qc.getQueryData<Profile>(cardQ(agentOfRecord(agent)).queryKey) : undefined, initialDataUpdatedAt: agent ? () => qc.getQueryState(cardQ(agentOfRecord(agent)).queryKey)?.dataUpdatedAt : undefined });
+  const q = useQuery({
+    ...pq,
+    staleTime: 0,
+    initialData: agent ? () => qc.getQueryData<Profile>(cardQ(agentOfRecord(agent)).queryKey) : undefined,
+    initialDataUpdatedAt: agent ? () => qc.getQueryState(cardQ(agentOfRecord(agent)).queryKey)?.dataUpdatedAt : undefined,
+  });
   useAgain("cards", key);
   const p = q.data;
   const row = rowIn(useList(), agent ?? channel);
@@ -121,7 +127,12 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
               <FaceGlow seed={face} who={agent && agentOfRecord(agent)} />
             </span>
             <Tip label={t("profile.avatarChange")}>
-              <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-face bg-paper">
+              <button
+                type="button"
+                aria-label={t("profile.avatarChange")}
+                onClick={() => file.current?.click()}
+                className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-face bg-paper"
+              >
                 <span data-glow-face="" className="relative grid size-14 place-items-center rounded-face g-disc">
                   <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
                   <FaceChangeOver size={56} />
@@ -153,8 +164,8 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
             set={(v) => save({ avatar: v })}
             upload={chosen}
           />
-          {session&&p?.persona?.trim()&&<SaveCardRow session={session} />}
-          {session&&(p?.face?.from==="own"||p?.face?.from==="appearance")&&<SaveCardRow session={session} appearance/>}
+          {session && hasInstructions(p) && <SaveCardRow session={session} />}
+          {session && hasPortrait(p) && <SaveCardRow session={session} appearance />}
           {session && <OnSection channel={channel} session={session} />}
         </>
       )}
@@ -165,30 +176,34 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
 const KEY = "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm hover:g-picked disabled:opacity-50 pointer-coarse:h-9";
 
 // A template copies the prompt. An appearance copies the avatar.
-function SaveCardRow({ session, appearance=false }: { session: string; appearance?:boolean }) {
-  const templates=useTemplates(), appearances=useAppearances();
-  const [busy,setBusy]=useState(false);
-  const [armed,setArmed]=useState("");
-  const keep=(over?:string)=>{
-   setBusy(true);
-   const save=appearance?saveAsAppearance:saveAsTemplate;
-   void save(session,over).finally(()=>setBusy(false));
+function SaveCardRow({ session, appearance = false }: { session: string; appearance?: boolean }) {
+  const templates = useTemplates(),
+    appearances = useAppearances();
+  const [busy, setBusy] = useState(false);
+  const [armed, setArmed] = useState("");
+  const keep = (over?: string) => {
+    setBusy(true);
+    const save = appearance ? saveAsAppearance : saveAsTemplate;
+    void save(session, over).finally(() => setBusy(false));
   };
-  const items=[
-    {id:"",label:t(appearance?"role.decorNew":"profile.roleNew"),sure:""},
-    ...(appearance?appearances:templates).map(r=>({id:r.id,label:r.name,sure:t("profile.roleOver",{name:r.name})})),
+  const items = [
+    { id: "", label: t(appearance ? "role.decorNew" : "profile.roleNew"), sure: "" },
+    ...(appearance ? appearances : templates).map((r) => ({ id: r.id, label: r.name, sure: t("profile.roleOver", { name: r.name }) })),
   ];
   return (
     <div className="flex min-h-10 items-center gap-3 py-1">
-      <span className="min-w-0 flex-1 truncate text-sm">{t(appearance?"role.decors":"profile.role")}</span>
+      <span className="min-w-0 flex-1 truncate text-sm">{t(appearance ? "role.decors" : "profile.role")}</span>
       <Menu.Root onOpenChange={(o) => !o && setArmed("")}>
         <Menu.Trigger disabled={busy} className={cn(KEY, "data-popup-open:g-picked")}>
           {busy && <LoaderCircle size={13} className="animate-spin" />}
-          {t(appearance?"profile.decorSave":"profile.roleSave")}
+          {t(appearance ? "profile.decorSave" : "profile.roleSave")}
         </Menu.Trigger>
         <MenuPortal>
           <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
-            <Menu.Popup finalFocus={false} className="g-unfold glass thick float no-bar max-h-(--available-height) max-w-[calc(100vw-16px)] min-w-48 overflow-y-auto rounded-lg p-1.5 text-ink outline-none">
+            <Menu.Popup
+              finalFocus={false}
+              className="g-unfold glass thick float no-bar max-h-(--available-height) max-w-[calc(100vw-16px)] min-w-48 overflow-y-auto rounded-lg p-1.5 text-ink outline-none"
+            >
               <div className="g-stagger flex flex-col">
                 {items.map((it, i) => {
                   const red = !!it.sure && armed === it.id;

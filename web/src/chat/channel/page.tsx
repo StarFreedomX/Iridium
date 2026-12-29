@@ -305,7 +305,10 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   };
   const sentDone = (x: Sent) => {
     x.at = Date.now();
-    log.answered(x);
+    // A rejected card send is editable in the composer again. A second retry
+    // from a failed bubble would invite the same agents twice.
+    if (x.failed !== undefined && x.members?.length) log.unsend(x);
+    else log.answered(x);
     changed();
   };
   // A bubble that will never be a message going: it fades where it stood, then is let go.

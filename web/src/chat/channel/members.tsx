@@ -10,7 +10,7 @@ import { change } from "../../pending";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { AtSign, Box, Check, ChevronRight, CircleStop, Contact, FoldVertical, Mail, Plus, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
+import { AtSign, Box, Check, ChevronRight, CircleStop, FoldVertical, Mail, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
@@ -24,7 +24,7 @@ import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
 import { useAgentColor } from "../../agentcolor";
 import { Marked } from "../../marked";
-import { saveAsTemplate, saveAsAppearance } from "../../libraries";
+import { SaveCards } from "./savecards";
 import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, Switch, Tip, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
 import { EffortFoot, formatTokens, MODEL_POPUP, modelView, QuotaDetail, QuotaSummary, Ring, SessionModels, SessionQuotaRow, useModelMenu, useMode, useSessionQuota } from "../meters";
@@ -696,8 +696,7 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
     stop: (i) => item(i, <CircleStop size={15} />, t("channel.stop"), () => void stopTurn(sid)),
     recv: (i) => <WakePick key="recv" channel={channel} a={a} set={setOn} i={i} />,
     approve: (i) => <ApprovePick key="approve" channel={channel} a={a} set={setApprovers} i={i} />,
-    role: (i) => item(i, <Contact size={15} />, t("profile.roleSave"), () => void saveAsTemplate(sid), { key: "role" }),
-    appearance: (i) => item(i, <Plus size={15} />, t("profile.decorSave"), () => void saveAsAppearance(sid), { key: "appearance" }),
+    save: (i) => <SaveCards key="save" channel={channel} session={sid} i={i} />,
     session: (i) => item(i, <ScrollText size={15} />, t("channel.session"), later(() => view?.())),
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),

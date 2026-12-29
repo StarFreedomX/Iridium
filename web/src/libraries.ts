@@ -66,6 +66,9 @@ async function saveCard(kind: Library, session: string, over?: string) {
   try {
     const input = { session, over };
     const saved = kind === "templates" ? await api.newTemplate(input) : await api.newAppearance(input);
+    // The toast can open the editor before the list or its next revision arrives.
+    const key = kind === "templates" ? templatesQ().queryKey : appearancesQ().queryKey;
+    queryClient.setQueryData<(typeof saved)[]>(key, (old) => [...(old ?? []).filter((x) => x.id !== saved.id), saved]);
     void queryClient.invalidateQueries({ queryKey: [kind] });
     toast(t(kind === "templates" ? "profile.roleSaved" : "profile.decorSaved"), { description: saved.name, open: () => openRoles(kind + ":" + saved.id) });
     return saved;

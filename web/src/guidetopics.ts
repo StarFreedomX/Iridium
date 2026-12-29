@@ -296,7 +296,7 @@ const zh: GuideContent = {
       actions: [{ target: "roles", label: "前往「设置 › 模板与外观」" }],
       sections: [
         {
-          title: "频道、群组与模板与外观",
+          title: "频道、群组、模板与外观",
           points: [
             {
               title: "频道协作",
@@ -418,7 +418,7 @@ const zh: GuideContent = {
       id: "node",
       title: "Iridium 节点",
       tag: "计算节点",
-      summary: "运行 Agent、承载订阅与额度的核心服务端，负责会话、频道、模板与外观与凭据。",
+      summary: "运行 Agent、承载订阅与额度的核心服务端，负责会话、频道、模板、外观与凭据。",
       highlights: ["算力与工作区分离", "地点 host@<节点>"],
       lead: "每个运行中的 Iridium 实例都是一台独立的计算节点：Agent 在哪里运行、消耗哪里的模型订阅与额度，就由节点决定。",
       actions: [{ target: "ir", label: "前往「设置 › Iridium」" }],
@@ -439,7 +439,7 @@ const zh: GuideContent = {
             },
             {
               title: "多节点 Link 协同",
-              detail: "不同机器或不同团队成员各自运行节点，通过 Link 互借 Agent与订阅额度，在同一个频道里配合工作。",
+              detail: "不同机器或不同团队成员各自运行节点，通过 Link 互借 Agent 与订阅额度，在同一个频道里配合工作。",
             },
           ],
         },
@@ -537,7 +537,7 @@ const zh: GuideContent = {
           points: [
             {
               title: "邀请远端 Agent",
-              detail: "对方共享的 Agent可直接邀请进本地频道，@ 唤醒、查看工作行、中断或切换模型均与本机一致。",
+              detail: "对方共享的 Agent 可直接邀请进本地频道，@ 唤醒、查看工作行、中断或切换模型均与本机一致。",
             },
             {
               title: "群组、频道与工作目录",

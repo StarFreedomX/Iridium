@@ -10,7 +10,7 @@
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical, Link2Off, Eye, EyeOff } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Copy, Ellipsis, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical, Link2Off, Eye, EyeOff } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
@@ -39,7 +39,8 @@ import { LinkDot } from "./link";
 import { useLastSaid } from "./livepreview";
 import { errText, failed, toast } from "./toast";
 import { writeText } from "./clipboard";
-import { saveAsTemplate, saveAsAppearance } from "./libraries";
+import { useQueryClient } from "@tanstack/react-query";
+import { SaveCards, prefetchSaveCards } from "./chat/channel/savecards";
 import { canUseAll, canUseHost, manages, ownsComputer, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needOf, own, sessionStatusText, statusText, TerminalIcon, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_LABEL, MENU_PICK, MENU_ROW, PopSurface } from "./ui";
@@ -2295,18 +2296,23 @@ export const SessionRow = memo(function SessionRow({ s, groupOf, where, depth, f
   // A session is no chat (kumo, 2026-12-06): pressed, its record in the window over the page
   // (上下文, recordopen.ts), fetched ahead as a channel's chat is.
   const record = !s.channel && !s.subagent;
+  const qc = useQueryClient();
+  const prepareRecord = () => {
+    prefetchSaveCards(qc, s.id);
+    void recordAhead(s.id);
+  };
   const hover = {
     onPointerMove: (e: React.PointerEvent) => {
       lp.onPointerMove(e);
       if (picking || e.pointerType !== "mouse") return;
       clearTimeout(rest.current);
-      rest.current = window.setTimeout(() => (record ? void recordAhead(s.id) : (chatCode(), ahead(s.id))), 40);
+      rest.current = window.setTimeout(() => (record ? prepareRecord() : (chatCode(), ahead(s.id))), 40);
     },
     onPointerLeave: () => (clearTimeout(rest.current), behind()),
     onPointerDown: (e: React.PointerEvent) => {
       lp.onPointerDown(e);
       if (picking) return;
-      if (record) return void recordAhead(s.id);
+      if (record) return prepareRecord();
       chatCode();
       // A finger may be scrolling the list: only the chat's code, not this row's messages.
       if (e.pointerType === "mouse") ahead(s.id, true);
@@ -2614,7 +2620,6 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
     { icon: <Pencil size={15} />, label: t("menu.rename"), run: rename },
     // A session is no chat (kumo, 2026-12-06): to talk to it, a channel made with it in it.
     ...(!s.channel && !s.subagent && !s.archived ? [{ icon: <MessageSquarePlus size={15} />, label: t("menu.continueInChannel"), run: run(() => continueInChannel(s)) }] : []),
-    ...(!s.channel && !s.subagent ? [{ icon: <Contact size={15} />, label: t("profile.roleSave"), run: () => void saveAsTemplate(s.id) }, {icon:<Contact size={15}/>,label:t("profile.decorSave"),run:()=>void saveAsAppearance(s.id)}] : []),
     { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => writeText(s.id), t("toast.copied")) },
     ...(s.live && WORKING.has(s.status) ? [{ icon: <Square size={14} />, label: t("menu.stop"), run: run(() => api.stop(s.id), t("toast.stopped")) }] : []),
   ];
@@ -2772,7 +2777,9 @@ function SessionMenu({ s, at, close, rename, onPick, viewPick }: { s: Session; a
   const items = sessionActions(s, rename, full, onPick);
   return (
     <RowMenu at={at} close={close}>
-      <MenuItems items={items} foot={viewPick ? <ViewPick mode={viewPick} hasAbove={items.length > 0} index={items.length} /> : undefined} tags={sessionTags(s, full)} />
+      <MenuItems items={items} foot={viewPick ? <ViewPick mode={viewPick} hasAbove={items.length > 0} index={items.length} /> : undefined} tags={sessionTags(s, full)} paged>
+        {full && !s.channel && !s.subagent && <SaveCards session={s.id} />}
+      </MenuItems>
     </RowMenu>
   );
 }

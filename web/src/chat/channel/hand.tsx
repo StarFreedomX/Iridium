@@ -1,7 +1,10 @@
 // Each placed agent owns its launch draft.
+import { Menu } from "@base-ui/react/menu";
+import { Choose } from "../../choose";
+import { MenuItems } from "../../sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { ChevronLeft, Plus, RefreshCw, PanelRightClose, Layers, Minus, ChevronRight } from "lucide-react";
+import { ChevronLeft, Plus, RefreshCw, PanelRightClose, Layers, Minus, ChevronRight, EyeOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { api, queryClient } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NamePool, NewMember } from "../../api/types.gen";
@@ -14,7 +17,7 @@ import { useTemplates, useAppearances, recentKindsQ } from "../../libraries";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried } from "../../store";
-import { agentName, cn, Logo, fine } from "../../ui";
+import { agentName, cn, Logo, fine, MenuPortal, useLongPress, useMenuAt, usePointAnchor } from "../../ui";
 import { autoIntendChoices, choicesQ, draftDefault, draftEffort, knownModel, notePicked, pickedEffort, rememberedModel } from "../choices";
 import { levelName } from "../effort";
 import { CardEffortLine, CardQuotaBars, presetName, startKeys, nextPick, featKeys } from "../meters";
@@ -52,11 +55,14 @@ export function inviteOnly(ch: string, cards: Card[]) {
     all.push(p);
     joining(ch, c.name, p);
   });
-  void Promise.all(all).then((r) => r.every((x) => x === null) && undeal(ch));
+  void Promise.all(all).then((results) => {
+    const refused = cards.filter((_, i) => results[i] === null);
+    if (refused.length) undeal(ch, refused);
+  });
 }
 
 /** Cards brought in by words being sent (sent: that send): each said as being invited till it is
- *  in (joining.tsx); the send refused, they go. */
+ *  in (joining.tsx); the send refused, they return to the hand. */
 export function sentWith(ch: string, cards: Card[], sent: Promise<unknown>) {
   for (const c of cards)
     joining(
@@ -69,7 +75,7 @@ export function sentWith(ch: string, cards: Card[], sent: Promise<unknown>) {
     );
   void sent.then(
     () => (void queryClient.invalidateQueries({ queryKey: ["members", ch] }), void queryClient.invalidateQueries({ queryKey: ["modeluses"] })),
-    () => undeal(ch),
+    () => undeal(ch, cards),
   );
 }
 
@@ -176,21 +182,51 @@ function useSources(channel: string) {
   return { hosts, apps, sources: sources.sort((a, b) => b.used - a.used), poolFor };
 }
 
+// Remember the touch layout across channels opened with the keyboard already up.
+let lastRoom: { w: number; h: number } | undefined;
+
+const typing = () => {
+  const el = document.activeElement as HTMLElement | null;
+  return (
+    !!el &&
+    (el.isContentEditable ||
+      el.tagName === "TEXTAREA" ||
+      (el.tagName === "INPUT" && !["button", "checkbox", "radio", "range", "submit"].includes((el as HTMLInputElement).type)))
+  );
+};
+
 function useBox() {
   const el = useRef<HTMLDivElement>(null);
   const [size, set] = useState({ w: 800, h: 540 });
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
-    const update = () => {
-      if (node.clientWidth) set({ w: node.clientWidth, h: node.clientHeight });
+    let closing = 0;
+    const read = () => {
+      const { clientWidth: w, clientHeight: h } = node;
+      if (!w || !h) return;
+      const hold = !fine() && (typing() || closing !== 0);
+      const room = hold && lastRoom?.w === w && lastRoom.h > h ? lastRoom : { w, h };
+      if (!hold) lastRoom = room;
+      set((prev) => (prev.w === room.w && prev.h === room.h ? prev : room));
     };
-    update();
-    const ro = new ResizeObserver(([entry]) => {
-      if (entry?.contentRect.width) set({ w: entry.contentRect.width, h: entry.contentRect.height });
-    });
+    // Blur precedes the keyboard's closing resize.
+    const blur = () => {
+      clearTimeout(closing);
+      closing = window.setTimeout(() => {
+        closing = 0;
+        read();
+      }, 1000);
+    };
+    const ro = new ResizeObserver(read);
     ro.observe(node);
-    return () => ro.disconnect();
+    document.addEventListener("focusout", blur);
+    read();
+    return () => {
+      ro.disconnect();
+      document.removeEventListener("focusout", blur);
+      clearTimeout(closing);
+    };
   }, []);
   return { el, ...size };
 }
@@ -231,16 +267,20 @@ export function LeadCard({ channel, card }: { channel: string; card: Card }) {
 
 export function Hand({ channel, show }: { channel: string; show: boolean }) {
   const dealt = useDealt(channel);
-  if (!show || dealt) return null;
+  const picks = usePicks(channel);
+  if (dealt || (!show && !picks.length)) return null;
   return <Table key={channel} channel={channel} />;
 }
 
 function Table({ channel }: { channel: string }) {
   const qc = useQueryClient();
   const { hosts, apps, sources, poolFor } = useSources(channel);
+  const me = useMe().data;
   const lang = useLang();
   const [dirs, setDirs] = useState<Record<string, PickedDir>>({});
-  const [hide, hiding] = useState("");
+  const [menuAt, setMenuAt] = useMenuAt();
+  const anchor = usePointAnchor(menuAt);
+  const [menuCard, setMenuCard] = useState<Source>();
   const hideModel = async (c: Source) => {
     try {
       await api.deleteKindUse({ node: c.body.node, agent: c.agent, model: c.body.model });
@@ -248,7 +288,6 @@ function Table({ channel }: { channel: string }) {
     } catch (e) {
       toast(errText(e), { error: true });
     }
-    hiding("");
   };
   const cards = usePicks(channel);
   const selected = useFocusPick(channel);
@@ -304,7 +343,7 @@ function Table({ channel }: { channel: string }) {
     keysToComposer(channel);
   };
   const down = (e: PointerEvent<HTMLElement>, key: string, index: number) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("input,select,[data-strength],[data-tool]")) return;
+    if (e.button !== 0) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     swiped.current = false;
     held.current = { key, origin: index, x: e.clientX, y: e.clientY, dx: 0, dy: 0, mode: "pending", target: index };
@@ -338,6 +377,19 @@ function Table({ channel }: { channel: string }) {
     if (source && d?.mode === "place" && d.dy < -28) place(source);
     cancel();
   };
+  const canHide = !host && !isFar(channel) && canUseHost(me);
+  const openMenu = (card: Source, point: { x: number; y: number }) => {
+    cancel();
+    setMenuCard(card);
+    setMenuAt(point);
+  };
+  const press = useLongPress(
+    (point) => {
+      const source = display.find((x) => x.key === held.current?.key);
+      if (source) openMenu(source, point);
+    },
+    { suppressTouchClick: true },
+  );
   const gesture = (c: Card, index: number, source?: Source) => ({
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => down(e, c.key, index),
     onPointerMove: dragTo,
@@ -352,11 +404,13 @@ function Table({ channel }: { channel: string }) {
       else focus(selected === c.key ? "" : c.key);
     },
   });
+  // Expand the scrollport upward only while dragging, leaving its track in place.
+  const lift = drag?.mode === "place" ? -drag.dy : 0;
   const faceSize = compact ? "size-8" : small ? "size-[42px]" : "size-[54px]";
   const bodyStyle = { bottom: "calc(var(--phone-dock-bottom,0px) + var(--phone-dock-h,70px))" };
   return (
     <div ref={el} data-hand-mode="compose" className="absolute inset-x-0 top-0 z-1 flex overflow-hidden pt-3 text-ink" style={bodyStyle}>
-      <div className="flex min-w-0 flex-1 flex-col justify-center" style={{ paddingTop: small ? 10 : 28 }}>
+      <div className="no-bar flex min-w-0 flex-1 flex-col justify-center-safe overflow-y-auto" style={{ paddingTop: small ? 10 : 28 }}>
         {!cards.length && !compact && (
           <div className="mb-5 text-center text-xl font-medium tracking-tight text-ink-3 sm:text-2xl">
             <b className="text-ink">I</b>nvite any harness, <b className="text-ink">r</b>un anywhere.
@@ -366,7 +420,7 @@ function Table({ channel }: { channel: string }) {
           <div
             ref={stack}
             data-placed=""
-            className="no-bar relative isolate min-h-0 overflow-x-auto overscroll-contain"
+            className="no-bar relative isolate min-h-0 shrink-0 overflow-x-auto overscroll-contain"
             style={{ height: compact ? 150 : small ? 197 : 232 }}
           >
             <div className="relative mx-auto h-full" style={{ width: span }}>
@@ -497,8 +551,8 @@ function Table({ channel }: { channel: string }) {
             const a = e.currentTarget;
             if (a.scrollWidth > a.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) a.scrollLeft += e.deltaY;
           }}
-          className="no-bar relative isolate min-h-0 overflow-x-auto overscroll-contain"
-          style={{ height: compact ? 155 : small ? 205 : 255 }}
+          className="no-bar relative isolate min-h-0 shrink-0 overflow-x-auto overscroll-contain"
+          style={{ height: (compact ? 155 : small ? 205 : 255) + lift, paddingTop: lift, marginTop: -lift, zIndex: lift ? 1 : undefined }}
         >
           <div className="relative h-full" style={{ width: fan.track }}>
             {display.map((s, i) => {
@@ -515,13 +569,17 @@ function Table({ channel }: { channel: string }) {
                 <div
                   key={c.key}
                   data-model-source=""
-                  onContextMenu={(e) => {
-                    if (!host && !isFar(channel)) {
-                      e.preventDefault();
-                      hiding(c.key);
-                    }
-                  }}
-                  className={cn(paper, "absolute top-3 bottom-7 justify-between", !dy && "transition-transform hover:z-20")}
+                  {...(canHide ? press : {})}
+                  onContextMenu={
+                    canHide
+                      ? (e) => {
+                          if (press.onContextMenu(e)) return;
+                          e.preventDefault();
+                          openMenu(c, { x: e.clientX, y: e.clientY });
+                        }
+                      : undefined
+                  }
+                  className={cn(paper, "absolute top-3 bottom-7 justify-between", dy ? "z-30" : "transition-transform hover:z-20")}
                   style={{ width, transform: `translate3d(${slot.x}px,${slot.y + dy}px,0) rotate(${slot.r}deg)` }}
                 >
                   <button
@@ -535,33 +593,18 @@ function Table({ channel }: { channel: string }) {
                     {cardFace(c, faceSize)}
                     <b className="relative max-w-full truncate text-sm">{c.name}</b>
                   </button>
-                  {hide === c.key && (
-                    <button
-                      autoFocus
-                      type="button"
-                      onBlur={() => hiding("")}
-                      className="absolute top-1 right-1 z-20 rounded-lg bg-paper px-2 py-1 text-xs shadow"
-                      onClick={() => void hideModel(c)}
-                    >
-                      {t("cards.hide")}
-                    </button>
-                  )}
                   {!compact && (
                     <AgentLocationRow channel={channel} app={app} card={{ dir: dirs[c.key], set: (dir) => setDirs((prev) => ({ ...prev, [c.key]: dir })) }} />
                   )}
                   {!compact && c.choices?.presets?.presets?.length && c.choices.presets.presets.length > 1 ? (
-                    <select
-                      aria-label={t("composer.preset")}
-                      value={c.body.preset || c.choices.presets.default}
-                      onChange={(e) => set({ preset: e.target.value, ...(!keysFor(e.target.value).fits ? { attach: undefined } : {}) })}
-                      className="mx-2 mb-1 max-w-[90%] truncate bg-paper text-xs"
-                    >
-                      {c.choices.presets.presets.map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {presetName(x.id, x)}
-                        </option>
-                      ))}
-                    </select>
+                    <Choose
+                      compact
+                      className="max-w-[90%]"
+                      label={t("composer.preset")}
+                      value={preset}
+                      onChange={(v) => set({ preset: v, ...(!keysFor(v).fits ? { attach: undefined } : {}) })}
+                      options={c.choices.presets.presets.map((x) => ({ value: x.id, label: presetName(x.id, x) }))}
+                    />
                   ) : null}
                   <div className="flex w-full min-w-0 items-center justify-center">
                     <Strength
@@ -573,7 +616,14 @@ function Table({ channel }: { channel: string }) {
                     />
                     {featKey}
                   </div>
-                  {!small && <CardQuotaBars agent={c.agent} using={[c.body.model]} local={!c.body.node} node={c.body.node} picked={false} phone={small} />}
+                  <CardQuotaBars
+                    agent={c.agent}
+                    using={[c.body.model, c.model?.resolved, c.model?.name]}
+                    local={!isFar(channel)}
+                    node={c.body.node}
+                    picked={false}
+                    phone={small}
+                  />
                 </div>
               );
             })}
@@ -637,6 +687,15 @@ function Table({ channel }: { channel: string }) {
           )}
         </div>
       </div>
+      {menuCard && (
+        <Menu.Root open={!!menuAt} onOpenChange={(open) => !open && setMenuAt(null)}>
+          <MenuPortal>
+            <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+              <MenuItems items={[{ icon: <EyeOff size={15} />, label: t("cards.hide"), run: () => void hideModel(menuCard) }]} label={menuCard.name} />
+            </Menu.Positioner>
+          </MenuPortal>
+        </Menu.Root>
+      )}
       {current && (
         <>
           {!panel && <button type="button" aria-label={t("cards.close")} className="absolute inset-0 z-50 bg-black/15" onClick={() => focus("")} />}

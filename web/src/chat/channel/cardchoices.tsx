@@ -1,4 +1,5 @@
 // Both invitation surfaces use the channel host's libraries.
+import { Choose } from "../../choose";
 import { useState } from "react";
 import { Check, FileText, Palette, Shuffle } from "lucide-react";
 import type { Template, Appearance, NewMember } from "../../api/types.gen";
@@ -76,20 +77,17 @@ function SelectionList({
       <div className="flex shrink-0 items-center gap-2 px-2 py-1 text-xs text-ink-3">
         <b className="mr-auto font-medium">{label}</b>
         {folders.length > 0 && (
-          <select
+          <Choose
+            compact
             value={folder}
-            aria-label={label + " " + t("role.folder")}
-            onChange={(e) => {
-              setFolder(e.target.value);
+            label={label + " " + t("role.folder")}
+            className="max-w-36"
+            options={[{ value: "", label: t("role.filterAll") }, ...folders.map((f) => ({ value: f, label: f }))]}
+            onChange={(v) => {
+              setFolder(v);
               setOffset(0);
             }}
-            className="max-w-36 truncate bg-paper"
-          >
-            <option value="">{t("role.filterAll")}</option>
-            {folders.map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
+          />
         )}
         {hand && choices.length > 3 && (
           <button type="button" aria-label={t("cards.shuffle")} onClick={() => setOffset(offset + 3)}>

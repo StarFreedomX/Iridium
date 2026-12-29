@@ -13,6 +13,7 @@ import { t, useLang } from "../i18n";
 import { LinkDot, useLinkStatus } from "../link";
 import { setCUScreenMode } from "./channel/custream";
 import { back as goBack, openChat } from "../route";
+import { SaveCards, prefetchSaveCards } from "./channel/savecards";
 import { openRoles } from "../rolesopen";
 import { rolesBoardAhead } from "../libraries";
 import { allReadItem, MenuItems, Rename, sessionActions, SideKey, useInboxData } from "../sidebar";
@@ -157,6 +158,8 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, o
         ]
       : []),
   ];
+  const qc = useQueryClient();
+  useAhead(full && s && !s.channel && !s.subagent ? () => prefetchSaveCards(qc, s.id) : undefined, [qc, full, s?.id, s?.channel, s?.subagent]);
   const acts = s ? [...sessionActions(s, () => setRenamingId(s.id), full)] : [];
   return (
     <header data-app-drag className="glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
@@ -234,7 +237,9 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, o
               </Tip>
               <MenuPortal>
                 <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-                  <MenuItems lead={lead} items={acts} tags={sessionTags(s, full)} className="min-w-56" paged />
+                  <MenuItems lead={lead} items={acts} tags={sessionTags(s, full)} className="min-w-56" paged>
+                    {full && !s.channel && !s.subagent && <SaveCards session={s.id} />}
+                  </MenuItems>
                 </Menu.Positioner>
               </MenuPortal>
             </Menu.Root>

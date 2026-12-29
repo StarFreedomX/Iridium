@@ -417,7 +417,10 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     });
     client.setQueryData(["members", "c1"], { channel: "c1", joined: true, members: [{ member: "home/agent:s1", session: "s1", agent: "claude", nick: "Mio", on: [] }] });
     client.setQueryData(["agents"], []);
-    client.setQueryData(["roles", 0], []);
+    client.setQueryData(["templates", 0, "", ""], []);
+    client.setQueryData(["appearances", 0, "", ""], []);
+    client.setQueryData(["profile", "c1", "s1"], { name: "Mio", persona: "Check the draft" });
+    client.setQueryData(["profile", "otae/c1", "otae/k1"], { name: "Kaede", persona: "Check the draft" });
   });
   afterEach(() => {
     setCarried("session:otae/k1", undefined);
@@ -425,7 +428,7 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
   });
   const item = (items: HTMLElement[], label: string) => items.find((i) => (i.textContent ?? "").startsWith(label))!;
 
-  test("a Link agent in this channel saves a role here by its local session ID", async () => {
+  test("a Link agent in this channel saves a template here by its local session ID", async () => {
     const row = { ...kaede, session: "s1", member: "home/agent:s1", nick: "Mio" };
     setCarried("session:s1", state("s1", { node: "otae" }));
     const host = await draw(<AgentFace channel="c1" a={row} may />);

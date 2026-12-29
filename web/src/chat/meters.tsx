@@ -577,8 +577,8 @@ export function CardQuotaBars({ agent, using, local, node, picked, phone }: { ag
     <span
       data-card-quota-slot=""
       className={cn(
-        "pointer-events-none absolute inset-x-0 top-0 flex h-[34%] items-end justify-end",
-        phone ? "pr-[19px] pb-1.5 pl-[56px]" : "pr-[28px] pb-2 pl-[86px]",
+        "pointer-events-none absolute flex items-end justify-end",
+        phone ? "inset-x-3 top-3" : "inset-x-4 top-4",
       )}
     >
       {!windows.length ? (

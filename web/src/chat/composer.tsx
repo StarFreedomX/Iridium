@@ -890,6 +890,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       sent.to = r.to;
     } catch (e) {
       sent.failed = errText(e);
+      if (cards.length) {
+        // Put the original message beside its cards, preserving any newer draft.
+        type([text, readDraft(s.id)].filter(Boolean).join("\n"));
+        if (sendingAtts.length) setAtts((now) => [...sendingAtts, ...now]);
+        if (handed.length) setHanded(sid, (now) => [...handed, ...now]);
+        toast(sent.failed, { error: true });
+      }
     }
     onSentDone(sent);
   };

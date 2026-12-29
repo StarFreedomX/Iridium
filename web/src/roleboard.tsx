@@ -36,7 +36,7 @@ function LibrarySection({
 }) {
   const templates = kind === "templates";
   const dirs = subfolders(items, folder);
-  const cards = cardsIn(items,folder);
+  const cards = cardsIn(items, folder);
   const add = t(templates ? "role.new" : "role.decorNew");
   const Icon = templates ? FileText : Palette;
   return (
@@ -139,7 +139,7 @@ function Editor({
   const [armed, arm] = useState(false);
   const [busy, working] = useState(false);
   const normalized = normFolder(path);
-  const valid = name.trim() && validLabel(name.trim()) && normalized !== null && (tpl ? persona.trim() && [...persona].length <= PersonaMax : !!pic);
+  const valid = name.trim() && validLabel(name.trim()) && normalized !== null && (tpl ? persona.trim() && [...persona].length <= PersonaMax : !!entry || !!pic);
   const save = async (remove = false) => {
     if (readOnly || busy || (!remove && !valid)) return;
     if (remove && !armed) {
@@ -274,13 +274,14 @@ export function RoleBoard({ node, readOnly, active = true }: { node?: string; re
     }
   }, [shown, active]);
   const entries = { templates, appearances };
+  const entry = entries[kind]?.find((x) => x.id === id);
   return (
     <div ref={root} className="px-3 text-ink">
-      {active && id && entries[kind] ? (
+      {active && id && (entry || id === "new") ? (
         <Editor
           key={shown}
           kind={kind}
-          entry={entries[kind].find((x) => x.id === id)}
+          entry={entry}
           node={node}
           readOnly={readOnly}
           folders={allFolders(entries[kind])}

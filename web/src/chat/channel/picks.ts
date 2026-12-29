@@ -71,7 +71,11 @@ export function moveCard(ch: string, key: string, target: number) {
 // in); played in vain (refused), it comes back.
 const dealt = new Set<string>();
 export const useDealt = (ch: string) => useSyncExternalStore(sub, () => dealt.has(ch));
-export const undeal = (ch: string) => void (dealt.delete(ch) && tell());
+export function undeal(ch: string, refused: Card[] = []) {
+  if (!dealt.delete(ch)) return;
+  if (refused.length) picks.set(ch, refused);
+  tell();
+}
 
 /** The cards picked in ch, taken as the composer sends: none picked after, the hand going. */
 export function takePicks(ch: string): Card[] {

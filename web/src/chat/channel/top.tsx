@@ -35,6 +35,7 @@ import { onAskAdd, onPressAdd, takeAdd } from "./adding";
 import { intendChoices } from "./pick";
 import { ahead as prefetchAhead, lately, useAhead } from "../../prefetch";
 import { agentRow, farAgentRow, type AgentRow } from "./lib";
+import { prefetchSaveCards } from "./savecards";
 import { MemberAsks, MemberItems, type Ask } from "./members";
 import { ScriptFace, ScriptPop, scriptState, useScripts, type ScriptPage } from "./script";
 import { ruleLine } from "./scripts";
@@ -500,9 +501,10 @@ function AgentSub({ id, a, may, call, record, ask, done }: { id: string; a: Agen
       ? () => {
           if (!here) void nodeStateAhead(rec);
           if (full) void qc.prefetchQuery(sessionQuotaQ(rec, st?.model));
+          if (full && may) prefetchSaveCards(qc, rec, id);
         }
       : undefined,
-    [here, full, rec, st?.model, qc],
+    [here, full, may, id, rec, st?.model, qc],
   );
   const icon = <MemberPic member={a.member} name={a.nick} avatar={a.avatar} agent={a.agent || undefined} size={16} />;
   const lead = <ContextMark session={rec} summary={st?.context} />;
