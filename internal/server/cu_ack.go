@@ -33,6 +33,7 @@ var cuAckEstFrameBytes = [3]int64{126 << 10, 76 << 10, 50 << 10}
 
 type cuLedgerEntry struct {
 	endBytes int64
+	seq      int64
 	bytes    int
 	sentAt   time.Time
 	isFrame  bool
@@ -61,6 +62,8 @@ type cuStreamFlow struct {
 	full             bool
 	lastLate         time.Time
 	lateMark         int64 // totalSent watermark recorded on the first late ack or overdue hold; 0 = none
+	onVideoAck       func(seq int64, rtt time.Duration)
+	onByteAck        func(acked int64)
 }
 
 func newCUStreamFlow(owner string) *cuStreamFlow {
@@ -101,6 +104,10 @@ func (f *cuStreamFlow) suppressUntil() time.Time {
 }
 
 func (f *cuStreamFlow) recordSent(n int, isFrame bool, now time.Time) {
+	f.recordSentSeq(n, 0, isFrame, now)
+}
+
+func (f *cuStreamFlow) recordSentSeq(n int, seq int64, isFrame bool, now time.Time) {
 	if n <= 0 {
 		return
 	}
@@ -122,6 +129,7 @@ func (f *cuStreamFlow) recordSent(n int, isFrame bool, now time.Time) {
 	}
 	f.ledger = append(f.ledger, cuLedgerEntry{
 		endBytes: f.totalSent,
+		seq:      seq,
 		bytes:    n,
 		sentAt:   now,
 		isFrame:  isFrame,
@@ -148,13 +156,21 @@ func (f *cuStreamFlow) onAck(acked int64, now time.Time) {
 	if !f.hasAck && acked == 0 {
 		f.hasAck = true
 		f.lastAckAt = now
+		var sample time.Duration
 		if !f.headersAt.IsZero() {
-			sample := clampRTT(now.Sub(f.headersAt))
+			sample = clampRTT(now.Sub(f.headersAt))
 			if f.minRTT == 0 || sample < f.minRTT {
 				f.minRTT = sample
 			}
 		}
+		vcb, bcb := f.onVideoAck, f.onByteAck
 		f.mu.Unlock()
+		if vcb != nil {
+			vcb(0, sample)
+		}
+		if bcb != nil {
+			bcb(0)
+		}
 		f.signal()
 		return
 	}
@@ -178,6 +194,28 @@ func (f *cuStreamFlow) onAck(acked int64, now time.Time) {
 	f.lastAckAt = now
 	f.hasAck = true
 
+	vcb, bcb := f.onVideoAck, f.onByteAck
+	if vcb != nil || bcb != nil {
+		var took time.Duration
+		if hasFrame {
+			took = clampRTT(now.Sub(lastFrame.sentAt))
+			if f.minRTT == 0 || took < f.minRTT {
+				f.minRTT = took
+			}
+		}
+		if vcb != nil {
+			// Video congestion control lives in cuhost.videoSubState (or upstream).
+			f.mu.Unlock()
+			if hasFrame {
+				vcb(lastFrame.seq, took)
+			}
+			if bcb != nil {
+				bcb(acked)
+			}
+			f.signal()
+			return
+		}
+	}
 	if hasFrame {
 		took := clampRTT(now.Sub(lastFrame.sentAt))
 		if f.minRTT == 0 || took < f.minRTT {
@@ -215,6 +253,9 @@ func (f *cuStreamFlow) onAck(acked int64, now time.Time) {
 	}
 
 	f.mu.Unlock()
+	if bcb != nil {
+		bcb(acked)
+	}
 	f.signal()
 }
 
@@ -349,11 +390,25 @@ func (s *Server) cuStreamAck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) beginCUStreamWithAck(w http.ResponseWriter, c caller, tierName string) (*cuStreamFlow, func()) {
+	return s.beginCUStreamWithAckCallbacks(w, c, tierName, nil, nil)
+}
+
+func (s *Server) beginCUStreamWithAckCallbacks(
+	w http.ResponseWriter,
+	c caller,
+	tierName string,
+	onVideoAck func(seq int64, rtt time.Duration),
+	onByteAck func(acked int64),
+) (*cuStreamFlow, func()) {
 	if tierName != "high" && tierName != "large" {
 		s.beginCUStreamHeaders(w)
 		return nil, func() {}
 	}
 	flow, unreg := s.cu.live.registerStream(cuCallerOwnerKey(c))
+	flow.mu.Lock()
+	flow.onVideoAck = onVideoAck
+	flow.onByteAck = onByteAck
+	flow.mu.Unlock()
 	w.Header().Set(cuStreamIDHeader, flow.id)
 	s.beginCUStreamHeaders(w)
 	flow.markHeadersSent(time.Now())

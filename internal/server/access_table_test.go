@@ -251,7 +251,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/cu/cap":                 {who: "HMSALVU"},
 	"GET internal/cu/hosts":               {who: "HMSALVU"},
 	"GET internal/cu/stream":              {who: "HMSLV", skip: true}, // Long-lived binary stream; tested in routes_cu_test.go.
-	"POST internal/cu/stream/ack":         {who: "HMS", body: `{"stream":"cus_missing","bytes":0}`, nf: true},
+	"POST internal/cu/stream/ack":         {who: "HMSLKR", body: `{"stream":"cus_missing","bytes":0}`, nf: true},
 	"POST internal/cu/input":              {who: "HMSLV"},
 	"POST internal/cu/run":                {who: "HMSLV"}, // Empty script reaches validation only with host Bash.
 	"POST internal/sessions/inject-image": {who: "AVU", body: `{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo="}]}`},

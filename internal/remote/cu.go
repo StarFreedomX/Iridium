@@ -136,7 +136,22 @@ func (m *Machine) InputCU(ctx context.Context, req api.CUInput) (api.CUInputResu
 // StreamCURaw subscribes without dropping delta patches on the wire read loop.
 // onOpen runs after cu.stream.open succeeds; onFrame runs on this goroutine in
 // arrival order while onCUFrame appends into a decoupled in-memory queue.
+// StreamCUVideo subscribes with video="vp8" for high-tier live preview streams.
+// onOpen receives sendAck(seq) to forward coalesced cu.stream.ack notifications
+// to the executor without blocking the caller's HTTP ack handler.
+func (m *Machine) StreamCUVideo(ctx context.Context, windowID, displayID uint32, tier string, by *api.CUBy, onOpen func(sendAck func(seq int64)), onFrame func([]byte) error) error {
+	return m.streamCU(ctx, windowID, displayID, tier, "vp8", by, onOpen, onFrame)
+}
+
 func (m *Machine) StreamCURaw(ctx context.Context, windowID, displayID uint32, tier string, by *api.CUBy, onOpen func(), onFrame func([]byte) error) error {
+	var wrap func(func(int64))
+	if onOpen != nil {
+		wrap = func(func(int64)) { onOpen() }
+	}
+	return m.streamCU(ctx, windowID, displayID, tier, "", by, wrap, onFrame)
+}
+
+func (m *Machine) streamCU(ctx context.Context, windowID, displayID uint32, tier, video string, by *api.CUBy, onOpen func(sendAck func(seq int64)), onFrame func([]byte) error) error {
 	if !m.Has(wire.CapCU) {
 		return &wire.Error{Code: wire.CodeUnsupported, Message: "computer does not have Computer Use enabled"}
 	}
@@ -171,12 +186,56 @@ func (m *Machine) StreamCURaw(ctx context.Context, windowID, displayID uint32, t
 		WindowID:  windowID,
 		DisplayID: displayID,
 		Tier:      tier,
+		Video:     video,
 		By:        by,
 	}, nil); err != nil {
 		return err
 	}
+	var ackMu sync.Mutex
+	var ackSeq int64 = -1
+	var ackSending bool
+	sendAck := func(seq int64) {
+		if seq < 0 {
+			return
+		}
+		ackMu.Lock()
+		if seq <= ackSeq {
+			ackMu.Unlock()
+			return
+		}
+		ackSeq = seq
+		if ackSending {
+			ackMu.Unlock()
+			return
+		}
+		ackSending = true
+		ackMu.Unlock()
+		go func() {
+			var sent int64 = -1
+			for {
+				ackMu.Lock()
+				next := ackSeq
+				if next <= sent || ctx.Err() != nil {
+					ackSending = false
+					ackMu.Unlock()
+					return
+				}
+				ackMu.Unlock()
+				actx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				err := c.Notify(actx, wire.EventCUStreamAck, wire.CUStreamAck{Stream: streamID, Seq: next})
+				cancel()
+				sent = next
+				if err != nil {
+					ackMu.Lock()
+					ackSending = false
+					ackMu.Unlock()
+					return
+				}
+			}
+		}()
+	}
 	if onOpen != nil {
-		onOpen()
+		onOpen(sendAck)
 	}
 
 	m.mu.Lock()

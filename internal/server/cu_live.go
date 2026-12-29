@@ -534,8 +534,8 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		if displayID != 0 {
 			fq.Set("display", strconv.FormatUint(uint64(displayID), 10))
 		}
-		if q.Get("video") == "1" {
-			fq.Set("video", "1")
+		if q.Get("video") == "1" || (tier.Name == "high" && q.Get("video") == "vp8") {
+			fq.Set("video", q.Get("video"))
 		}
 		s.serveLinkedCUStream(w, r, c, at.ID, fq)
 
@@ -557,6 +557,10 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			s.cuUnsupportedComputer(w, c)
 			return
 		}
+		if tier.Name == "high" && q.Get("video") == "vp8" {
+			s.serveRemoteCUVideoStream(w, r, c, at.ID, mc, windowID, displayID, tier.Name, s.cuBy(c, nil))
+			return
+		}
 		s.serveRemoteCUStream(w, r, c, at.ID, mc, windowID, displayID, tier.Name, s.cuBy(c, nil))
 
 	case placeHere:
@@ -574,7 +578,11 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			refuse(w, fault.CUNotSupported, msg)
 			return
 		}
-		s.serveLocalCUStream(w, r, c, place.At(place.Host, s.ownName()), windowID, displayID, tier, s.cuBy(c, nil))
+		spec := tier
+		if tier.Name == "high" && q.Get("video") == "vp8" {
+			spec.Video = "vp8"
+		}
+		s.serveLocalCUStream(w, r, c, place.At(place.Host, s.ownName()), windowID, displayID, spec, s.cuBy(c, nil))
 
 	default:
 		s.cuUnsupportedComputer(w, c)
@@ -593,20 +601,33 @@ func (s *Server) beginCUStreamHeaders(w http.ResponseWriter) {
 
 func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, c caller, hostName string, windowID, displayID uint32, spec cuhost.TierSpec, by *api.CUBy) {
 	setTCPNotSentLowat(connFromContext(r.Context()), cuStreamTCPNotSentLowat)
-	flow, unreg := s.beginCUStreamWithAck(w, c, spec.Name)
-	defer unreg()
-
+	isVideo := spec.Name == "high" && spec.Video == "vp8"
 	sub, unsub := s.cu.host.Subscribe(hostName, windowID, displayID, spec, by)
 	defer unsub()
+	var onVideoAck func(int64, time.Duration)
+	if isVideo {
+		onVideoAck = func(seq int64, rtt time.Duration) {
+			sub.ReportAck(seq, rtt)
+		}
+	}
+	flow, unreg := s.beginCUStreamWithAckCallbacks(w, c, spec.Name, onVideoAck, nil)
+	defer unreg()
 	if flow != nil {
+		if isVideo {
+			sub.MarkVideoHeadersSent(flow.headersAt)
+		}
 		sub.SetAckExpected(flow.suppressUntil())
 	}
 
 	fl, _ := w.(http.Flusher)
 	keepalive := time.NewTicker(cuhost.StreamKeepalive)
 	defer keepalive.Stop()
-	holdTick := time.NewTicker(cuAckHoldPoll)
-	defer holdTick.Stop()
+	var holdTickC <-chan time.Time
+	if !isVideo {
+		holdTick := time.NewTicker(cuAckHoldPoll)
+		defer holdTick.Stop()
+		holdTickC = holdTick.C
+	}
 	keepaliveWire, _ := cuhost.EncodePacket(api.CUStreamHeader{Kind: "keepalive"})
 
 	var flowWake <-chan struct{}
@@ -615,7 +636,7 @@ func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, c ca
 	}
 	writeFast := true
 	flushPending := func() bool {
-		if flow != nil {
+		if !isVideo && flow != nil {
 			active, hold, ackTier, recoverNow := flow.eval(time.Now(), writeFast, sub.ShownLowQ(), sub.HasPending(), sub.PendingBytes())
 			if recoverNow {
 				sub.RequestFull()
@@ -632,8 +653,14 @@ func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, c ca
 			if pkt == nil {
 				break
 			}
-			sub.BeginWrite()
 			t0 := time.Now()
+			if isVideo && !pkt.DeltaErr {
+				sub.MarkVideoWriteStart(pkt.Seq)
+			}
+			if flow != nil && isVideo {
+				flow.recordSentSeq(len(pkt.Wire), pkt.Seq, !pkt.DeltaErr, t0)
+			}
+			sub.BeginWrite()
 			if _, err := w.Write(pkt.Wire); err != nil {
 				sub.EndWrite(0)
 				return false
@@ -643,7 +670,7 @@ func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, c ca
 			}
 			writeFast = time.Since(t0) <= cuhost.FastWriteDur
 			sub.EndWrite(len(pkt.Wire))
-			if flow != nil {
+			if flow != nil && !isVideo {
 				flow.recordSent(len(pkt.Wire), !pkt.DeltaErr, t0)
 				if active, hold, ackTier, _ := flow.eval(time.Now(), writeFast, sub.ShownLowQ(), sub.HasPending(), sub.PendingBytes()); hold {
 					sub.SetAckState(active, ackTier, true)
@@ -668,7 +695,7 @@ func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, c ca
 			if !flushPending() {
 				return
 			}
-		case <-holdTick.C:
+		case <-holdTickC:
 			if flow != nil {
 				if !flushPending() {
 					return

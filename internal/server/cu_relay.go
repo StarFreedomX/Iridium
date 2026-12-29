@@ -47,6 +47,7 @@ type cuRelayKey struct {
 	windowID  uint32
 	displayID uint32
 	tier      string
+	video     string
 }
 
 type cuRemoteRelayKey struct {
@@ -1116,6 +1117,10 @@ func (s *Server) serveLinkedCUStream(
 		var parsed uint64
 		_, _ = fmt.Sscanf(raw, "%d", &parsed)
 		dispID = uint32(parsed)
+	}
+	if query.Get("tier") == "high" && query.Get("video") == "vp8" {
+		s.serveLinkedCUVideoStream(w, r, c, appID, linkID, as, query)
+		return
 	}
 	key := cuRelayKey{
 		nodeID:    appID,

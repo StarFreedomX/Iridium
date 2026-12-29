@@ -496,6 +496,7 @@ type CUStreamOpen struct {
 	WindowID  uint32 `json:"windowId,omitempty"`
 	DisplayID uint32 `json:"displayId,omitempty"`
 	Tier      string `json:"tier,omitempty"`
+	Video     string `json:"video,omitempty"`
 	// By: who looks (api.CURun.By).
 	By *api.CUBy `json:"by,omitempty"`
 }
@@ -512,6 +513,15 @@ const EventCUFrame = "cu.frame"
 type CUFrameEvent struct {
 	Stream string `json:"stream"`
 	Wire   []byte `json:"wire"`
+}
+
+// EventCUStreamAck is the event cu.stream.ack to the executor: cumulative delivered video frame seq.
+const EventCUStreamAck = "cu.stream.ack"
+
+// CUStreamAck tells the executor the latest delivered video frame sequence number (0 = base RTT ack).
+type CUStreamAck struct {
+	Stream string `json:"stream"`
+	Seq    int64  `json:"seq"`
 }
 
 // EventDenied is the event denied, to the executor: the Iridium turned down something that needs

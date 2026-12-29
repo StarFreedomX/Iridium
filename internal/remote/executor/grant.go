@@ -132,6 +132,10 @@ func (e *Executor) event(name string, params json.RawMessage) {
 		}
 		return
 	}
+	if name == wire.EventCUStreamAck {
+		e.onCUStreamAck(params)
+		return
+	}
 	if name != wire.EventDenied {
 		return
 	}
