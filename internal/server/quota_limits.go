@@ -870,7 +870,7 @@ func (s *Server) lang() string {
 // checkSessionQuotaLimit evaluates all enabled, model-applicable quota windows for sessionID
 // under payerWho/payerVia. Returns nil if allowed, or a *session.QuotaLimitError with the latest
 // recovery time across all breached windows/tiers.
-func (s *Server) checkSessionQuotaLimit(ctx context.Context, sessionID, model, payerWho, payerVia string) *session.QuotaLimitError {
+func (s *Server) checkSessionQuotaLimit(ctx context.Context, sessionID, model, payerWho, payerVia string, continuation bool) *session.QuotaLimitError {
 	if s.m == nil || len(s.quotaLimitRules()) == 0 {
 		return nil
 	}
@@ -903,6 +903,16 @@ func (s *Server) checkSessionQuotaLimit(ctx context.Context, sessionID, model, p
 		if w.Limit.LimitPercent != nil {
 			lim = *w.Limit.LimitPercent
 		}
+		graceExhausted := false
+		if continuation {
+			over := math.Max(w.Limit.OverPercent, math.Max(0, w.Limit.UsedPercent-lim))
+			if w.Limit.OverdraftPercent > 0 && over < float64(w.Limit.OverdraftPercent)-1e-9 {
+				// Second half of an in-flight task (restart, approval, credential, terminal) is allowed
+				// while still within task grace (kumo #1.3, Mr_Yaeko #224).
+				continue
+			}
+			graceExhausted = w.Limit.OverdraftPercent > 0
+		}
 		cand := &session.QuotaLimitError{
 			Window:           windowLabelFor(w, lang),
 			Group:            w.Group,
@@ -911,6 +921,7 @@ func (s *Server) checkSessionQuotaLimit(ctx context.Context, sessionID, model, p
 			LimitPercent:     lim,
 			UsedPercent:      w.Limit.UsedPercent,
 			OverdraftPercent: w.Limit.OverdraftPercent,
+			GraceExhausted:   graceExhausted,
 			UnlockAt:         w.Limit.UnlockAt,
 		}
 		if worst == nil {
@@ -942,8 +953,8 @@ func (s *Server) onQuotaLimitsChanged() {
 	defer cancel()
 	s.checkRunningOverdrafts(ctx, "")
 	if s.relay != nil {
-		s.relay.WakeQuotaBacks(func(sessionID, payer, via string) bool {
-			return s.checkSessionQuotaLimit(ctx, sessionID, "", payer, via) == nil
+		s.relay.WakeQuotaBacks(func(sessionID, payer, via string, continuation bool) bool {
+			return s.checkSessionQuotaLimit(ctx, sessionID, "", payer, via, continuation) == nil
 		})
 	}
 }

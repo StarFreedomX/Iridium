@@ -1,11 +1,14 @@
 package relay
 
 import (
+	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
@@ -64,7 +67,7 @@ func TestDeliverQuotaLimitPreservesPayerAndWakesSelectively(t *testing.T) {
 		}
 
 		// #136.1: When Master lowers a limit (canWake=false), NEITHER "a" nor provider-exhausted "p" wakes.
-		g.r.WakeQuotaBacks(func(id, payer, via string) bool { return false })
+		g.r.WakeQuotaBacks(func(id, payer, via string, continuation bool) bool { return false })
 		synctest.Wait()
 		if len(g.ss.given("a")) != 0 || len(g.ss.given("p")) != 0 {
 			t.Fatalf("nothing should wake when canWake=false: a=%+v p=%+v", g.ss.given("a"), g.ss.given("p"))
@@ -74,7 +77,7 @@ func TestDeliverQuotaLimitPreservesPayerAndWakesSelectively(t *testing.T) {
 		// and "a" receives the original Member payer ("n1/member-1") instead of falling back to owner!
 		delete(g.ss.fail, "a")
 		var checkedPayer string
-		g.r.WakeQuotaBacks(func(id, payer, via string) bool {
+		g.r.WakeQuotaBacks(func(id, payer, via string, continuation bool) bool {
 			if id == "a" {
 				checkedPayer = payer
 				return true
@@ -208,7 +211,7 @@ func TestQuotaAndLimitBackDeduplicatedInSameChannel(t *testing.T) {
 
 		// 3. Master turns off / relaxes limits: "a" must NOT wake 3 days early.
 		delete(g.ss.fail, "a")
-		g.r.WakeQuotaBacks(func(id, payer, via string) bool { return true })
+		g.r.WakeQuotaBacks(func(id, payer, via string, continuation bool) bool { return true })
 		synctest.Wait()
 		if got := g.ss.given("a"); len(got) != 0 {
 			t.Fatalf("provider-exhausted agent must NOT be woken by limit change, got %+v", got)
@@ -268,10 +271,221 @@ func TestProviderExhaustedDeferredByQuotaLimitWakesWhenLimitCleared(t *testing.T
 
 		// 3. Master turns off / relaxes the weekly limit -> agent must wake IMMEDIATELY (not wait 3 days).
 		delete(g.ss.fail, "a")
-		g.r.WakeQuotaBacks(func(id, payer, via string) bool { return id == "a" })
+		g.r.WakeQuotaBacks(func(id, payer, via string, continuation bool) bool { return id == "a" })
 		synctest.Wait()
 		if got := g.ss.given("a"); len(got) != 1 {
 			t.Fatalf("expected agent to wake immediately once limit cleared, got %d deliveries: %+v", len(got), got)
 		}
 	})
+}
+
+func runContinuationQuotaLimitCase(
+	t *testing.T,
+	setup func(g *rig),
+	makeBack func(seq int64, resume string) *ledger.Back,
+	wantText string,
+	assertPreserved func(t *testing.T, b *ledger.Back),
+) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newRig(t)
+		g.channel("c1", 0, "a")
+		g.withFacts("a")
+		if setup != nil {
+			setup(g)
+		}
+		seq := g.say("c1", "n1/member-1", "member-1", "@a 继续完成这个任务")
+
+		// Part 1: Within task grace -> SendAs is called with call.Continuation == true and succeeds.
+		if err := g.r.ledger.PutSessionLedger("a", ledger.Session{
+			Back: makeBack(seq, "resume-ok"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		g.r.WaitBacks()
+		synctest.Wait()
+		got := g.ss.given("a")
+		if len(got) != 1 {
+			t.Fatalf("within-grace continuation: expected 1 delivery, got %d", len(got))
+		}
+		if !got[0].call.Continuation {
+			t.Fatalf("within-grace continuation must set call.Continuation=true, got %+v", got[0].call)
+		}
+		if wantText != "" && !strings.Contains(got[0].text, wantText) {
+			t.Fatalf("expected continuation text to contain %q, got %q", wantText, got[0].text)
+		}
+
+		// Part 2: Grace exhausted -> 1 channel notice, deferred to UnlockAt, ZERO 2s retry loop over 70h,
+		// then immediate delivery when Master relaxes limits via WakeQuotaBacks.
+		unlockAt := time.Now().Add(71 * time.Hour).UnixMilli()
+		noticeText := "7 天 · 已达任务宽限，23:09 UTC 恢复"
+		var attempts atomic.Int32
+		var blocked atomic.Bool
+		blocked.Store(true)
+		g.ss.sendHook = func(_ context.Context, id string) error {
+			if id != "a" {
+				return nil
+			}
+			attempts.Add(1)
+			if blocked.Load() {
+				return &session.QuotaLimitError{
+					Window:           "7 天",
+					Tier:             "all",
+					LimitPercent:     40,
+					UsedPercent:      45,
+					OverdraftPercent: 5,
+					GraceExhausted:   true,
+					UnlockAt:         unlockAt,
+					Text:             noticeText,
+				}
+			}
+			return nil
+		}
+
+		beforeEv := len(g.ev.since(0))
+		if err := g.r.ledger.PutSessionLedger("a", ledger.Session{
+			Back: makeBack(seq, "resume-blocked"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		g.r.WaitBacks()
+		synctest.Wait()
+
+		if n := attempts.Load(); n != 1 {
+			t.Fatalf("expected exactly 1 attempt on initial refusal, got %d", n)
+		}
+		countNotices := func() int {
+			n := 0
+			for _, ev := range g.ev.since(beforeEv) {
+				if ev.what == "failed" && ev.m.Text == noticeText {
+					n++
+				}
+			}
+			return n
+		}
+		if n := countNotices(); n != 1 {
+			t.Fatalf("expected 1 channel notice on grace-exhausted refusal, got %d (events=%+v)", n, g.ev.since(beforeEv))
+		}
+		l, ok := g.r.ledger.SessionLedger("a")
+		if !ok || l.Back == nil {
+			t.Fatalf("expected deferred back in ledger, got %+v", l.Back)
+		}
+		if !l.Back.QuotaLimit || l.Back.At != unlockAt {
+			t.Fatalf("expected QuotaLimit=true and At=%d, got %+v", unlockAt, l.Back)
+		}
+		assertPreserved(t, l.Back)
+
+		// Advance 70 hours: must NOT spin in a 2-second retry loop.
+		time.Sleep(70 * time.Hour)
+		synctest.Wait()
+		if n := attempts.Load(); n != 1 {
+			t.Fatalf("deferred continuation must NOT retry every 2s over 70h: got %d attempts", n)
+		}
+		if n := countNotices(); n != 1 {
+			t.Fatalf("deferred continuation must not repeat notices over 70h: got %d notices", n)
+		}
+
+		// Master relaxes/disables limits -> WakeQuotaBacks wakes the continuation immediately.
+		blocked.Store(false)
+		sawContinuationFlag := false
+		g.r.WakeQuotaBacks(func(id, payer, via string, continuation bool) bool {
+			if id == "a" {
+				sawContinuationFlag = continuation
+				return true
+			}
+			return false
+		})
+		synctest.Wait()
+
+		if !sawContinuationFlag {
+			t.Fatalf("WakeQuotaBacks must pass continuation=true for deferred task continuations")
+		}
+		if n := attempts.Load(); n != 2 {
+			t.Fatalf("expected immediate retry on WakeQuotaBacks (attempts=2), got %d", n)
+		}
+		got = g.ss.given("a")
+		if len(got) != 2 || !got[1].call.Continuation {
+			t.Fatalf("expected second delivery with Continuation=true, got %+v", got)
+		}
+		if l, ok := g.r.ledger.SessionLedger("a"); ok && l.Back != nil {
+			t.Fatalf("expected back cleared after resumed delivery, got %+v", l.Back)
+		}
+	})
+}
+
+func TestQuotaLimitRestartContinuation(t *testing.T) {
+	runContinuationQuotaLimitCase(
+		t,
+		nil,
+		func(seq int64, resume string) *ledger.Back {
+			return &ledger.Back{
+				Channel:     "c1",
+				Seq:         seq,
+				Input:       "in-restart",
+				Turn:        "t-restart",
+				Restart:     true,
+				ResumeInput: resume,
+			}
+		},
+		"",
+		func(t *testing.T, b *ledger.Back) {
+			if !b.Restart {
+				t.Fatalf("expected Restart=true preserved on deferred back, got %+v", b)
+			}
+		},
+	)
+}
+
+func TestQuotaLimitApprovalContinuation(t *testing.T) {
+	runContinuationQuotaLimitCase(
+		t,
+		func(g *rig) {
+			g.r.GrantEvent = func(string, string, string) string { return "approval-granted-event" }
+			g.r.MayResumeGrant = func(string, ledger.Back) (bool, bool) { return true, false }
+			g.r.GrantCanResume = func(string, string, string, string) bool { return true }
+		},
+		func(seq int64, resume string) *ledger.Back {
+			return &ledger.Back{
+				Channel:      "c1",
+				Seq:          seq,
+				Input:        "in-grant",
+				Turn:         "t-grant",
+				Grant:        "grant-1",
+				GrantOutcome: "allowed",
+				ResumeInput:  resume,
+			}
+		},
+		"approval-granted-event",
+		func(t *testing.T, b *ledger.Back) {
+			if b.Grant != "grant-1" || b.GrantOutcome != "allowed" {
+				t.Fatalf("expected Grant fields preserved on deferred back, got %+v", b)
+			}
+		},
+	)
+}
+
+func TestQuotaLimitTerminalContinuation(t *testing.T) {
+	runContinuationQuotaLimitCase(
+		t,
+		func(g *rig) {
+			g.r.TermEvent = func([]string, string, bool) string { return "terminal-exited-event" }
+			g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalExited }
+		},
+		func(seq int64, resume string) *ledger.Back {
+			return &ledger.Back{
+				Channel:      "c1",
+				Seq:          seq,
+				Input:        "in-term",
+				Turn:         "t-term",
+				Terminal:     "term-1234",
+				GrantOutcome: "exited",
+				ResumeInput:  resume,
+			}
+		},
+		"terminal-exited-event",
+		func(t *testing.T, b *ledger.Back) {
+			if b.Terminal != "term-1234" || b.GrantOutcome != "exited" {
+				t.Fatalf("expected Terminal fields preserved on deferred back, got %+v", b)
+			}
+		},
+	)
 }

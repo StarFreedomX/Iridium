@@ -846,14 +846,14 @@ func TestUnansweredPostReconcilesAndSameInputRetryKeepsPriorState(t *testing.T) 
 	}
 	retryID := session.NewInputID()
 	call := route.Call{Session: "a", Input: retryID, Channel: "c1", Seq: baseMsg.Seq}
-	if err := g.r.tellLocked(context.Background(), "a", &call, "", "", "", false, "wake-event"); !errors.Is(err, sessions.ErrUnanswered) {
+	if err := g.r.tellLocked(context.Background(), "a", &call, "", "", "", false, false, "wake-event"); !errors.Is(err, sessions.ErrUnanswered) {
 		t.Fatalf("first tellLocked err = %v, want ErrUnanswered", err)
 	}
 	g.ss.mu.Lock()
 	g.ss.fail["a"] = sessions.ErrOffline
 	g.ss.mu.Unlock()
 	callRetry := route.Call{Session: "a", Input: retryID, Channel: "c1", Seq: baseMsg.Seq}
-	if err := g.r.tellLocked(context.Background(), "a", &callRetry, "", "", "", false, "wake-event"); !errors.Is(err, sessions.ErrOffline) {
+	if err := g.r.tellLocked(context.Background(), "a", &callRetry, "", "", "", false, false, "wake-event"); !errors.Is(err, sessions.ErrOffline) {
 		t.Fatalf("retry tellLocked err = %v, want ErrOffline", err)
 	}
 	if _, ok := g.rt.OpenInput("a", retryID); !ok {

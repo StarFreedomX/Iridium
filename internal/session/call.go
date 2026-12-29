@@ -23,15 +23,16 @@ import (
 // alone ("" neither: a person's own to the session), and that one's events in them (the greet
 // after an invite…); the one that runs it writes them with its own words in one <iridium>.
 type Call struct {
-	Limited bool   `json:"limited,omitempty"`
-	Ir      string `json:"ir,omitempty"`
-	Channel string `json:"channel,omitempty"`
-	Seq     int64  `json:"seq,omitempty"`
-	From    string `json:"from,omitempty"`
-	Who     string `json:"who,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Face    string `json:"face,omitempty"`
-	Pays    bool   `json:"-"`
+	Limited      bool   `json:"limited,omitempty"`
+	Ir           string `json:"ir,omitempty"`
+	Channel      string `json:"channel,omitempty"`
+	Seq          int64  `json:"seq,omitempty"`
+	From         string `json:"from,omitempty"`
+	Who          string `json:"who,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Face         string `json:"face,omitempty"`
+	Pays         bool   `json:"-"`
+	Continuation bool   `json:"continuation,omitempty"`
 
 	ComputersFor *CallPerson        `json:"computersFor,omitempty"`
 	Computers    []api.CallComputer `json:"computers,omitempty"`

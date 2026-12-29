@@ -202,7 +202,7 @@ func (l localSessions) SendAs(ctx context.Context, id, want, text string, call s
 				payerWho = l.Manager.WorkFor(id, "")
 			}
 		}
-		if ql := l.s.checkSessionQuotaLimit(ctx, id, "", payerWho, payerVia); ql != nil {
+		if ql := l.s.checkSessionQuotaLimit(ctx, id, "", payerWho, payerVia, call.Continuation); ql != nil {
 			return "", false, ql
 		}
 	}

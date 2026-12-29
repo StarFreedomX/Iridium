@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/secrets"
@@ -179,18 +180,29 @@ func (r *Relay) saveQuotaLimitBack(id, ch string, seq int64, at int64, payer, pa
 	})
 }
 
-// WakeQuotaBacks wakes ONLY waits caused by local Master quota limits (never provider quota
-// exhaustion) whose original payer is now genuinely permitted by canWake.
-func (r *Relay) WakeQuotaBacks(canWake func(sessionID, payer, payerVia string) bool) {
+// WakeQuotaBacks wakes ONLY waits caused by local Master quota limits (both pure-quota waits and
+// deferred task continuations such as restart/approval/terminal; never provider quota exhaustion)
+// whose original payer is now genuinely permitted by canWake.
+func (r *Relay) WakeQuotaBacks(canWake func(sessionID, payer, payerVia string, continuation bool) bool) {
 	now := time.Now().UnixMilli()
 	for _, id := range r.ledger.Backs() {
-		type cand struct{ resume, payer, via string }
+		type cand struct {
+			resume, payer, via, input, turn string
+			continuation                    bool
+		}
 		var cands []cand
 		r.lmu.Lock()
 		if l, ok := r.ledger.SessionLedger(id); ok && l.Back != nil {
 			for b := l.Back; b != nil; b = b.Next {
-				if isQuotaBack(*b) && b.QuotaLimit && backDue(*b) > now {
-					cands = append(cands, cand{b.ResumeInput, b.Payer, b.PayerVia})
+				if b.QuotaLimit && backDue(*b) > now {
+					cands = append(cands, cand{
+						resume:       b.ResumeInput,
+						payer:        b.Payer,
+						via:          b.PayerVia,
+						input:        b.Input,
+						turn:         b.Turn,
+						continuation: !isQuotaBack(*b),
+					})
 				}
 			}
 		}
@@ -200,7 +212,16 @@ func (r *Relay) WakeQuotaBacks(canWake func(sessionID, payer, payerVia string) b
 		}
 		allow := map[string]bool{}
 		for _, c := range cands {
-			if canWake == nil || canWake(id, c.payer, c.via) {
+			payer, via := c.payer, c.via
+			if payer == "" && (c.input != "" || c.turn != "") {
+				if origin, ok := r.host.OriginOfInput(id, c.input, c.turn); ok {
+					call := r.host.CallBy(session.Call{}, &origin)
+					payer, via = call.Who, call.Ir
+				} else if c.input != "" {
+					payer = r.st.Payer(c.input)
+				}
+			}
+			if canWake == nil || canWake(id, payer, via, c.continuation) {
 				allow[c.resume] = true
 			}
 		}
@@ -211,7 +232,7 @@ func (r *Relay) WakeQuotaBacks(canWake func(sessionID, payer, payerVia string) b
 		if l, ok := r.ledger.SessionLedger(id); ok && l.Back != nil {
 			changed := false
 			for b := l.Back; b != nil; b = b.Next {
-				if isQuotaBack(*b) && b.QuotaLimit && allow[b.ResumeInput] && backDue(*b) > now {
+				if b.QuotaLimit && allow[b.ResumeInput] && backDue(*b) > now {
 					b.At = now - QuotaMargin.Milliseconds()
 					b.CheckAt = 0
 					changed = true
@@ -836,13 +857,25 @@ func (r *Relay) quotaBack(id string) {
 				if b.Terminal != "" {
 					r.awaitTag(id, b.Channel, r.waitSaid(b.Channel, id))
 				}
-				if err := r.tellLocked(ctx, id, &c, b.Input, b.Turn, b.Payer, false, ev); err != nil {
+				isCont := !isQuotaBack(b)
+				if err := r.tellLocked(ctx, id, &c, b.Input, b.Turn, b.Payer, false, isCont, ev); err != nil {
 					r.takeMarkAwaiting(id, b.Channel)
-					if ql := (*session.QuotaLimitError)(nil); errors.As(err, &ql) && isQuotaBack(b) && ql.UnlockAt > 0 {
+					ql := (*session.QuotaLimitError)(nil)
+					isQL := errors.As(err, &ql) || fault.Of(err).Is(fault.QuotaLimit)
+					if isQL {
+						unlockAt := int64(0)
+						if ql != nil {
+							unlockAt = ql.UnlockAt
+						}
+						if unlockAt <= 0 {
+							unlockAt = time.Now().Add(time.Hour).UnixMilli()
+						}
+						postNotice := false
 						r.lmu.Lock()
 						if cur, ok := r.ledger.SessionLedger(id); ok && cur.Back != nil && cur.Back.ResumeInput == b.ResumeInput {
+							postNotice = isCont && (!cur.Back.QuotaLimit || cur.Back.At != unlockAt)
 							updated := *cur.Back
-							updated.At = ql.UnlockAt
+							updated.At = unlockAt
 							updated.CheckAt = 0
 							updated.QuotaLimit = true
 							cur.Back = orderBack(&updated)
@@ -850,6 +883,11 @@ func (r *Relay) quotaBack(id string) {
 							r.scheduleBack(id, cur.Back)
 						}
 						r.lmu.Unlock()
+						if postNotice {
+							msg := strings.TrimSpace(err.Error())
+							r.logf("relay: channel %s: continuation of %s deferred by quota limit: %s", b.Channel, id, msg)
+							r.out.Failed([]string{b.Channel}, id, msg, "")
+						}
 						return
 					}
 					r.logf("relay: channel %s: resuming %s: %v", b.Channel, id, err)

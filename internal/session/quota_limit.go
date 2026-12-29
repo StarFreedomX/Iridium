@@ -21,6 +21,7 @@ type QuotaLimitError struct {
 	LimitPercent     float64 // real effective cap
 	UsedPercent      float64 // real used percent compared against LimitPercent
 	OverdraftPercent int
+	GraceExhausted   bool   // true when an in-flight continuation exhausted its >0% task grace
 	UnlockAt         int64  // Unix ms (0 if unknown)
 	Text             string // localized notice text formatted by the server
 }
@@ -44,6 +45,9 @@ func (e *QuotaLimitError) Notice(lang string, now time.Time) string {
 	if lang == "en" {
 		tier := tierLabelEn(e.Tier)
 		head := fmt.Sprintf("%s limit %d%% reached", tier, lim)
+		if e.GraceExhausted {
+			head = "Task grace reached"
+		}
 		if e.Window != "" {
 			head = fmt.Sprintf("%s · %s", e.Window, head)
 		}
@@ -54,6 +58,9 @@ func (e *QuotaLimitError) Notice(lang string, now time.Time) string {
 	}
 	tier := tierLabelZh(e.Tier)
 	head := fmt.Sprintf("已达%s上限 %d%%", tier, lim)
+	if e.GraceExhausted {
+		head = "已达任务宽限"
+	}
 	if e.Window != "" {
 		head = fmt.Sprintf("%s · %s", e.Window, head)
 	}

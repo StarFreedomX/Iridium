@@ -332,10 +332,10 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 			turn, after = prev.Turn, r.firstInput(prev)
 		}
 	}
-	return r.tellLocked(ctx, to, c, after, turn, "", true, evs...)
+	return r.tellLocked(ctx, to, c, after, turn, "", true, false, evs...)
 }
 
-func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after, turn, forcedPayer string, steer bool, evs ...string) error {
+func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after, turn, forcedPayer string, steer, continuation bool, evs ...string) error {
 	// Going on with c: a turn of its channel; else the turn it is at, if any.
 	work := workAt{Channel: r.workNow(to)}
 	if c != nil {
@@ -385,6 +385,7 @@ func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after,
 			from.Who = forcedPayer
 		}
 	}
+	from.Continuation = continuation
 	in, text := h.give(w, session.CallTell, &from)
 	addedInj := false
 	if rec, err := json.Marshal(in.Record()); err == nil {

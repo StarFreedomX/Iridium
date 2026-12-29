@@ -343,18 +343,18 @@ func TestQuotaLimitsPermissionsSharesAndGating(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if ql := l.s.checkSessionQuotaLimit(t.Context(), sid, "claude-opus-4-6", memID, ""); ql == nil || ql.Tier != "basic" {
+	if ql := l.s.checkSessionQuotaLimit(t.Context(), sid, "claude-opus-4-6", memID, "", false); ql == nil || ql.Tier != "basic" {
 		t.Fatalf("member opus check = %+v, want blocked by basic", ql)
 	} else if !fault.Of(ql).Is(fault.QuotaLimit) {
 		t.Fatalf("QuotaLimitError must unwrap to fault.QuotaLimit")
 	}
-	if ql := l.s.checkSessionQuotaLimit(t.Context(), sid, "claude-opus-4-6", admID, ""); ql != nil {
+	if ql := l.s.checkSessionQuotaLimit(t.Context(), sid, "claude-opus-4-6", admID, "", false); ql != nil {
 		t.Fatalf("admin opus check = %+v, want allowed", ql)
 	}
-	if ql := l.s.checkSessionQuotaLimit(t.Context(), sid, "claude-opus-4-6", api.SystemID, ""); ql != nil {
+	if ql := l.s.checkSessionQuotaLimit(t.Context(), sid, "claude-opus-4-6", api.SystemID, "", false); ql != nil {
 		t.Fatalf("system opus check = %+v, want allowed (only All 90%% applies)", ql)
 	}
-	if ql := l.s.checkSessionQuotaLimit(t.Context(), sid, "claude-fable", masterID, ""); ql == nil || ql.Model != "Fable" || ql.Tier != "all" {
+	if ql := l.s.checkSessionQuotaLimit(t.Context(), sid, "claude-fable", masterID, "", false); ql == nil || ql.Model != "Fable" || ql.Tier != "all" {
 		t.Fatalf("master fable check = %+v, want blocked by Fable all", ql)
 	}
 
@@ -731,4 +731,83 @@ func TestQuotaLimitCrossLinkMessage(t *testing.T) {
 		t.Fatalf("Case B notice must not contain 超支 or relative 小时后: %q", remoteNotice)
 	}
 	t.Logf("Cross-Link Case B (B local room calling A remote agent) notice seen on B: %q", remoteNotice)
+}
+
+func TestQuotaLimitContinuationGrace(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_WEEKLY_PCT", "42")
+	sv := start(t)
+	ch := sv.create(200, "web", api.NewSession{Cwd: atHost(sv.work)})
+	sv.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{
+		Agent: api.AgentClaude,
+		Nick:  "ContMio",
+		On:    onFrom("*"),
+	}, nil)
+	var ms api.ChannelMembers
+	sv.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
+	var added struct{ ID string }
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			added.ID = m.Session
+		}
+	}
+	if added.ID == "" {
+		t.Fatalf("no worker session in channel: %+v", ms)
+	}
+
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if q := sv.s.m.Quota(); len(q.Agents) > 0 && len(q.Agents[0].Windows) > 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fake claude never reported weekly quota")
+		}
+	}
+
+	// Weekly All cap = 40%, task grace = 5%, live used = 42% (within grace: 42 < 45).
+	rule := api.QuotaLimit{
+		Agent: api.AgentClaude, Group: "weekly", Mode: "step",
+		Caps: api.QuotaCaps{All: intPtr(40)}, OverdraftPercent: 5,
+	}
+	sv.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &rule}, nil)
+
+	// New turn (continuation=false) is blocked.
+	if ql := sv.s.checkSessionQuotaLimit(t.Context(), added.ID, "", "", "", false); ql == nil {
+		t.Fatalf("new turn at 42%% with 40%% cap must be blocked")
+	} else if ql.GraceExhausted {
+		t.Fatalf("new turn refusal must not set GraceExhausted=true, got %+v", ql)
+	}
+
+	// In-flight task continuation (continuation=true) is allowed while within task grace (42% < 40%+5%).
+	if ql := sv.s.checkSessionQuotaLimit(t.Context(), added.ID, "", "", "", true); ql != nil {
+		t.Fatalf("in-flight continuation within 5%% task grace (42%% vs 40%%+5%%) must be allowed, got %+v", ql)
+	}
+
+	// Lower cap to 35% -> 42% >= 35%+5% (40%): task grace is now exhausted -> continuation blocked with GraceExhausted=true.
+	rule.Caps.All = intPtr(35)
+	sv.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &rule}, nil)
+	ql := sv.s.checkSessionQuotaLimit(t.Context(), added.ID, "", "", "", true)
+	if ql == nil {
+		t.Fatalf("continuation must be blocked once task grace is exhausted (42%% >= 35%%+5%%)")
+	}
+	if !ql.GraceExhausted {
+		t.Fatalf("expected GraceExhausted=true when >0%% grace exhausted, got %+v", ql)
+	}
+	if !containsAny(ql.Text, "已达任务宽限") || containsAny(ql.Text, "超支") {
+		t.Fatalf("unexpected grace-exhausted continuation notice: %q", ql.Text)
+	}
+
+	// With OverdraftPercent=0 (no grace), continuation at 42% vs 40% is blocked without claiming task grace.
+	rule.Caps.All = intPtr(40)
+	rule.OverdraftPercent = 0
+	sv.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &rule}, nil)
+	qlZero := sv.s.checkSessionQuotaLimit(t.Context(), added.ID, "", "", "", true)
+	if qlZero == nil {
+		t.Fatalf("continuation with 0%% grace must be blocked at 42%% vs 40%%")
+	}
+	if qlZero.GraceExhausted {
+		t.Fatalf("expected GraceExhausted=false when OverdraftPercent=0, got %+v", qlZero)
+	}
+	if !containsAny(qlZero.Text, "已达全部上限 40%") || containsAny(qlZero.Text, "任务宽限", "超支") {
+		t.Fatalf("unexpected zero-grace continuation notice: %q", qlZero.Text)
+	}
 }
