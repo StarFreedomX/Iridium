@@ -1455,6 +1455,10 @@ body {
 .switch:disabled {
   opacity: 0.4;
 }
+.switch[aria-checked="true"]:disabled,
+.switch[data-checked]:disabled {
+  opacity: 0.62;
+}
 
 /* Under the update's curtain (app.tsx UpgradeCurtain) nothing of the page moves. */
 [data-upgrading] :not([data-upgrade-curtain], [data-upgrade-curtain] *),

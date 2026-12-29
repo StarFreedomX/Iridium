@@ -2110,6 +2110,7 @@ function ApplyCard() {
       onOpenChange={(o) => setOpen(o && list.length > 0)}
       bare={!list.length}
       bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
+      aside={<Switch label={t("apply.allow")} on={s.apply} disabled={busy || !bash} onChange={set} />}
       head={
         <>
           <Disc>
@@ -2119,9 +2120,6 @@ function ApplyCard() {
             <span className="truncate text-md font-medium text-ink">{t("apply.allow")}</span>
             <span className="truncate text-xs text-ink-3">{list.length ? t("apply.count", { n: list.length }) : t("apply.none")}</span>
           </div>
-          <span className="flex shrink-0" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            <Switch label={t("apply.allow")} on={s.apply} disabled={busy || !bash} onChange={set} />
-          </span>
         </>
       }
     >
@@ -2175,7 +2173,7 @@ function LinkMemberFoldCard({
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-1.5">
               <span className={cn("truncate text-md font-medium", connected ? "text-ink" : "text-ink-3")}>{t("members.fromPeer", { name })}</span>
-              <span className="g-tag shrink-0 rounded-full bg-fill/55 px-1.5 py-px text-[10.5px] leading-4 text-ink-3">{t("members.accessLocal")}</span>
+              <span className="g-tag shrink-0 rounded-full px-1.5 py-px text-[10.5px] leading-4 text-ink-3">{t("members.accessLocal")}</span>
             </span>
             <span className="truncate text-xs text-ink-3">{t("manage.count", { n: people.length })}</span>
           </div>
