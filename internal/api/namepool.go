@@ -7,6 +7,10 @@ type NamePoolEntry struct {
 	Builtin  bool   `json:"builtin,omitempty"`
 	UsedEver bool   `json:"usedEver,omitempty"`
 	Active   bool   `json:"active,omitempty"`
+	// Only a full list identifies the agent holding an active name.
+	Agent Agent  `json:"agent,omitempty"`
+	Model string `json:"model,omitempty"`
+	Role  string `json:"role,omitempty"`
 }
 
 // NamePool is GET /v1/internal/utils/names. Free counts names available for assignment.

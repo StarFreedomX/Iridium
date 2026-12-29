@@ -54,9 +54,10 @@ func TestUtilsNamesCLI(t *testing.T) {
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/v1/internal/utils/names":
 			_ = json.NewEncoder(w).Encode(api.NamePool{
-				Node: node, Total: 2, Active: 1, Free: 1,
+				Node: node, Total: 4, Active: 2, Free: 2,
 				Entries: []api.NamePoolEntry{
-					{Name: "Lumina", Active: true},
+					{Name: "Lumina", Active: true, Agent: api.AgentClaude, Model: "opus", Role: "架构师"},
+					{Name: "Rin", Builtin: true, Active: true, Agent: api.AgentCodex},
 					{Name: "Sora", Builtin: true, UsedEver: true},
 					{Name: "Kaze"},
 				},
@@ -93,8 +94,11 @@ func TestUtilsNamesCLI(t *testing.T) {
 		!strings.Contains(out, "Sora") || strings.Contains(out, "Lumina") || !strings.Contains(out, "Kaze") {
 		t.Fatalf("list --free: code=%d out=%q err=%q", code, out, errOut)
 	}
-	// The full list includes active names.
-	if code, out, _ := runCLI("utils", "names", "list"); code != 0 || !strings.Contains(out, "Sora") || !strings.Contains(out, "Kaze") || !strings.Contains(strings.Join(strings.Fields(out), " "), "Lumina added active") {
+	// The holder's model and role are optional.
+	code, out, _ := runCLI("utils", "names", "list")
+	list := strings.Join(strings.Fields(out), " ")
+	if code != 0 || !strings.Contains(list, "Sora") || !strings.Contains(list, "Kaze") ||
+		!strings.Contains(list, "Lumina added active (claude/opus) 架构师") || !strings.Contains(list, "Rin built-in active (codex)") {
 		t.Fatalf("list: code=%d out=%q", code, out)
 	}
 	// List with --node before action

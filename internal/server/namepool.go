@@ -8,6 +8,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -28,8 +29,43 @@ func (s *Server) getNamePool(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
+	// Access through an offered Harness alone reveals availability only.
+	if view.Active > 0 && s.may(callerOf(r), store.Host, access.NeedUser) == nil {
+		if err := s.fillNameHolders(view.Entries); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	}
 	view.Node = s.ownName()
 	reply(w, http.StatusOK, view)
+}
+
+func (s *Server) fillNameHolders(entries []api.NamePoolEntry) error {
+	active, err := s.st.ActiveNames()
+	if err != nil {
+		return err
+	}
+	ids := make(map[string]string, len(active))
+	for _, a := range active {
+		if id, ok := s.sessionOf(a.Member); ok {
+			ids[gate.NameKey(a.Name)] = id
+		}
+	}
+	for i := range entries {
+		e := &entries[i]
+		if !e.Active {
+			continue
+		}
+		id, ok := ids[gate.NameKey(e.Name)]
+		if !ok {
+			continue
+		}
+		e.Role = s.st.Profile(store.ChannelProfileKey(id)).Role
+		if state, err := s.ss.State(id); err == nil {
+			e.Agent, e.Model = state.Agent, state.Model
+		}
+	}
+	return nil
 }
 
 func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {

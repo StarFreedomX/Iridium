@@ -3987,6 +3987,12 @@ export interface NamePoolEntry {
   builtin?: boolean;
   usedEver?: boolean;
   active?: boolean;
+  /**
+   * Only a full list identifies the agent holding an active name.
+   */
+  agent?: Agent;
+  model?: string;
+  role?: string;
 }
 /**
  * NamePool is GET /v1/internal/utils/names. Free counts names available for assignment.

@@ -171,7 +171,18 @@ func TestNamePoolForLinkedAgent(t *testing.T) {
 	if err := provider.s.st.ChangeAccess("link:"+link, viewer.s.personID(login), "", &grant); err != nil {
 		t.Fatal(err)
 	}
-	provider.create(200, "web", api.NewSession{Agent: api.AgentCodex, Cwd: atHost(provider.work), Nick: "Hina"})
+	var tpl api.Template
+	provider.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Reviewer", Persona: "Check the draft"}, &tpl)
+	provider.create(200, "web", api.NewSession{Agent: api.AgentCodex, Model: "fake-model", Cwd: atHost(provider.work), Nick: "Hina", Template: tpl.ID})
+	var full api.NamePool
+	provider.want(200, "web", "GET", "/v1/internal/utils/names", nil, &full)
+	j := slices.IndexFunc(full.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Hina" })
+	if j < 0 {
+		t.Fatal("missing name in full list")
+	}
+	if e := full.Entries[j]; !e.Active || e.Agent != api.AgentCodex || e.Model != "fake-model" || e.Role != "Reviewer" {
+		t.Fatalf("full list missing holder details: %+v", e)
+	}
 	path := "/v1/internal/utils/names?node=" + url.QueryEscape(node)
 	var pool struct {
 		Entries []map[string]json.RawMessage `json:"entries"`
