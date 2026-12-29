@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CUHostInfo, CUInput } from "../src/api/types.gen";
-import { CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
+import { CU_STREAM_HIDDEN_WARM_MS, CU_STREAM_KEEP_WARM_MS, CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
 import { paintCUPacket, openCUScreenAt, resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
@@ -29,6 +29,7 @@ describe("CUScreenOverlay", () => {
     setCarried("cu:ch-1", null);
     setCarried("cu:ch-2", null);
     setCarried("cu:otae/ch-far", null);
+    localStorage.removeItem("cu-screen-high-fps");
     resetCUScreenMemoryForTest();
   });
 
@@ -88,7 +89,7 @@ describe("CUScreenOverlay", () => {
       await act(async () => {
         stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       });
-      expect(streamURLs.at(-1)).toContain("tier=large");
+      expect(streamURLs.at(-1)).toContain("tier=high");
 
       const ctrlBtn = [...aside!.querySelectorAll("button")].find((b) => b.textContent?.includes(t("cu.control")))!;
       await act(async () => ctrlBtn.click());
@@ -463,6 +464,127 @@ describe("CUScreenOverlay", () => {
     mEl.remove();
   });
 
+  test("highFps defaults on for desktop, toggles width/tier, and persists across channel/collapse/phone-host", async () => {
+    const streamURLs: string[] = [];
+    const hosts: CUHostInfo[] = [
+      { host: "host@otae", name: "otae", os: "linux", supported: true },
+      { host: "A56@node", name: "A56", os: "android", kind: "phone", supported: true },
+    ];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+      if (url.includes("/v1/internal/cu/stream")) {
+        streamURLs.push(url);
+        return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], hosts);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    setCarried("cu:ch-2", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    try {
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>);
+      });
+      const expand = () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click();
+      const collapse = () => (el.querySelector(`button[aria-label="${t("cu.collapse")}"]`) as HTMLButtonElement).click();
+      const highBtn = () => el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement;
+
+      await act(async () => expand());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("true");
+      expect(streamURLs.at(-1)).toContain("tier=high");
+      expect(el.querySelector("aside")!.className).toContain("max-w-7xl");
+
+      // Toggle off: switches to tier=large and narrower max-w-5xl.
+      await act(async () => highBtn().click());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("false");
+      expect(streamURLs.at(-1)).toContain("tier=large");
+      expect(el.querySelector("aside")!.className).toContain("max-w-5xl");
+
+      // Persists across collapse/expand and channel switch.
+      await act(async () => collapse());
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>);
+      });
+      await act(async () => expand());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("false");
+      expect(streamURLs.at(-1)).toContain("tier=large");
+
+      // Turn back on, view an Android phone host, then switch back: preference stays on.
+      await act(async () => highBtn().click());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("true");
+      act(() => openCUScreenAt("ch-1", "A56@node", "phone"));
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>);
+      });
+      await act(async () => expand());
+      expect(localStorage.getItem("cu-screen-high-fps")).toBe("1");
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>);
+      });
+      await act(async () => expand());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("true");
+      expect(streamURLs.at(-1)).toContain("tier=high");
+    } finally {
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
+  test("highFps on phone layout is icon-only, defaults off, and persists when toggled", async () => {
+    const prevMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes("519px") || q.includes("767px"),
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      onchange: null,
+      dispatchEvent: () => false,
+    }));
+    const streamURLs: string[] = [];
+    const hosts: CUHostInfo[] = [{ host: "host@otae", name: "otae", os: "linux", supported: true }];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+      if (url.includes("/v1/internal/cu/stream")) {
+        streamURLs.push(url);
+        return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], hosts);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    try {
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>);
+      });
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      const btn = el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement;
+      expect(btn).not.toBeNull();
+      expect(btn.textContent).toBe("");
+      expect(btn.getAttribute("aria-pressed")).toBe("false");
+      expect(streamURLs.at(-1)).toContain("tier=large");
+      await act(async () => btn.click());
+      expect(btn.getAttribute("aria-pressed")).toBe("true");
+      expect(streamURLs.at(-1)).toContain("tier=high");
+      expect(localStorage.getItem("cu-screen-high-fps")).toBe("1");
+    } finally {
+      window.matchMedia = prevMatchMedia;
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
   test("openCUScreenAt targets the phone before host list loads and switching channel clears it", async () => {
     const urls: string[] = [];
     let resolveHosts!: (r: Response) => void;
@@ -488,5 +610,71 @@ describe("CUScreenOverlay", () => {
     expect(urls.filter((u) => u.includes("/cu/stream")).at(-1)).toContain("host%40otae");
     act(() => root.unmount());
     el.remove();
+  });
+
+  test("expanded high-fps stream schedules short warm stop on channel switch and keeps cached frame on return", async () => {
+    const hosts: CUHostInfo[] = [
+      { host: "host@otae", name: "otae", os: "linux", supported: true },
+      { host: "kumodeMac@Kumo-2", name: "kumodeMac", os: "darwin", supported: true },
+    ];
+    const warmDelays: number[] = [];
+    const origSetTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (typeof fn === "function" && fn.toString().includes("stopSlotStream") && (ms === CU_STREAM_HIDDEN_WARM_MS || ms === CU_STREAM_KEEP_WARM_MS)) {
+        warmDelays.push(ms);
+      }
+      return origSetTimeout(fn, ms, ...args);
+    }) as typeof setTimeout);
+    const enc = new TextEncoder();
+    const hdr = enc.encode(JSON.stringify({ kind: "full", w: 2, h: 2, seq: 1, patches: [{ x: 0, y: 0, w: 2, h: 2, len: 4 }] }));
+    const pkt = new Uint8Array(4 + hdr.length + 4);
+    new DataView(pkt.buffer).setUint32(0, hdr.length, false);
+    pkt.set(hdr, 4);
+    pkt.set([0xff, 0xd8, 0xff, 0xd9], 4 + hdr.length);
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 2, height: 2, close() {} }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage() {},
+      clearRect() {},
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const u = String(input);
+      if (u.includes("/cu/hosts")) return Response.json(hosts);
+      return new Response(new ReadableStream({
+        start(ctrl) { ctrl.enqueue(pkt); },
+      }), { status: 200 });
+    });
+
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], hosts);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1, actions: [] });
+    setCarried("cu:ch-2", { active: true, host: "kumodeMac@Kumo-2", liveCap: true, seq: 1, actions: [] });
+    try {
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      // Toggle off (tier=large), switch channel -> 60s warm delay.
+      const fpsBtn = el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement;
+      expect(fpsBtn.getAttribute("aria-pressed")).toBe("true");
+      await act(async () => fpsBtn.click());
+      expect(fpsBtn.getAttribute("aria-pressed")).toBe("false");
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>); });
+      expect(warmDelays.at(-1)).toBe(CU_STREAM_KEEP_WARM_MS);
+
+      // Return to ch-1 (cached frame preserved), expand, toggle highFps back on (tier=high), switch channel -> 3s warm delay.
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+      expect(el.textContent).not.toContain(t("cu.connecting"));
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement).click());
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>); });
+      expect(warmDelays.at(-1)).toBe(CU_STREAM_HIDDEN_WARM_MS);
+
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+      expect(el.textContent).not.toContain(t("cu.connecting"));
+    } finally {
+      await act(async () => root.unmount());
+      el.remove();
+    }
   });
 });

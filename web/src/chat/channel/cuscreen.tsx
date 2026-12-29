@@ -55,6 +55,8 @@ import {
   takeCUScreenTarget,
   useCUDismissedSeq,
   useCUScreenTarget,
+  setCUHighFps,
+  useCUHighFps,
   useCUScreenAuto,
   useCUScreenMode,
 } from "./custream";
@@ -115,9 +117,9 @@ function releaseCanvas(canvas: HTMLCanvasElement) {
   canvas.height = 0;
 }
 
-function warmKeepMs(docVisible?: boolean): number {
+function warmKeepMs(docVisible?: boolean, highTier?: boolean): number {
   const visible = docVisible ?? (typeof document === "undefined" || document.visibilityState !== "hidden");
-  return visible ? CU_STREAM_KEEP_WARM_MS : CU_STREAM_HIDDEN_WARM_MS;
+  return !visible || highTier ? CU_STREAM_HIDDEN_WARM_MS : CU_STREAM_KEEP_WARM_MS;
 }
 
 interface StreamOpts {
@@ -141,6 +143,7 @@ interface StreamSlot {
   key: string;
   targetKey: string;
   isPhone: boolean;
+  highTier: boolean;
   buffer: HTMLCanvasElement;
   stats: StreamStats;
   runningUrl: string;
@@ -313,6 +316,7 @@ function getOrCreateSlot(key: string, opts: StreamOpts, active: boolean, hasTarg
       key,
       targetKey: tKey,
       isPhone: !!opts.isPhone,
+      highTier: opts.tier === "high",
       buffer: buf,
       stats: {
         ...EMPTY_STATS,
@@ -356,6 +360,7 @@ function startSlotStream(slot: StreamSlot, url: string) {
   stopSlotStream(slot);
   const myGen = ++slot.gen;
   slot.runningUrl = url;
+  slot.highTier = /[?&]tier=high(?:&|$)/.test(url);
   let retryMs = 1000;
 
   const isStale = () => slot.gen !== myGen;
@@ -627,7 +632,7 @@ function useCUStream(
           stopSlotStream(slot, "idle");
         } else if (!slot.warmTimer) {
           slot.lastDetachedAt = Date.now();
-          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(docVisible));
+          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(docVisible, slot.highTier));
           trimSlotCaches();
         }
       }
@@ -670,7 +675,7 @@ function useCUStream(
           stopSlotStream(slot, "idle");
         } else {
           slot.lastDetachedAt = Date.now();
-          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs());
+          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(undefined, slot.highTier));
           trimSlotCaches();
         }
       }
@@ -898,7 +903,7 @@ export function CUScreenOverlay({
     [controlledExpanded, innerExpanded, onExpandedChange],
   );
   const [paused, setPaused] = useState(false);
-  const [highFps, setHighFps] = useState(false);
+  const highFps = useCUHighFps(phone);
   const [controlling, setControlling] = useState(false);
   const [touchMode, setTouchMode] = useState<PhoneTouchMode>("trackpad");
   const [zoom2x, setZoom2x] = useState(false);
@@ -914,7 +919,6 @@ export function CUScreenOverlay({
     setForId(id);
     if (expanded) setExpanded(false);
     if (paused) setPaused(false);
-    if (highFps) setHighFps(false);
     if (controlling) setControlling(false);
     if (zoom2x) setZoom2x(false);
     if (rightArmed) setRightArmed(false);
@@ -1073,7 +1077,7 @@ export function CUScreenOverlay({
 
   const selectedInfo = allHosts.find((h) => h.host === effectiveHost);
   const knownPhone = selectedInfo?.kind === "phone" || (followChannelTarget && live?.kind === "phone");
-  const tier: StreamTier = !expanded ? "mini" : (controlling && !knownPhone) || (highFps && !knownPhone) ? "high" : "large";
+  const tier: StreamTier = !expanded ? "mini" : !knownPhone && (controlling || highFps) ? "high" : "large";
   const stats = useCUStream(canvasRef, {
     visible,
     paused,
@@ -1089,8 +1093,7 @@ export function CUScreenOverlay({
   const activeControl = controlling && !isPhone;
   useEffect(() => {
     if (isPhone && controlling) setControlling(false);
-    if (isPhone && highFps) setHighFps(false);
-  }, [isPhone, controlling, highFps]);
+  }, [isPhone, controlling]);
 
   const [phoneInputRevoked, setPhoneInputRevoked] = useState(false);
   const [phoneWaking, setPhoneWaking] = useState(false);
@@ -1840,20 +1843,24 @@ export function CUScreenOverlay({
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          {expanded && !phone && !isPhone && !activeControl && (
+          {expanded && !isPhone && !activeControl && (
             <Tip label={t("cu.highFps")} side="bottom">
               <button
                 type="button"
                 aria-label={t("cu.highFps")}
                 aria-pressed={highFps}
-                onClick={() => setHighFps((v) => !v)}
-                className={cn(
-                  "g-press flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ink-2 hover:g-picked hover:text-ink",
-                  highFps && "g-picked font-medium text-ink",
-                )}
+                onClick={() => setCUHighFps(!highFps)}
+                className={
+                  phone
+                    ? cn(KEY_BAR, highFps && "g-picked text-ink")
+                    : cn(
+                        "g-press flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ink-2 hover:g-picked hover:text-ink",
+                        highFps && "g-picked font-medium text-ink",
+                      )
+                }
               >
                 <Gauge size={12} />
-                <span>{t("cu.highFps")}</span>
+                {!phone && <span>{t("cu.highFps")}</span>}
               </button>
             </Tip>
           )}
