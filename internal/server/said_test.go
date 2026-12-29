@@ -111,6 +111,9 @@ func TestSayReadFind(t *testing.T) {
 	if code, out, errs := ir("find", "大家好", "--by", who); code != 0 || strings.Count(out, "大家好") != 1 || !strings.Contains(out, "首页设计 "+a.s.self[:4]+" (") {
 		t.Errorf("find: %d %q %q", code, out, errs)
 	}
+	if code, out, errs := ir("find", "大家好", "圣诞特效", "--by", who); code != 0 || !strings.Contains(out, "each word alone: 大家好 1, 圣诞特效 0\n") {
+		t.Errorf("find, no message with both: %d %q %q", code, out, errs)
+	}
 	if code, out, _ := ir("find", "before", "--by", who); code != 0 || strings.Contains(out, "before") {
 		t.Errorf("find by another: %d %q", code, out)
 	}
