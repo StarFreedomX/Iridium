@@ -156,6 +156,7 @@ interface StreamSlot {
   videoDecoder?: VideoDecoder | null;
   videoCfg?: string;
   videoFallback?: boolean;
+  hiddenDuringVideo?: boolean;
   lastVideoBytes: number;
   lastStatsAt: number;
   frameTimes: number[];
@@ -163,6 +164,95 @@ interface StreamSlot {
 }
 
 const slotPool = new Map<string, StreamSlot>();
+
+// Computer VP8 capability probe and failure tracking stay strictly separate from phoneVideoFailed.
+let vp8Supported: boolean | null = null;
+let vp8Probe: Promise<boolean> | null = null;
+let vp8VisBound = false;
+const vp8Listeners = new Set<() => void>();
+const computerVideoFailed = new Set<string>();
+
+function isComputerVideoFailed(host: string): boolean {
+  return host !== "" && computerVideoFailed.has(host);
+}
+
+function setComputerVideoFailed(host: string, failed: boolean) {
+  if (!host) return;
+  if (failed) computerVideoFailed.add(host);
+  else computerVideoFailed.delete(host);
+}
+
+function streamComputerKey(url: string): string {
+  try {
+    return new URL(url, "http://localhost").searchParams.get("computer") || "__local__";
+  } catch {
+    return "__local__";
+  }
+}
+
+function bindVP8VisibilityListener() {
+  if (vp8VisBound || typeof document === "undefined") return;
+  vp8VisBound = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      slotPool.forEach((slot) => {
+        if (slot.videoDecoder || /[?&]video=vp8(&|$)/.test(slot.runningUrl)) {
+          slot.hiddenDuringVideo = true;
+        }
+      });
+    } else if (document.visibilityState === "visible") {
+      slotPool.forEach((slot) => {
+        if (slot.hiddenDuringVideo && /[?&]video=vp8(&|$)/.test(slot.runningUrl) && (!slot.videoDecoder || slot.videoDecoder.state === "closed")) {
+          slot.hiddenDuringVideo = false;
+          startSlotStream(slot, slot.runningUrl);
+        }
+      });
+    }
+  });
+}
+
+function ensureVP8Probe() {
+  bindVP8VisibilityListener();
+  if (vp8Supported !== null || vp8Probe) return;
+  if (typeof VideoDecoder !== "function" || typeof VideoDecoder.isConfigSupported !== "function") {
+    vp8Supported = false;
+    return;
+  }
+  vp8Probe = VideoDecoder.isConfigSupported({ codec: "vp8" })
+    .then((res) => {
+      vp8Supported = res?.supported === true;
+      return vp8Supported;
+    })
+    .catch(() => {
+      vp8Supported = false;
+      return false;
+    })
+    .finally(() => {
+      vp8Probe = null;
+      vp8Listeners.forEach((fn) => fn());
+    });
+}
+
+function stripVideoParam(url: string): string {
+  const idx = url.indexOf("?");
+  if (idx < 0) return url;
+  const path = url.slice(0, idx);
+  const p = new URLSearchParams(url.slice(idx + 1));
+  p.delete("video");
+  const rest = p.toString();
+  return rest ? `${path}?${rest}` : path;
+}
+
+export function resetComputerVP8ForTest() {
+  vp8Supported = null;
+  vp8Probe = null;
+  computerVideoFailed.clear();
+  vp8Listeners.clear();
+  slotPool.forEach((slot) => {
+    slot.hiddenDuringVideo = false;
+    slot.videoFallback = false;
+  });
+}
 
 function makeSlotKey(opts: { channel?: string; computer?: string }): string {
   return `${opts.channel ?? ""}\0${opts.computer ?? ""}`;
@@ -376,6 +466,7 @@ function startSlotStream(slot: StreamSlot, url: string) {
 
   const connect = async () => {
     if (isStale()) return;
+    closeSlotVideo(slot);
     const ac = new AbortController();
     slot.ac = ac;
     // Keep any cached frame & non-connecting status up while reconnecting in the background.
@@ -518,16 +609,43 @@ function startSlotStream(slot: StreamSlot, url: string) {
         if (h.kind === "video") {
           const data = pkt.slices[0];
           if (!data || typeof VideoDecoder !== "function") return "ok";
+          const isComputerVP8 = !slot.isPhone && (h.mime === "vp8" || /[?&]video=vp8(&|$)/.test(url));
+          const hostKey = h.host || slot.stats.host || slot.targetKey.split("\0")[0] || "";
+          const paramKey = streamComputerKey(url);
           const fallback = () => {
             if (isStale()) return;
+            const hiddenNow = typeof document !== "undefined" && document.visibilityState === "hidden";
+            if (isComputerVP8 && (hiddenNow || slot.hiddenDuringVideo)) {
+              // Background tab decoder reclamation is not a codec failure; keep video=vp8 for keyframe recovery.
+              closeSlotVideo(slot);
+              if (hiddenNow) {
+                slot.ac?.abort();
+                slot.ac = null;
+                slot.runningUrl = "";
+              } else {
+                slot.hiddenDuringVideo = false;
+                startSlotStream(slot, url);
+              }
+              return;
+            }
             closeSlotVideo(slot);
             slot.videoFallback = true;
-            setPhoneVideoFailed(slot.stats.host || slot.targetKey.split("\0")[0] || "", true);
-            startSlotStream(slot, url.replace(/[?&]video=1(&|$)/, "$1").replace(/[?&]$/, ""));
+            if (isComputerVP8) {
+              setComputerVideoFailed(paramKey, true);
+              setComputerVideoFailed(hostKey, true);
+            }
+            else setPhoneVideoFailed(hostKey, true);
+            startSlotStream(slot, stripVideoParam(url));
           };
           const cfg = `${h.mime || slot.videoCfg?.split(":")[0] || "avc1.420029"}:${h.w || 0}x${h.h || 0}`;
-          if (!slot.videoDecoder || slot.videoCfg !== cfg) {
-            if (!h.key) return "ok";
+          if (!slot.videoDecoder || slot.videoDecoder.state === "closed" || slot.videoCfg !== cfg) {
+            if (!h.key) {
+              if (slot.videoDecoder?.state === "closed" && isComputerVP8 && slot.hiddenDuringVideo) {
+                fallback();
+                return "abort";
+              }
+              return "ok";
+            }
             closeSlotVideo(slot);
             try {
               const dec = new VideoDecoder({
@@ -543,7 +661,11 @@ function startSlotStream(slot: StreamSlot, url: string) {
                       }
                       slot.buffer.getContext("2d")?.drawImage(frame, 0, 0, dw, dh);
                       slot.subs.forEach((sub) => { const dst = sub.getCanvas(); if (dst) blitCanvas(slot.buffer, dst); });
-                      setPhoneVideoFailed(slot.stats.host || slot.targetKey.split("\0")[0] || "", false);
+                      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+                        slot.hiddenDuringVideo = false;
+                      }
+                      if (isComputerVP8) setComputerVideoFailed(hostKey, false);
+                      else setPhoneVideoFailed(hostKey, false);
                       const now = performance.now();
                       slot.frameTimes.push(now);
                       while (slot.frameTimes.length && now - slot.frameTimes[0]! > 1000) slot.frameTimes.shift();
@@ -672,6 +794,16 @@ function useCUStream(
   };
 
   const [boundKey, setBoundKey] = useState(slotKey);
+  const [, setVP8Tick] = useState(0);
+  useEffect(() => {
+    if (opts.usePhoneStream || opts.isPhone || opts.tier !== "high" || vp8Supported !== null) return;
+    ensureVP8Probe();
+    const onDone = () => setVP8Tick((n) => n + 1);
+    vp8Listeners.add(onDone);
+    return () => {
+      vp8Listeners.delete(onDone);
+    };
+  }, [opts.usePhoneStream, opts.isPhone, opts.tier]);
   const [stats, setStats] = useState<StreamStats>(computeInitialStats);
 
   // Synchronously adopt cached slot stats during render on session/host switches so "连接中" never flashes.
@@ -739,9 +871,16 @@ function useCUStream(
     };
     slot.subs.add(sub);
 
-    const video = opts.isPhone && typeof VideoDecoder === "function" && !slot.videoFallback;
+    const paramKey = opts.computer || "__local__";
+    const wantComputerVP8 = !opts.usePhoneStream && !opts.isPhone && opts.tier === "high" && !slot.videoFallback && !isComputerVideoFailed(paramKey) && !isComputerVideoFailed(slot.stats.host);
+    if (wantComputerVP8) ensureVP8Probe();
+    const video: boolean | "vp8" = opts.usePhoneStream
+      ? !!opts.isPhone && typeof VideoDecoder === "function" && !slot.videoFallback
+      : wantComputerVP8 && vp8Supported === true
+        ? "vp8"
+        : false;
     const wantUrl = opts.usePhoneStream && opts.computer
-      ? api.phoneStreamURL({ phone: opts.computer, video })
+      ? api.phoneStreamURL({ phone: opts.computer, video: video === true })
       : api.cuStreamURL({ computer: opts.computer, channel: opts.channel, window: opts.windowId, display: opts.displayId, tier: opts.tier, video });
 
     if (slot.runningUrl !== wantUrl || (slot.ac === null && slot.retryTimer === undefined)) {
@@ -767,7 +906,7 @@ function useCUStream(
         }
       }
     };
-  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.isPhone, opts.usePhoneStream, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
+  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.isPhone, opts.usePhoneStream, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef, vp8Supported]);
 
   return stats;
 }
