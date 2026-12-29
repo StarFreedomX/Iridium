@@ -169,6 +169,15 @@ func TestQuotaLimitsPermissionsSharesAndGating(t *testing.T) {
 	memInfo, _ := l.s.gate().Find("member-u")
 	memID := l.s.personID(memInfo.ID)
 
+	// #208.2: 5-hour session window must be rejected (400) since only weekly/monthly windows are supported.
+	sessionRule := api.QuotaLimit{
+		Agent: api.AgentClaude, Group: "session", Mode: "step",
+		Caps: api.QuotaCaps{All: intPtr(50)},
+	}
+	if code := master.do("PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &sessionRule}, nil); code != http.StatusBadRequest {
+		t.Fatalf("master PUT session quotaLimit = %d, want 400", code)
+	}
+
 	// Non-Master Admin and Member cannot write quotaLimit.
 	ruleWeekly := api.QuotaLimit{
 		Agent:            api.AgentClaude,
@@ -359,6 +368,7 @@ func TestQuotaLimitsPermissionsSharesAndGating(t *testing.T) {
 }
 
 func TestQuotaLimitSlashCommandsAndAtomicUpsert(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_WEEKLY_PCT", "50")
 	now := time.Now()
 	end := now.Add(48 * time.Hour)
 	seed := []api.AgentQuota{
@@ -389,8 +399,8 @@ func TestQuotaLimitSlashCommandsAndAtomicUpsert(t *testing.T) {
 
 	// #136.7: Atomic single-rule upserts for Claude and Codex must not clobber each other.
 	claudeRule := api.QuotaLimit{
-		Agent: api.AgentClaude, Group: "session", Mode: "step",
-		Caps: api.QuotaCaps{All: intPtr(5)},
+		Agent: api.AgentClaude, Group: "weekly", Mode: "step",
+		Caps: api.QuotaCaps{All: intPtr(40)},
 	}
 	codexRule := api.QuotaLimit{
 		Agent: api.AgentCodex, Group: "weekly", Mode: "step", OverdraftPercent: 5,
@@ -461,6 +471,7 @@ func TestQuotaLimitSlashCommandsAndAtomicUpsert(t *testing.T) {
 }
 
 func TestQuotaLimitRunningHardCutAndMidTurnSteer(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_WEEKLY_PCT", "10")
 	l := start(t)
 
 	ch := l.create(200, "web", api.NewSession{
@@ -488,20 +499,20 @@ func TestQuotaLimitRunningHardCutAndMidTurnSteer(t *testing.T) {
 	}
 	l.running(worker)
 
-	// Wait until fake claude's initial quota snapshot (session 10%) is recorded.
+	// Wait until fake claude's initial quota snapshot (weekly 10%) is recorded.
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if aq, _ := l.s.m.QuotaOf(worker); aq != nil && len(aq.Windows) > 0 {
+		if aq, _ := l.s.m.QuotaOf(worker); aq != nil && len(aq.Windows) >= 2 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("fake claude never reported initial quota")
+			t.Fatalf("fake claude never reported initial weekly quota")
 		}
 	}
 
-	// Set All cap = 7% with 5% grace -> live 10% is 3% over (within 5% grace): must NOT interrupt,
-	// mid-turn steer MUST succeed, and session quota reports phase="overdraft".
+	// Set All cap = 7% with 5% grace on weekly -> live 10% is 3% over (within 5% grace): must NOT interrupt,
+	// mid-turn steer MUST succeed, and session quota reports phase="overdraft" on weekly window.
 	graceRule := api.QuotaLimit{
-		Agent: api.AgentClaude, Group: "session", Mode: "step", OverdraftPercent: 5,
+		Agent: api.AgentClaude, Group: "weekly", Mode: "step", OverdraftPercent: 5,
 		Caps: api.QuotaCaps{All: intPtr(7)},
 	}
 	l.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &graceRule}, nil)
@@ -509,8 +520,14 @@ func TestQuotaLimitRunningHardCutAndMidTurnSteer(t *testing.T) {
 
 	var sq api.AgentQuota
 	l.want(http.StatusOK, "web", "GET", "/v1/internal/sessions/"+worker+"/quota", nil, &sq)
-	if len(sq.Windows) == 0 || sq.Windows[0].Limit == nil || sq.Windows[0].Limit.Phase != "overdraft" {
-		t.Fatalf("expected overdraft phase while within grace, got %+v", sq.Windows)
+	var weeklyLim *api.QuotaLimitState
+	for _, w := range sq.Windows {
+		if w.Group == "weekly" {
+			weeklyLim = w.Limit
+		}
+	}
+	if weeklyLim == nil || weeklyLim.Phase != "overdraft" {
+		t.Fatalf("expected overdraft phase on weekly window while within grace, got %+v", sq.Windows)
 	}
 	if !l.s.m.IsRunning(worker) {
 		t.Fatalf("running turn should NOT be interrupted while within grace")
@@ -522,7 +539,7 @@ func TestQuotaLimitRunningHardCutAndMidTurnSteer(t *testing.T) {
 	// Lower All cap to 5% -> live 10% reaches 5% + 5% grace: hard-cut interrupts the turn
 	// and posts ONE single unified notice (no "额度用完", no "超支").
 	cutRule := api.QuotaLimit{
-		Agent: api.AgentClaude, Group: "session", Mode: "step", OverdraftPercent: 5,
+		Agent: api.AgentClaude, Group: "weekly", Mode: "step", OverdraftPercent: 5,
 		Caps: api.QuotaCaps{All: intPtr(5)},
 	}
 	l.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &cutRule}, nil)
@@ -563,14 +580,14 @@ func TestQuotaLimitRunningHardCutAndMidTurnSteer(t *testing.T) {
 	t.Logf("Hard-cut channel notice verbatim: %q (reason=%q resets=%d)", stopNotices[0], stopReason, stopResets)
 
 	// #150.3: Grace == 0 stops with reason=quota_limit + tier/limit and never mentions 任务宽限.
-	relaxRule := api.QuotaLimit{Agent: api.AgentClaude, Group: "session", Mode: "off"}
+	relaxRule := api.QuotaLimit{Agent: api.AgentClaude, Group: "weekly", Mode: "off"}
 	l.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &relaxRule}, nil)
 	if code, r := l.send("web", ch, api.Send{Text: "HOLD"}); code != 200 || r.Seq == 0 {
 		t.Fatalf("start second running turn: %d %+v", code, r)
 	}
 	l.running(worker)
 	zeroGraceRule := api.QuotaLimit{
-		Agent: api.AgentClaude, Group: "session", Mode: "step", OverdraftPercent: 0,
+		Agent: api.AgentClaude, Group: "weekly", Mode: "step", OverdraftPercent: 0,
 		Caps: api.QuotaCaps{All: intPtr(5)},
 	}
 	l.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &zeroGraceRule}, nil)
@@ -623,6 +640,7 @@ func indexStr(s, sub string) int {
 }
 
 func TestQuotaLimitCrossLinkMessage(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_WEEKLY_PCT", "10")
 	a, b := start(t), start(t)
 	node, room, _ := remoteRoom(t, a, b)
 
@@ -643,9 +661,9 @@ func TestQuotaLimitCrossLinkMessage(t *testing.T) {
 		}
 	}
 
-	// Configure Master quota limit on provider A: All cap 5% (live 10% >= 5% -> blocked!).
+	// Configure Master quota limit on provider A: weekly All cap 5% (live 10% >= 5% -> blocked!).
 	rule := api.QuotaLimit{
-		Agent: api.AgentClaude, Group: "session", Mode: "step",
+		Agent: api.AgentClaude, Group: "weekly", Mode: "step",
 		Caps: api.QuotaCaps{All: intPtr(5)},
 	}
 	a.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &rule}, nil)

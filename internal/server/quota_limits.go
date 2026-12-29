@@ -75,8 +75,11 @@ func cleanQuotaLimits(in []api.QuotaLimit) ([]config.QuotaLimit, error) {
 			return nil, fmt.Errorf("quotaLimits: unknown agent %q", r.Agent)
 		}
 		group := strings.TrimSpace(r.Group)
-		if group == "" {
+		switch group {
+		case "":
 			return nil, fmt.Errorf("quotaLimits: group is required")
+		case "session":
+			return nil, fmt.Errorf("quotaLimits: 5-hour session window is not supported")
 		}
 		mode := strings.TrimSpace(r.Mode)
 		switch mode {
@@ -181,6 +184,9 @@ func isRuleActive(r config.QuotaLimit) bool {
 }
 
 func matchQuotaRule(rules []config.QuotaLimit, agent api.Agent, provider, account string, w api.QuotaWindow) (config.QuotaLimit, bool) {
+	if w.Group == "session" {
+		return config.QuotaLimit{}, false
+	}
 	var fallback *config.QuotaLimit
 	for i := range rules {
 		r := rules[i]

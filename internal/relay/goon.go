@@ -844,6 +844,7 @@ func (r *Relay) quotaBack(id string) {
 							updated := *cur.Back
 							updated.At = ql.UnlockAt
 							updated.CheckAt = 0
+							updated.QuotaLimit = true
 							cur.Back = orderBack(&updated)
 							r.putLedger(id, cur)
 							r.scheduleBack(id, cur.Back)

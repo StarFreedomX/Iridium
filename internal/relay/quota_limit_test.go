@@ -234,3 +234,44 @@ func TestQuotaAndLimitBackDeduplicatedInSameChannel(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderExhaustedDeferredByQuotaLimitWakesWhenLimitCleared(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newRig(t)
+		g.channel("c1", 0, "a")
+		g.withFacts("a")
+
+		// #208.1 3-step repro:
+		// 1. Agent's 5h provider quota is genuinely exhausted (1h away).
+		providerResets := time.Now().Add(time.Hour).UnixMilli()
+		g.called("a", "t-prov5h", "c1", 1)
+		g.notice("a", "t-prov5h", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("a", "t-prov5h", session.Notice{Kind: session.NoticeQuota, Resets: providerResets})
+		g.notice("a", "t-prov5h", session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
+
+		// 2. When 5h quota comes back 1h later, the retry is blocked by a Master weekly limit (~3 days away).
+		weeklyUnlock := time.Now().Add(72 * time.Hour).UnixMilli()
+		g.ss.fail["a"] = &session.QuotaLimitError{
+			Window: "7 天", Tier: "all", LimitPercent: 40, UsedPercent: 45,
+			UnlockAt: weeklyUnlock, Text: "7 天 · 已达全部上限 40%",
+		}
+		time.Sleep(time.Hour + QuotaMargin + time.Second)
+		synctest.Wait()
+
+		l, ok := g.r.ledger.SessionLedger("a")
+		if !ok || l.Back == nil {
+			t.Fatalf("expected deferred back after weekly limit block, got %+v", l)
+		}
+		if !l.Back.QuotaLimit || l.Back.At != weeklyUnlock {
+			t.Fatalf("deferred wait must be marked QuotaLimit=true with At=%d, got %+v", weeklyUnlock, l.Back)
+		}
+
+		// 3. Master turns off / relaxes the weekly limit -> agent must wake IMMEDIATELY (not wait 3 days).
+		delete(g.ss.fail, "a")
+		g.r.WakeQuotaBacks(func(id, payer, via string) bool { return id == "a" })
+		synctest.Wait()
+		if got := g.ss.given("a"); len(got) != 1 {
+			t.Fatalf("expected agent to wake immediately once limit cleared, got %d deliveries: %+v", len(got), got)
+		}
+	})
+}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -485,7 +486,13 @@ func Claude(markDone func(channel, reply string)) int {
 						map[string]any{"value": "haiku", "resolvedModel": "fake-haiku", "displayName": "Haiku"}}, "commands": []any{map[string]any{"name": "compact", "description": "Compact the conversation", "argumentHint": "<instructions>"}},
 						"account": map[string]any{"email": "user@example.com", "subscriptionType": "Claude Pro"}}}})
 			case "get_usage":
-				answer(id, map[string]any{"session": map[string]any{"total_cost_usd": cost, "model_usage": usage()}, "rate_limits": map[string]any{"limits": []any{map[string]any{"group": "session", "percent": 10, "resets_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}}})
+				limits := []any{map[string]any{"group": "session", "percent": 10, "resets_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}
+				if wp := os.Getenv("FAKE_CLAUDE_WEEKLY_PCT"); wp != "" {
+					if pct, err := strconv.ParseFloat(wp, 64); err == nil {
+						limits = append(limits, map[string]any{"group": "weekly", "percent": pct, "resets_at": time.Now().Add(3 * 24 * time.Hour).UTC().Format(time.RFC3339)})
+					}
+				}
+				answer(id, map[string]any{"session": map[string]any{"total_cost_usd": cost, "model_usage": usage()}, "rate_limits": map[string]any{"limits": limits}})
 			case "get_context_usage":
 				answer(id, map[string]any{"totalTokens": 100, "maxTokens": 1000, "categories": []any{map[string]any{"id": "messages", "name": "Messages", "tokens": 100, "kind": "used"}}})
 			case "get_settings":
