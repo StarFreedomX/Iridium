@@ -58,13 +58,7 @@ function InviteRow({ title, row, fig, i, off, onBack, children }: { title: strin
       </Deeper>
     );
   return (
-    <Menu.SubmenuRoot
-      open={open}
-      onOpenChange={(value) => {
-        setOpen(value);
-        if (!value) onBack?.();
-      }}
-    >
+    <Menu.SubmenuRoot open={open} onOpenChange={setOpen}>
       <Menu.SubmenuTrigger
         disabled={off}
         onClick={(e) => {
@@ -435,7 +429,6 @@ export function Kind({
       ...(far ? { node: far.app.id } : {}),
       ...(folder ? { cwd: folder } : {}),
     });
-    setNext(false);
     pages?.pop();
   };
   return (
@@ -480,6 +473,8 @@ function KindConfirm({
   off: boolean;
 } & Waking) {
   const pages = usePages();
+  // Keep the current step visible through the exit animation. Reset when the panel unmounts.
+  useEffect(() => () => setNext(false), [setNext]);
   const [cards, setCards] = useState<Selection>({});
   const last = useRememberedModel(k, at);
   const [p, setP] = useState<Draft>({});
