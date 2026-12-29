@@ -33,8 +33,51 @@ const (
 	HeaderUser     = "Satori-User-ID"
 )
 
-// MaxBody is the most a request's body may hold: a message said here, or from another Iridium.
+// MaxBody limits the request before a Link expands card portraits.
 const MaxBody = 1 << 20
+
+// A Link expands appearance IDs into base64 images after accepting the
+// original request. Bound the transfer and keep the usual limit on the rest.
+const maxCardBody = 16 << 20
+
+type cardBodyKey struct{}
+
+// ReadCardBody reads a linked message.create or channel.create once. The
+// server entry needs the sender and the service needs the same checked body.
+func ReadCardBody(w http.ResponseWriter, r *http.Request, method string) (*http.Request, []byte, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCardBody))
+	if err != nil {
+		return r, nil, err
+	}
+	if len(body) > MaxBody {
+		var req struct {
+			Data struct {
+				Avatar  string `json:"avatar"`
+				Members struct {
+					Agents []struct {
+						Avatar string `json:"avatar"`
+					} `json:"agents"`
+				} `json:"members"`
+			} `json:"_data"`
+		}
+		if err := json.Unmarshal(body, &req); err != nil {
+			return r, nil, err
+		}
+		size := len(body)
+		if method == "channel.create" && strings.HasPrefix(req.Data.Avatar, "data:image/") {
+			size -= len(req.Data.Avatar)
+		}
+		for _, a := range req.Data.Members.Agents {
+			if strings.HasPrefix(a.Avatar, "data:image/") {
+				size -= len(a.Avatar)
+			}
+		}
+		if size > MaxBody {
+			return r, nil, &http.MaxBytesError{Limit: MaxBody}
+		}
+	}
+	return r.WithContext(context.WithValue(r.Context(), cardBodyKey{}, body)), body, nil
+}
 
 // Adapter is login.adapter.
 const Adapter = "iridium"
@@ -433,10 +476,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, out)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
-	if err != nil {
-		s.fail(w, bad("the body: "+err.Error()))
-		return
+	body, checked := r.Context().Value(cardBodyKey{}).([]byte)
+	if !checked {
+		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
+		if err != nil {
+			s.fail(w, bad("the body: "+err.Error()))
+			return
+		}
 	}
 	// The ids it names, written whole (or the call refused: 422 bad_id).
 	if body, err = s.inputIDs(path, body); err != nil {

@@ -149,7 +149,7 @@ export function TopRight({ id }: { id: string }) {
       if (qc.getQueryData<AgentChoices>(q.queryKey)?.models.length === 0) void qc.prefetchQuery(q);
       else ask(q);
     };
-    prefetchChannelCards(id, qc);
+    prefetchChannelCards(id, qc, open);
     // The free names for the hand's previews.
     if (far || pool) ask(namePoolQ(farNode(id)));
     if (far) ask(agentsAt(id));

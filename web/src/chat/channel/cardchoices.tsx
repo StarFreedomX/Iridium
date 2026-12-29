@@ -78,7 +78,7 @@ function SelectionList({
           </span>
         )}
         <span className="relative min-w-0 max-w-full">
-          <span className="flex min-w-0 items-center gap-1 font-medium">
+          <span className={cn("flex min-w-0 items-center gap-1 font-medium", hand && "justify-center")}>
             <span className="truncate">{title}</span>
             {!hand && item?.origin.info && <NodeChip node={item.origin.info} compact className="max-w-20" />}
           </span>

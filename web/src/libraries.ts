@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, queryClient } from "./api/client";
 import type { App, Apps, Me, Template, Appearance } from "./api/types.gen";
 import { useQueries, useQuery } from "./api/query";
@@ -8,6 +8,7 @@ import { farNode, nodeIn, type NodeInfo } from "./node";
 import { hostPersonasQ } from "./persona";
 import { t } from "./i18n";
 import { toast, errText } from "./toast";
+import { lately } from "./prefetch";
 import { openRoles } from "./rolesopen";
 
 type Library = "templates" | "appearances";
@@ -45,6 +46,7 @@ export const rolePeers = (apps: readonly App[]) =>
   apps.filter(
     (a) =>
       a.type === "iridium" &&
+      a.online &&
       !a.inOnly &&
       !a.old &&
       (!!a.far || !!a.shares?.length || !!a.linkGrant?.admin || !!a.linkGrant?.all || !!a.linkGrant?.bash || !!a.linkGrant?.guilds?.length),
@@ -65,7 +67,7 @@ function cardSources(channel: string, me?: Me | null, local?: Apps | null, remot
   if (canUseAll(me) || me?.guilds?.length) out.push({ source: "", name: local?.ownName || t("term.local") });
   const add = (apps?: Apps | null, via?: string) => {
     for (const app of rolePeers(apps?.apps ?? [])) {
-      if (!app.online || seen.has(app.id)) continue;
+      if (seen.has(app.id)) continue;
       seen.add(app.id);
       const source = via ? via + "/" + app.id : app.id;
       out.push({ source, name: app.name, info: { ...nodeIn(app.id, apps?.apps), id: source }, node: app.id, channel: via ? channel : undefined });
@@ -86,26 +88,39 @@ function useCardSources(channel: string) {
 function scoped<T>(sources: Source[], results: readonly { data?: T[]; isError: boolean }[]): ScopedCard<T>[] {
   return results.flatMap((result, i) => (result.isError ? [] : (result.data ?? []).map((item) => ({ ...item, origin: sources[i]! }))));
 }
-export function useChannelTemplates(channel: string) {
+// An empty hand mounts with the page. Opening a picker explicitly uses its
+// regular query freshness, like pointing at the invite button.
+function libraryQuery<T extends { queryKey: readonly unknown[] }>(qc: QueryClient, q: T, idle: boolean) {
+  const fetch = !idle || !lately(qc, q.queryKey);
+  return { ...q, retry: false, refetchOnMount: fetch, retryOnMount: fetch };
+}
+
+export function useChannelTemplates(channel: string, idle = false) {
+  const qc = useQueryClient();
   const sources = useCardSources(channel);
   const rev = useCarried<number>("templates") ?? 0;
-  return scoped<Template>(sources, useQueries({ queries: sources.map((s) => ({ ...templatesQ(s.node, s.channel, rev), retry: false })) }));
+  const queries = sources.map((s) => libraryQuery(qc, templatesQ(s.node, s.channel, rev), idle));
+  return scoped<Template>(sources, useQueries({ queries }));
 }
-export function useChannelAppearances(channel: string) {
+export function useChannelAppearances(channel: string, idle = false) {
+  const qc = useQueryClient();
   const sources = useCardSources(channel);
   const rev = useCarried<number>("appearances") ?? 0;
-  return scoped<Appearance>(sources, useQueries({ queries: sources.map((s) => ({ ...appearancesQ(s.node, s.channel, rev), retry: false })) }));
+  const queries = sources.map((s) => libraryQuery(qc, appearancesQ(s.node, s.channel, rev), idle));
+  return scoped<Appearance>(sources, useQueries({ queries }));
 }
 export function findCard<T extends { id: string }>(items: ScopedCard<T>[], id?: string, source = "") {
   return items.find((item) => item.id === id && item.origin.source === source);
 }
 
-export function prefetchChannelCards(channel: string, qc = queryClient) {
+export function prefetchChannelCards(channel: string, qc = queryClient, idle = true) {
   const local = qc.getQueryData<Apps>(["apps"]);
   const remote = farNode(channel) ? qc.getQueryData<Apps>(appsAt(channel).queryKey) : undefined;
   for (const src of cardSources(channel, qc.getQueryData<Me>(["me"]), local, remote)) {
-    void qc.prefetchQuery({ ...templatesQ(src.node, src.channel), retry: false });
-    void qc.prefetchQuery({ ...appearancesQ(src.node, src.channel), retry: false });
+    const templates = templatesQ(src.node, src.channel);
+    const appearances = appearancesQ(src.node, src.channel);
+    if (!idle || !lately(qc, templates.queryKey)) void qc.prefetchQuery({ ...templates, retry: false });
+    if (!idle || !lately(qc, appearances.queryKey)) void qc.prefetchQuery({ ...appearances, retry: false });
   }
 }
 

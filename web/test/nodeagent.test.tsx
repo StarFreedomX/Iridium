@@ -548,7 +548,7 @@ describe("a node's channel", () => {
     expect(card.textContent).not.toContain(t("profile.edit"));
     expect(card.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeTruthy();
     expect(asked).toContain("/v1/internal/channels/otae%2Fc1/profile");
-    expect(asked.some((u) => u === "/v1/internal/agents" || u === "/v1/internal/templates")).toBe(false);
+    expect(asked).not.toContain("/v1/internal/agents");
   });
 
   // kumo, 2026-12-15: the members' list is its agents; a person is called by typing @.

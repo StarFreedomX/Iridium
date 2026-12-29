@@ -1,7 +1,12 @@
 package server
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
 	"image/color"
+	"image/png"
+	"math/rand"
 	"net/url"
 	"testing"
 
@@ -123,4 +128,45 @@ func TestCardsInSharedChannel(t *testing.T) {
 		return
 	}
 	t.Fatal("missing agent", ms.Members)
+}
+
+// A single hand can exceed the ordinary message limit once the entry node
+// replaces appearance IDs with full-size PNGs for the channel host.
+func TestLinkedHandPortraits(t *testing.T) {
+	t.Parallel()
+	entry, host := start(t), start(t)
+	node, ch, _ := remoteRoom(t, host, entry)
+	img := image.NewNRGBA(image.Rect(0, 0, 512, 512))
+	// An incompressible foreground and transparent background.
+	_, _ = rand.New(rand.NewSource(42)).Read(img.Pix[:img.Stride*206])
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	var face api.Appearance
+	entry.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cloud", Avatar: "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())}, &face)
+	var hand api.ChannelSetup
+	for _, name := range []string{"Mio", "Sora", "Kaze", "Rin"} {
+		hand.Agents = append(hand.Agents, api.NewMember{Agent: api.AgentClaude, Nick: name, Appearance: face.ID})
+	}
+	entry.wantSat(200, "web", "message.create", map[string]any{
+		"channel_id": node + "/" + ch, "content": "hello", "_data": map[string]any{"members": hand},
+	}, nil)
+	ids := host.memberIDs(ch)
+	if len(ids) != len(hand.Agents) {
+		t.Fatalf("agents: %v", ids)
+	}
+	for _, id := range ids {
+		_, large, _, ok, err := host.s.st.AvatarPair(store.ChannelProfileKey(id))
+		if err != nil || !ok {
+			t.Fatalf("portrait for %s: %v", id, err)
+		}
+		got, err := png.Decode(bytes.NewReader(large))
+		if err != nil || got.Bounds() != img.Bounds() {
+			t.Fatalf("large PNG for %s: %v", id, err)
+		}
+		if _, _, _, a := got.At(0, 500).RGBA(); a != 0 {
+			t.Fatalf("lost transparency for %s", id)
+		}
+	}
 }

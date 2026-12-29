@@ -102,12 +102,18 @@ func (s *Server) satoriEntry(w http.ResponseWriter, r *http.Request, method stri
 	if !linked && !(record && c.Bot) || c.Login == "" && !record || r.Body == nil {
 		return r, true
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody))
+	var body []byte
+	var err error
+	if linked && (method == "message.create" || method == "channel.create") {
+		r, body, err = satori.ReadCardBody(w, r, method)
+	} else {
+		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody))
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
 	if err != nil {
 		refuse(w, fault.BadRequest, "the body: "+err.Error())
 		return r, false
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
 	var req struct {
 		ChannelID string `json:"channel_id"`
 		Data      struct {

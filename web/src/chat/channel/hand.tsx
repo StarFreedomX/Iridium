@@ -275,7 +275,7 @@ const paper = "flex shrink-0 flex-col items-center rounded-2xl bg-paper text-cen
 const tiny = "g-press grid size-6 shrink-0 place-items-center rounded-full hover:bg-fill text-ink-3";
 let serial = 0;
 export function LeadCard({ channel, card }: { channel: string; card: Card }) {
-  const avatar = findCard(useChannelAppearances(channel), card.body.appearance, card.body.appearanceNode)?.avatar || card.avatar;
+  const avatar = findCard(useChannelAppearances(channel, true), card.body.appearance, card.body.appearanceNode)?.avatar || card.avatar;
   return (
     <div className="mx-3 mb-1 flex items-center gap-1.5 text-xs text-ink-3">
       <span aria-hidden>→</span>
@@ -312,8 +312,8 @@ function Table({ channel }: { channel: string }) {
   const selected = useFocusPick(channel);
   const current = cards.find((c) => c.key === selected);
   const topIndex = current ? cards.indexOf(current) : cards.length - 1;
-  const templates = useChannelTemplates(channel);
-  const appearances = useChannelAppearances(channel);
+  const templates = useChannelTemplates(channel, true);
+  const appearances = useChannelAppearances(channel, true);
   const { el, w, h } = useBox();
   const small = w < 640 || h < 480;
   const compact = h < 390;

@@ -9,7 +9,7 @@ import { api, queryClient } from "../src/api/client";
 import type { ChannelMember, Profile, Template, Session, SessionState } from "../src/api/types.gen";
 import { cardAhead, cardQ, prefetchEdit } from "../src/chat/channel/gate";
 import { agentRow } from "../src/chat/channel/lib";
-import { useTemplates } from "../src/libraries";
+import { appearancesQ, prefetchChannelCards, templatesQ, useChannelAppearances, useChannelTemplates, useTemplates } from "../src/libraries";
 
 // This Iridium's node (Me.node).
 
@@ -28,6 +28,34 @@ afterEach(() => {
 });
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+
+test("opening another channel reuses recent libraries until the invite button is pointed at", async () => {
+  const templates = vi.spyOn(api, "templates").mockResolvedValue(roles);
+  const appearances = vi.spyOn(api, "appearances").mockResolvedValue([]);
+  queryClient.setQueryData(["apps"], { apps: [{ id: "peer", type: "iridium", online: true, far: true }], logins: [] });
+  const updatedAt = Date.now() - 60_000;
+  for (const node of [undefined, "peer"]) {
+    queryClient.setQueryData(templatesQ(node).queryKey, roles, { updatedAt });
+    queryClient.setQueryData(appearancesQ(node).queryKey, [], { updatedAt });
+  }
+  function Hand() {
+    useChannelTemplates("c2", true);
+    useChannelAppearances("c2", true);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    prefetchChannelCards("c2", queryClient, true);
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><Hand /></QueryClientProvider>));
+    expect(templates).not.toHaveBeenCalled();
+    expect(appearances).not.toHaveBeenCalled();
+    await act(async () => prefetchChannelCards("c2", queryClient, false));
+    expect(templates).toHaveBeenCalledWith("peer", undefined);
+    expect(appearances).toHaveBeenCalledWith("peer", undefined);
+  } finally {
+    act(() => root.unmount());
+  }
+});
 
 test("编辑资料 asked ahead fills the roles under the key its role menu reads", async () => {
   vi.spyOn(api, "templates").mockResolvedValue(roles);
