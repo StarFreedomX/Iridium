@@ -720,6 +720,7 @@ type NewSession struct {
 	TemplateNode   string `json:"templateNode,omitempty"`
 	Appearance     string `json:"appearance,omitempty"`
 	AppearanceNode string `json:"appearanceNode,omitempty"`
+	TemplateAvatar string `json:"templateAvatar,omitempty"` // Snapshot for a template on another node.
 	RoleLabel      string `json:"roleLabel,omitempty"`
 	Nick           string `json:"nick,omitempty"`
 	Persona        string `json:"persona,omitempty"`

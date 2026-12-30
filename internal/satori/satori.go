@@ -36,7 +36,7 @@ const (
 // MaxBody limits the request before a Link expands card portraits.
 const MaxBody = 1 << 20
 
-// A Link expands appearance IDs into base64 images after accepting the
+// A Link expands card IDs into base64 images after accepting the
 // original request. Bound the transfer and keep the usual limit on the rest.
 const maxCardBody = 16 << 20
 
@@ -50,13 +50,15 @@ func ReadCardBody(w http.ResponseWriter, r *http.Request, method string) (*http.
 		return r, nil, err
 	}
 	if len(body) > MaxBody {
+		type portraits struct {
+			Avatar         string `json:"avatar"`
+			TemplateAvatar string `json:"templateAvatar"`
+		}
 		var req struct {
 			Data struct {
-				Avatar  string `json:"avatar"`
+				portraits
 				Members struct {
-					Agents []struct {
-						Avatar string `json:"avatar"`
-					} `json:"agents"`
+					Agents []portraits `json:"agents"`
 				} `json:"members"`
 			} `json:"_data"`
 		}
@@ -64,13 +66,18 @@ func ReadCardBody(w http.ResponseWriter, r *http.Request, method string) (*http.
 			return r, nil, err
 		}
 		size := len(body)
-		if method == "channel.create" && strings.HasPrefix(req.Data.Avatar, "data:image/") {
-			size -= len(req.Data.Avatar)
+		discount := func(p portraits) {
+			for _, image := range []string{p.Avatar, p.TemplateAvatar} {
+				if strings.HasPrefix(image, "data:image/") {
+					size -= len(image)
+				}
+			}
+		}
+		if method == "channel.create" {
+			discount(req.Data.portraits)
 		}
 		for _, a := range req.Data.Members.Agents {
-			if strings.HasPrefix(a.Avatar, "data:image/") {
-				size -= len(a.Avatar)
-			}
+			discount(a)
 		}
 		if size > MaxBody {
 			return r, nil, &http.MaxBytesError{Limit: MaxBody}

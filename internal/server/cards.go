@@ -145,12 +145,23 @@ func (s *Server) resolveCards(req *api.NewSession) error {
 }
 
 func (s *Server) initSessionCard(c caller, id string, req api.NewSession) error {
-	if req.RoleLabel == "" && req.Persona == "" && req.Template == "" && req.Appearance == "" && req.Avatar == "" {
+	if req.RoleLabel == "" && req.Persona == "" && req.Template == "" && req.Appearance == "" && req.Avatar == "" && req.TemplateAvatar == "" {
 		return nil
 	}
 	key := store.ChannelProfileKey(id)
 	p := store.Profile{Role: req.RoleLabel, Persona: req.Persona, FaceAppearance: req.Appearance, FaceTemplate: req.Template}
-	if _, err := s.setFace(c, key, &p, strp(req.Avatar), place.Place{App: req.Computer, Path: req.Cwd}, true); err != nil {
+	dir := place.Place{App: req.Computer, Path: req.Cwd}
+	if req.Template == "" && req.TemplateAvatar != "" {
+		snapshot := store.SessionTemplateProfileKey(id)
+		var face store.Profile
+		if _, err := s.setFace(c, snapshot, &face, &req.TemplateAvatar, dir, true); err != nil {
+			return err
+		}
+		if err := s.st.SetProfile(snapshot, face); err != nil {
+			return err
+		}
+	}
+	if _, err := s.setFace(c, key, &p, strp(req.Avatar), dir, true); err != nil {
 		return err
 	}
 	return s.st.SetProfile(key, p)

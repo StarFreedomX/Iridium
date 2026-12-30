@@ -165,11 +165,11 @@ export function fanOf(all: number, w: number, cw: number) {
 
 /** Overlap more as the available width shrinks, then scroll. Move the neighbours
  *  apart to keep the selected card clear of the next card in painting order. */
-export function deckOf(count: number, area: number, width: number, tight: boolean, activeSlot = -1) {
-  const sidePad = tight ? 16 : 24;
+export function deckOf(count: number, area: number, width: number, small: boolean, activeSlot = -1) {
+  const sidePad = small ? 16 : 24;
   const avail = Math.max(width + 16, area - sidePad * 2);
   const maxStep = Math.round(width * 0.85);
-  const minStep = Math.max(tight ? 58 : 74, Math.round(width * 0.45));
+  const minStep = Math.max(small ? 58 : 74, Math.round(width * 0.45));
   let step = maxStep;
   if (count > 1) {
     const pressure = ((count - 1) * width) / avail;
@@ -178,7 +178,7 @@ export function deckOf(count: number, area: number, width: number, tight: boolea
     step = Math.max(minStep, Math.min(progressive, fit));
   }
   const overlap = Math.max(0, width - step);
-  const gap = tight ? 10 : 14;
+  const gap = small ? 10 : 14;
   const leftExtra = count > 1 && activeSlot > 0 ? Math.min(34, Math.round(overlap * 0.38) + 12) : 0;
   const rightExtra = count > 1 && activeSlot >= 0 && activeSlot < count - 1 ? overlap + gap : 0;
   const relX = (slot: number) =>
@@ -536,9 +536,8 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
   const hidden = noAgents && !cards.length;
   const { el, w, h, cardRoom } = useBox(hidden);
   const compact = cardRoom < 342;
-  const small = !compact && (w < 640 || cardRoom < 448);
-  const medium = !compact && !small && cardRoom < 576;
-  const tight = compact || small;
+  const small = w < 640 || cardRoom < 448;
+  const medium = !small && cardRoom < 576;
   const width = compact ? 120 : small ? 132 : medium ? 150 : 164;
   const cardH = compact ? 156 : small ? 178 : medium ? 206 : 226;
   const padClass = compact ? "p-2" : small ? "p-2.5" : medium ? "p-3" : "p-3.5";
@@ -586,12 +585,12 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
   };
   const activeIndex = current ? cards.indexOf(current) : -1;
   const activeSlot = activeIndex >= 0 ? slotOf(activeIndex) : -1;
-  const deck = useMemo(() => deckOf(cards.length, area, width, tight, activeSlot), [cards.length, area, width, tight, activeSlot]);
+  const deck = useMemo(() => deckOf(cards.length, area, width, small, activeSlot), [cards.length, area, width, small, activeSlot]);
   const host = hosts.find((x) => x.id === node);
   const eligible = sources.filter((c) => (!host ? c.used >= 0 : (c.body.node ?? "") === node && (!kind || kind === c.agent)));
   const shown = host
     ? eligible
-    : eligible.filter((c, i) => c.used > 1 || eligible.findIndex((x) => x.agent === c.agent && x.body.node === c.body.node) === i).slice(0, tight ? 6 : 9);
+    : eligible.filter((c, i) => c.used > 1 || eligible.findIndex((x) => x.agent === c.agent && x.body.node === c.body.node) === i).slice(0, small ? 6 : 9);
   const display = shown.length ? shown : eligible.slice(0, 6);
 
   const crafting = !!current;
@@ -606,18 +605,18 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
   // Compute exact vertical room for the wheel arc + outer tilted corners so neither top crown nor bottom corners clip.
   const edgeArc = wheelArc(area, area / 2, fan.radius, fan.maxDeg);
   const arcLow = edgeArc.y + (width / 2) * Math.sin((Math.abs(edgeArc.r) * Math.PI) / 180);
-  const foot = (tight ? 8 : 10) + Math.min(Math.max(Math.ceil(arcLow), tight ? 16 : 20), tight ? 36 : 44);
+  const foot = (small ? 8 : 10) + Math.min(Math.max(Math.ceil(arcLow), small ? 16 : 20), small ? 36 : 44);
   const stripH = cardH + foot + 6;
 
   const hasCards = cards.length > 0;
-  const baseTop = tight ? 8 : medium ? 10 : 12;
-  const placedH = cardH + baseTop + (tight ? 10 : 12);
-  const drillH = tight ? 36 : 40;
-  const taglineH = compact ? 0 : tight ? 32 : 38;
+  const baseTop = small ? 8 : medium ? 10 : 12;
+  const placedH = cardH + baseTop + (small ? 10 : 12);
+  const drillH = small ? 36 : 40;
+  const taglineH = compact ? 0 : small ? 32 : 38;
   const total0 = taglineH + stripH + drillH;
   const total1 = placedH + stripH + drillH;
-  const top0 = Math.max(tight ? 2 : 6, Math.round((h - total0) / 2));
-  const top1 = Math.max(tight ? 2 : 4, Math.round((h - total1) / 2));
+  const top0 = Math.max(small ? 2 : 6, Math.round((h - total0) / 2));
+  const top1 = Math.max(small ? 2 : 4, Math.round((h - total1) / 2));
   const taglineY = hasCards ? Math.max(0, top1 - 12) : top0;
   const placedY = top1;
   const rawFanY = hasCards ? top1 + placedH : top0 + taglineH;
@@ -1122,21 +1121,21 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                               : "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))] group-hover/pc:bg-[color-mix(in_srgb,var(--tint)_36%,var(--paper))]",
                           )}
                         />
-                        <div className={cn("absolute z-10 flex items-center gap-0.5", tight ? "top-1.5 right-1.5" : "top-2 right-2")}>
+                        <div className={cn("absolute z-10 flex items-center gap-0.5", small ? "top-1.5 right-1.5" : "top-2 right-2")}>
                           <button
                             data-tool=""
                             type="button"
                             onPointerDown={(e) => e.stopPropagation()}
                             className={cn(
                               active ? `${tinyBase} text-[#fff] opacity-90 hover:bg-white/20` : `${tiny} opacity-70 group-hover/pc:opacity-100`,
-                              tight ? "size-5.5" : "size-6",
+                              small ? "size-5.5" : "size-6",
                             )}
                             aria-label={t("cards.remove")}
                             onClick={() => dismissPlaced(c)}
                           >
                             <Minus size={13} />
                           </button>
-                          <HandColor channel={channel} card={c} cards={cards} small={tight} active={active} />
+                          <HandColor channel={channel} card={c} cards={cards} small={small} active={active} />
                         </div>
 
                         <div
@@ -1156,7 +1155,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                         >
                           {cardFace(c, faceClass, logoPx, avatar)}
 
-                          <div className={cn("relative flex w-full min-w-0 items-center gap-0.5", tight ? "mt-1.5" : "mt-2")}>
+                          <div className={cn("relative flex w-full min-w-0 items-center gap-0.5", small ? "mt-1.5" : "mt-2")}>
                             {editing === c.key ? (
                               <input
                                 autoFocus
@@ -1167,7 +1166,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                                 onClick={(e) => e.stopPropagation()}
                                 className={cn(
                                   "g-field min-w-0 flex-1 rounded-md px-1.5 py-0.5 font-semibold outline-none",
-                                  tight ? "text-[12px] leading-4" : "text-[13.5px] leading-5",
+                                  small ? "text-[12px] leading-4" : "text-[13.5px] leading-5",
                                 )}
                                 onBlur={(e) => {
                                   const v = e.target.value.trim();
@@ -1200,8 +1199,8 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                                     "min-w-0 truncate rounded-md",
                                     active && "-mx-1 px-1 hover:g-picked",
                                     nick
-                                      ? cn("font-semibold", tight ? "text-[12px] leading-4.5" : "text-[14px] leading-5")
-                                      : cn("text-ink-3", tight ? "text-[11.5px] leading-4.5" : "text-[13px] leading-5"),
+                                      ? cn("font-semibold", small ? "text-[12px] leading-4.5" : "text-[14px] leading-5")
+                                      : cn("text-ink-3", small ? "text-[11.5px] leading-4.5" : "text-[13px] leading-5"),
                                   )}
                                 >
                                   {nick ? (
@@ -1429,7 +1428,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                               dir="auto"
                               className={cn(
                                 "relative line-clamp-2 w-full shrink-0 overflow-hidden font-semibold break-words text-ink",
-                                tight ? "mt-1.5 text-[12px] leading-[1.2]" : medium ? "mt-1.5 text-[13px] leading-[1.2]" : "mt-2 text-[14.25px] leading-[1.22]",
+                                small ? "mt-1.5 text-[12px] leading-[1.2]" : medium ? "mt-1.5 text-[13px] leading-[1.2]" : "mt-2 text-[14.25px] leading-[1.22]",
                               )}
                             >
                               {item.name}
@@ -1553,7 +1552,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                                 title={c.name}
                                 className={cn(
                                   "relative line-clamp-2 w-full shrink-0 overflow-hidden font-semibold break-words text-ink",
-                                  tight
+                                  small
                                     ? "mt-1.5 text-[12px] leading-[1.2]"
                                     : medium
                                       ? "mt-1.5 text-[13px] leading-[1.2]"

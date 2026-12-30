@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"strings"
 )
 
 // Profiles and cards (docs/channels.md "资料", "模板与外观").
@@ -15,6 +16,9 @@ func PersonProfileKey(member string) string { return "u:" + member }
 
 // TemplateProfileKey is the profile key of a template's default avatar.
 func TemplateProfileKey(id string) string { return "t:" + id }
+
+// SessionTemplateProfileKey holds an agent's snapshot of a remote template avatar.
+func SessionTemplateProfileKey(id string) string { return "tc:" + id }
 
 // AppearanceProfileKey is the profile key of an appearance.
 func AppearanceProfileKey(id string) string { return "a:" + id }
@@ -79,11 +83,19 @@ func (s *Store) SetProfile(key string, p Profile) error {
 func (s *Store) DropProfile(key string) error {
 	defer s.facesChanged()
 	return s.Tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM profiles WHERE key = ?`, key); err != nil {
-			return err
+		keys := []string{key}
+		if id, ok := strings.CutPrefix(key, ChannelProfileKey("")); ok {
+			keys = append(keys, SessionTemplateProfileKey(id))
 		}
-		_, err := tx.Exec(`DELETE FROM avatars WHERE key IN (?, ?)`, key, BackgroundKey(key))
-		return err
+		for _, k := range keys {
+			if _, err := tx.Exec(`DELETE FROM profiles WHERE key = ?`, k); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`DELETE FROM avatars WHERE key IN (?, ?)`, k, BackgroundKey(k)); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

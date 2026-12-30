@@ -244,9 +244,11 @@ func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, vers
 	}
 	if p.FaceTemplate != "" {
 		key = store.TemplateProfileKey(p.FaceTemplate)
-		if img, v, ok := faceIn(src, key, ""); ok {
-			return img, v, api.FaceFromTemplate, src.profile(key).Avatar, true
-		}
+	} else {
+		key = store.SessionTemplateProfileKey(id)
+	}
+	if img, v, ok := faceIn(src, key, ""); ok {
+		return img, v, api.FaceFromTemplate, src.profile(key).Avatar, true
 	}
 	if key := modelAvatarKey(st); key != "" {
 		if img, v, ok := src.avatar(key); ok {

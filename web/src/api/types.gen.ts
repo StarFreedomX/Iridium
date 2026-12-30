@@ -815,6 +815,7 @@ export interface NewSession {
   templateNode?: string;
   appearance?: string;
   appearanceNode?: string;
+  templateAvatar?: string; // Snapshot for a template on another node.
   roleLabel?: string;
   nick?: string;
   persona?: string;
@@ -2705,6 +2706,7 @@ export interface NewMember {
   templateNode?: string;
   appearance?: string;
   appearanceNode?: string;
+  templateAvatar?: string; // Snapshot for a template on another node.
   roleLabel?: string;
   persona?: string;
   avatar?: string;

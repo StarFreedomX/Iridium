@@ -172,51 +172,39 @@ func (s *Server) runtimeLibrary(ctx context.Context, c caller, src cardSource, h
 	return origin, nil
 }
 
-// An appearance can still be selected after its picture has been removed.
-// Report whether it supplies a picture, keeping live card IDs intact.
-func (s *Server) prepareAppearance(ctx context.Context, c caller, host, ch string, m *api.NewMember) (bool, error) {
+// The channel host resolves its own IDs. Keep a live appearance on the model's
+// node, otherwise send its current picture as the agent's own avatar.
+func (s *Server) prepareAppearance(ctx context.Context, c caller, host, ch string, m *api.NewMember) error {
 	src, err := s.sourceOf(m.AppearanceNode, host, ch)
 	if err != nil {
-		return false, err
+		return err
 	}
 	m.AppearanceNode = ""
-	local := src.app == host && src.peer == ""
-	if local && host != "" && (m.Avatar != "" || m.Template == "" || m.TemplateNode == host) {
-		// No template picture to resolve here. The channel host checks its own cards.
-		return false, nil
+	if src.app == host && src.peer == "" {
+		if host == "" {
+			_, err = s.appearanceBy(m.Appearance)
+		}
+		return err
 	}
 	a, err := s.sourceAppearance(ctx, c, src, host, ch, m.Appearance)
 	if err != nil {
-		return false, err
+		return err
 	}
-	if !local {
-		m.AppearanceNode, err = s.runtimeLibrary(ctx, c, src, host, ch, m.Node)
-		if err != nil {
-			return false, err
-		}
-		if m.AppearanceNode == "" {
-			if m.Avatar == "" {
-				m.Avatar, err = s.cardAvatar(ctx, src.app, store.AppearanceProfileKey(a.ID), a.Avatar)
-			}
-			m.Appearance = ""
-			return m.Avatar != "", err
-		}
+	m.AppearanceNode, err = s.runtimeLibrary(ctx, c, src, host, ch, m.Node)
+	if err != nil || m.AppearanceNode != "" {
+		return err
 	}
-	if src.app == "" {
-		_, _, ok := faceIn(s.knownFaces(), store.AppearanceProfileKey(a.ID), "")
-		return ok, nil
+	if m.Avatar == "" {
+		m.Avatar, err = s.cardAvatar(ctx, src.app, store.AppearanceProfileKey(a.ID), a.Avatar)
 	}
-	return a.Avatar != "", nil
+	m.Appearance = ""
+	return err
 }
 
-// The channel host resolves its own IDs. Resolve the appearance first so
-// a hidden template picture does not need to travel over the link.
+// Copy the template picture even when another layer currently covers it.
 func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch string, m *api.NewMember) error {
-	var hasPicture bool
 	if m.Appearance != "" {
-		var err error
-		hasPicture, err = s.prepareAppearance(ctx, c, host, ch, m)
-		if err != nil {
+		if err := s.prepareAppearance(ctx, c, host, ch, m); err != nil {
 			return err
 		}
 	}
@@ -231,9 +219,6 @@ func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch stri
 	if src.app == host && src.peer == "" {
 		if host == "" {
 			_, err = s.templateBy(m.Template)
-			if err == nil && m.AppearanceNode != "" && m.Avatar == "" && !hasPicture {
-				m.Avatar, err = s.localCardAvatar(store.TemplateProfileKey(m.Template))
-			}
 		}
 		return err
 	}
@@ -247,14 +232,9 @@ func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch stri
 	}
 	m.RoleLabel = cmp.Or(m.RoleLabel, tpl.Name)
 	m.Persona = cmp.Or(m.Persona, tpl.Persona)
-	if m.Avatar == "" && !hasPicture {
-		m.Avatar, err = s.cardAvatar(ctx, src.app, store.TemplateProfileKey(tpl.ID), tpl.Avatar)
-		if err != nil {
-			return err
-		}
-	}
+	m.TemplateAvatar, err = s.cardAvatar(ctx, src.app, store.TemplateProfileKey(tpl.ID), tpl.Avatar)
 	m.Template = ""
-	return nil
+	return err
 }
 
 // Rewrite only card fields. In particular, an explicit empty wake list must
@@ -286,7 +266,7 @@ func (s *Server) forwardCard(ctx context.Context, c caller, host, ch string, obj
 	}
 	for key, value := range map[string]string{
 		"template": m.Template, "templateNode": m.TemplateNode, "appearance": m.Appearance, "appearanceNode": m.AppearanceNode,
-		"roleLabel": m.RoleLabel, "persona": m.Persona, "avatar": m.Avatar,
+		"roleLabel": m.RoleLabel, "persona": m.Persona, "avatar": m.Avatar, "templateAvatar": m.TemplateAvatar,
 	} {
 		if value == "" {
 			delete(obj, key)

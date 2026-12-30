@@ -359,6 +359,10 @@ func TestMoveAgentProfile(t *testing.T) {
 	if err := s.SetProfile(ChannelProfileKey("a"), Profile{Persona: "tests", Avatar: "🧪"}); err != nil {
 		t.Fatal(err)
 	}
+	snapshot := SessionTemplateProfileKey("a")
+	if err := s.PutAvatarLarge(snapshot, []byte("small"), []byte("large"), "v"); err != nil {
+		t.Fatal(err)
+	}
 	// Its place in a channel; nothing keyed by its id as a channel (a session is no channel).
 	for _, m := range []ChannelMember{{Channel: "room", Member: ident.AgentOf(s.Node(), "a")}, {Channel: "a", Member: "*"}} {
 		if err := s.PutChannelMember(m); err != nil {
@@ -385,6 +389,17 @@ func TestMoveAgentProfile(t *testing.T) {
 	}
 	if p := s.Profile(ChannelProfileKey("c")); p.Persona != "tests" || p.Avatar != "🧪" || s.Profile(ChannelProfileKey("a")) != (Profile{}) {
 		t.Errorf("the card: %+v", p)
+	}
+	if img, _, ok, err := s.AvatarSize(SessionTemplateProfileKey("c"), true); err != nil || !ok || string(img) != "large" {
+		t.Fatalf("moved template picture: %q %v", img, err)
+	}
+	if err := s.DropProfile(ChannelProfileKey("c")); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if _, _, ok, err := s.Avatar(SessionTemplateProfileKey(id)); err != nil || ok {
+			t.Fatalf("orphaned template picture at %s: %v", id, err)
+		}
 	}
 	if b := s.Before("c", 3); len(b) != 2 || b[0].Session != "b" || b[1].Session != "a" {
 		t.Errorf("before: %+v", b)

@@ -2,11 +2,9 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -392,20 +390,19 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		return "", err
 	}
 	used := api.NewSession{Template: start.Template, Appearance: start.Appearance}
-	if start.Avatar == "" && !followAppearance {
-		var err error
-		if start.Appearance != "" {
-			start.Avatar, err = s.localCardAvatar(store.AppearanceProfileKey(start.Appearance))
-			if err != nil {
-				return "", err
-			}
+	if start.Appearance != "" && start.Avatar == "" {
+		avatar, err := s.localCardAvatar(store.AppearanceProfileKey(start.Appearance))
+		if err != nil {
+			return "", err
 		}
-		if start.Avatar == "" && start.Template != "" {
-			start.Avatar, err = s.localCardAvatar(store.TemplateProfileKey(start.Template))
-			if err != nil {
-				return "", err
-			}
+		start.Avatar = avatar
+	}
+	if start.Template != "" {
+		avatar, err := s.localCardAvatar(store.TemplateProfileKey(start.Template))
+		if err != nil {
+			return "", err
 		}
+		start.TemplateAvatar = avatar
 	}
 	start.Template, start.Appearance = "", ""
 	if followTemplate {
@@ -416,18 +413,21 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	}
 	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is: an
 	// image goes as a data: URL (512px large when available, letting the remote peer scale 128px).
-	if start.Avatar != "" && !strings.HasPrefix(start.Avatar, "data:") {
-		a, err := s.faceMade(c, start.Avatar, dir, true)
+	for _, value := range []*string{&start.Avatar, &start.TemplateAvatar} {
+		if *value == "" || strings.HasPrefix(*value, "data:") {
+			continue
+		}
+		a, err := s.faceMade(c, *value, dir, true)
 		if err != nil {
 			return "", err
 		}
-		start.Avatar = a.Glyph
+		*value = a.Glyph
 		img := a.Large
 		if len(img) == 0 {
 			img = a.Image
 		}
 		if len(img) > 0 {
-			start.Avatar = "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
+			*value = cardImage(img)
 		}
 	}
 	start.Agent, start.Cwd = api.Agent(req.Login), req.Cwd

@@ -27,9 +27,10 @@ func TestCrossNodeCards(t *testing.T) {
 	ch := entry.create(200, "web", api.NewSession{Cwd: atHost(entry.work)})
 	path := "/v1/internal/channels/" + ch + "/members"
 	var ms api.ChannelMembers
-	add := func(nick, face, node string) string {
+	invite := func(nick string, member api.NewMember) string {
 		t.Helper()
-		entry.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Nick: nick, Node: model, Template: tpl.ID, TemplateNode: source, Appearance: face, AppearanceNode: node}, &ms)
+		member.Agent, member.Nick, member.Node = api.AgentClaude, nick, model
+		entry.want(200, "web", "POST", path, member, &ms)
 		for _, m := range ms.Members {
 			if m.Name == nick || m.Shown == nick {
 				return m.Session
@@ -38,11 +39,52 @@ func TestCrossNodeCards(t *testing.T) {
 		t.Fatalf("missing %s: %+v", nick, ms.Members)
 		return ""
 	}
-	// The model provider has no link to the library.
-	sid := add("Rui", "", "")
-	if p := runtime.s.st.Profile(store.ChannelProfileKey(sid)); p.Avatar != "📚" || p.FaceTemplate != "" {
-		t.Fatalf("template snapshot: %+v", p)
+	add := func(nick, face, node string) string {
+		t.Helper()
+		return invite(nick, api.NewMember{Template: tpl.ID, TemplateNode: source, Appearance: face, AppearanceNode: node})
 	}
+	// Both a third-party library and the channel host send snapshots. A later
+	// appearance can cover either snapshot, and clearing a layer reveals the next.
+	checkSnapshot := func(id, glyph string) {
+		t.Helper()
+		member := "/v1/internal/members/" + url.PathEscape(runtime.s.self+"/agent:"+id)
+		check := func(from api.FaceFrom, want string) {
+			t.Helper()
+			card, err := runtime.s.ss.Card(t.Context(), id)
+			if err != nil || card.FaceInfo == nil || card.FaceInfo.From != from || card.FaceInfo.Template != "" || card.FaceGlyph != want {
+				t.Fatalf("want %s %q, got %+v %q (%v)", from, want, card.FaceInfo, card.FaceGlyph, err)
+			}
+		}
+		patch := func(p api.ProfilePatch) {
+			t.Helper()
+			runtime.want(200, "web", "PATCH", member, p, nil)
+		}
+		check(api.FaceFromTemplate, glyph)
+		patch(api.ProfilePatch{Appearance: &follow.ID})
+		check(api.FaceFromAppearance, "🧁")
+		patch(api.ProfilePatch{Avatar: new("🌟")})
+		check(api.FaceFromOwn, "🌟")
+		patch(api.ProfilePatch{Avatar: new("")})
+		check(api.FaceFromAppearance, "🧁")
+		patch(api.ProfilePatch{Appearance: new("")})
+		check(api.FaceFromTemplate, glyph)
+		if glyph == "" {
+			img, _, err := runtime.s.ss.Face(t.Context(), id, "large")
+			cfg, _, decodeErr := image.DecodeConfig(bytes.NewReader(img))
+			if err != nil || decodeErr != nil || cfg.Width != 512 || cfg.Height != 512 {
+				t.Fatalf("restored template image: %dx%d, %v %v", cfg.Width, cfg.Height, err, decodeErr)
+			}
+		}
+		patch(api.ProfilePatch{Template: new("")})
+		check(api.FaceFromNone, "")
+	}
+	checkSnapshot(add("Rui", "", ""), "📚")
+	var hostTemplate api.Template
+	entry.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Writer", Persona: "Draft", Avatar: makeTestPNG(t, 600, 600, color.RGBA{B: 200, A: 255})}, &hostTemplate)
+	sid := invite("Yui", api.NewMember{Template: hostTemplate.ID})
+	entry.want(200, "web", "PATCH", "/v1/internal/templates/"+hostTemplate.ID, api.TemplatePatch{Avatar: new("✏️")}, nil)
+	checkSnapshot(sid, "")
+
 	// A cleared appearance on the channel host must not hide a remote template.
 	var empty api.Appearance
 	entry.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Empty", Avatar: "🐱"}, &empty)
@@ -85,6 +127,10 @@ func TestCrossNodeCards(t *testing.T) {
 	}
 	if profile.Face == nil || profile.Face.From != api.FaceFromAppearance || profile.Face.Appearance != follow.ID {
 		t.Fatal(profile.Face)
+	}
+	runtime.want(200, "web", "PATCH", "/v1/internal/members/"+url.PathEscape(runtime.s.self+"/agent:"+sid), api.ProfilePatch{Appearance: new("")}, nil)
+	if card, err := runtime.s.ss.Card(t.Context(), sid); err != nil || card.FaceGlyph != "📚" {
+		t.Fatalf("template covered at invitation: %q, %v", card.FaceGlyph, err)
 	}
 }
 
@@ -145,7 +191,7 @@ func TestCardsInSharedChannel(t *testing.T) {
 }
 
 // A single hand can exceed the ordinary message limit once the entry node
-// replaces appearance IDs with full-size PNGs for the channel host.
+// replaces card IDs with full-size PNGs for the channel host.
 func TestLinkedHandPortraits(t *testing.T) {
 	t.Parallel()
 	entry, host := start(t), start(t)
@@ -158,10 +204,19 @@ func TestLinkedHandPortraits(t *testing.T) {
 		t.Fatal(err)
 	}
 	var face api.Appearance
-	entry.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cloud", Avatar: "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())}, &face)
+	portrait := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	var tpl api.Template
+	entry.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cloud", Avatar: portrait}, &face)
+	entry.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Writer", Persona: "Draft", Avatar: portrait}, &tpl)
 	var hand api.ChannelSetup
-	for _, name := range []string{"Mio", "Sora", "Kaze", "Rin"} {
-		hand.Agents = append(hand.Agents, api.NewMember{Agent: api.AgentClaude, Nick: name, Appearance: face.ID})
+	for i, name := range []string{"Mio", "Sora", "Kaze", "Rin"} {
+		m := api.NewMember{Agent: api.AgentClaude, Nick: name}
+		if i%2 == 0 {
+			m.Appearance = face.ID
+		} else {
+			m.Template = tpl.ID
+		}
+		hand.Agents = append(hand.Agents, m)
 	}
 	entry.wantSat(200, "web", "message.create", map[string]any{
 		"channel_id": node + "/" + ch, "content": "hello", "_data": map[string]any{"members": hand},
@@ -171,8 +226,8 @@ func TestLinkedHandPortraits(t *testing.T) {
 		t.Fatalf("agents: %v", ids)
 	}
 	for _, id := range ids {
-		_, large, _, ok, err := host.s.st.AvatarPair(store.ChannelProfileKey(id))
-		if err != nil || !ok {
+		large, _, err := host.s.ss.Face(t.Context(), id, "large")
+		if err != nil {
 			t.Fatalf("portrait for %s: %v", id, err)
 		}
 		got, err := png.Decode(bytes.NewReader(large))

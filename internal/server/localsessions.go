@@ -413,6 +413,11 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 		if err := s.st.SetProfile(key, prof); err != nil {
 			return err
 		}
+		if p.Template != nil {
+			if err := s.st.DropProfile(store.SessionTemplateProfileKey(id)); err != nil {
+				return err
+			}
+		}
 		s.cardsChanged(p.Avatar != nil || p.Template != nil || p.Appearance != nil)
 	}
 	if p.Color != nil {
