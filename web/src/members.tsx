@@ -252,12 +252,12 @@ function useRows(machine: string) {
   };
 }
 
-/** Who may change rows here: the Master and 管理员, never their own. */
-function useEditor() {
+/** Who may change rows here: the Master and 管理员; on host, never their own. */
+function useEditor(link = false) {
   const me = useMe().data;
   const may = isMaster(me) || !!me?.admin;
   const self = me?.id ?? "";
-  return (who: string, master?: boolean) => may && !master && who !== self;
+  return (who: string, master?: boolean) => may && !master && (link || who !== self);
 }
 
 /** 本机: pure human members of this node, collapsed by default, with inline removal (kumo #971, #994, #995).
@@ -374,7 +374,7 @@ export function LinkMembers({
 }) {
   const meNode = useMe().data?.node ?? "";
   const allGroups = useShownGroups();
-  const may = useEditor();
+  const may = useEditor(true);
   const peerNode = l.app ?? "";
   const { people, byWho, rows } = useLinkPeople(l, peerLogins);
   const [adding, setAdding] = useState(false);

@@ -158,8 +158,8 @@ export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean
   return tierDesc(tierOf(g), isLink);
 }
 
-export function canEditAccess(me: Me | null | undefined, who: string, target: { master?: boolean; admin?: boolean; bash?: boolean }) {
-  if (!me || who === me.id || target.master) return false;
+export function canEditAccess(me: Me | null | undefined, who: string, target: { master?: boolean; admin?: boolean; bash?: boolean }, isLink = false) {
+  if (!me || (!isLink && who === me.id) || target.master) return false;
   return !!me.admin;
 }
 

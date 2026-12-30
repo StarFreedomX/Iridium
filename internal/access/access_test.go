@@ -42,17 +42,17 @@ func TestToHost(t *testing.T) {
 }
 
 func TestFromHost(t *testing.T) {
-	if g := FromHost(true, Grant{}); Tier(false, g) != "admin" || !g.Bash || g.All || len(g.Guilds) != 0 || len(g.Harness) != 0 {
+	if g := FromHost(true, Grant{}); Tier(false, g) != "admin" || !g.Bash || g.All || len(g.Guilds) != 0 || !slices.Equal(g.Harness, []string{"*"}) {
 		t.Fatalf("master: %+v", g)
 	}
-	if g := FromHost(false, Grant{Admin: true, Bash: true, All: true, Guilds: []int64{1, 2}, Harness: []string{"*"}}); Tier(false, g) != "admin" || !g.Bash || g.All || len(g.Guilds) != 0 || len(g.Harness) != 0 {
+	if g := FromHost(false, Grant{Admin: true, Bash: true, All: true, Guilds: []int64{1, 2}, Harness: []string{"*"}}); Tier(false, g) != "admin" || !g.Bash || g.All || len(g.Guilds) != 0 || !slices.Equal(g.Harness, []string{"*"}) {
 		t.Fatalf("admin: %+v", g)
 	}
-	if g := FromHost(false, Grant{All: true, Guilds: []int64{1}, Harness: []string{"claude"}}); Tier(false, g) != "" || g.All || len(g.Guilds) != 0 || len(g.Harness) != 0 {
-		t.Fatalf("user-only host grant must not leak groups or harness: %+v", g)
+	if g := FromHost(false, Grant{All: true, Guilds: []int64{1}, Harness: []string{"claude"}}); Tier(false, g) != "" || g.All || len(g.Guilds) != 0 || !slices.Equal(g.Harness, []string{"claude"}) {
+		t.Fatalf("user-only host grant must keep personal harness without leaking groups: %+v", g)
 	}
 	// The example of docs/link.md "账号绑定": the Master at one node, User by the other's Link.
-	if g := Higher(Grant{All: true}, FromHost(true, Grant{})); Tier(false, g) != "admin" || !g.All {
+	if g := Higher(Grant{All: true}, FromHost(true, Grant{})); Tier(false, g) != "admin" || !g.All || !slices.Equal(g.Harness, []string{"*"}) {
 		t.Fatalf("master and user: %+v", g)
 	}
 }

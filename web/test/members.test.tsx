@@ -5,7 +5,7 @@ import { notifyManager, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, clientAt, queryClient } from "../src/api/client";
+import { api, apiOf, clientAt, queryClient } from "../src/api/client";
 import type { Login, Me, ServerLink } from "../src/api/types.gen";
 import { ServerCtx } from "../src/at";
 import { t } from "../src/i18n";
@@ -256,10 +256,16 @@ test("linked server settings keep directory-backed groups, bound tags, and accur
   expect(localKumo.classList.contains("member-flash")).toBe(true);
 
   // Expanding peerKumo shows the directory-backed "Iridium" group chip checked alongside "WindowsSov8", plus BoundList.
+  const setWin = vi.spyOn(apiOf(win), "setAccess").mockResolvedValue({ who: "home/k1", admin: false, bash: true });
   await act(async () => peerKumo.querySelector<HTMLElement>('[role="button"]')!.click());
   const checked = [...peerKumo.querySelectorAll('[role="group"] [role="checkbox"][aria-checked="true"]')].map((b) => b.textContent);
   expect(checked).toEqual(["Codex", "DeepSeek Harness", "WindowsSov8", "Iridium"]);
   expect(peerKumo.textContent).toContain(t("members.boundAccounts"));
+  // A bound visiting Admin (me.id === "home/k1") may edit their own Link row on Winsov8-2 (e.g. toggling pi on).
+  const piChip = [...peerKumo.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Harness"] button[role="checkbox"]')].find((b) => b.textContent === "pi")!;
+  expect(piChip.disabled).toBe(false);
+  await act(async () => piChip.click());
+  expect(setWin).toHaveBeenCalledWith("link:lk-home", "home/k1", { admin: false, all: false, guilds: [10, 11, 999], harness: ["codex", "dsh", "pi"], shareLink: false });
 
   await act(async () => root.unmount());
   setCarried("win@guilds", null);
