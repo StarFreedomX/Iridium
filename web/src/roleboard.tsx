@@ -190,21 +190,21 @@ function Editor({
           </button>
         )}
       </header>
-      <div className="flex flex-col items-center gap-2">
-        <button
-          type="button"
-          disabled={readOnly || busy || !!portrait.crop}
-          aria-label={t("profile.avatar")}
-          onClick={portrait.open}
-          className="group g-press g-disc relative grid size-24 place-items-center overflow-hidden rounded-full text-ink-3"
-        >
-          {pic ? <img src={pic} alt="" className="size-full object-cover" /> : tpl ? <FileText size={30} /> : <Palette size={30} />}
-          {!readOnly && <FaceChangeOver size={96} />}
-        </button>
-        {!readOnly && (
-          <>
-            {portrait.input}
-            {portrait.crop || (
+      {portrait.crop || (
+        <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            disabled={readOnly || busy}
+            aria-label={t("profile.avatar")}
+            onClick={portrait.open}
+            className="group g-press g-disc relative grid size-24 place-items-center overflow-hidden rounded-full text-ink-3"
+          >
+            {pic ? <img src={pic} alt="" className="size-full object-cover" /> : tpl ? <FileText size={30} /> : <Palette size={30} />}
+            {!readOnly && <FaceChangeOver size={96} />}
+          </button>
+          {!readOnly && (
+            <>
+              {portrait.input}
               <div className="flex gap-1 text-sm">
                 <button type="button" className="g-press rounded-lg px-3 py-1.5 hover:g-picked" disabled={busy} onClick={portrait.open}>
                   {t("profile.upload")}
@@ -213,10 +213,10 @@ function Editor({
                   {t("profile.remove")}
                 </button>
               </div>
-            )}
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </div>
+      )}
       <label className="flex flex-col gap-1 text-xs text-ink-3">
         {t("profile.name")}
         <input readOnly={readOnly} className={field} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />

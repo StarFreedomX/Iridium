@@ -172,41 +172,51 @@ func (s *Server) runtimeLibrary(ctx context.Context, c caller, src cardSource, h
 	return origin, nil
 }
 
-func (s *Server) prepareAppearance(ctx context.Context, c caller, host, ch string, m *api.NewMember) error {
+// An appearance can still be selected after its picture has been removed.
+// Report whether it supplies a picture, keeping live card IDs intact.
+func (s *Server) prepareAppearance(ctx context.Context, c caller, host, ch string, m *api.NewMember) (bool, error) {
 	src, err := s.sourceOf(m.AppearanceNode, host, ch)
 	if err != nil {
-		return err
+		return false, err
 	}
 	m.AppearanceNode = ""
-	if src.app == host && src.peer == "" {
-		if host == "" {
-			_, err = s.appearanceBy(m.Appearance)
-		}
-		return err
+	local := src.app == host && src.peer == ""
+	if local && host != "" && (m.Avatar != "" || m.Template == "" || m.TemplateNode == host) {
+		// No template picture to resolve here. The channel host checks its own cards.
+		return false, nil
 	}
 	a, err := s.sourceAppearance(ctx, c, src, host, ch, m.Appearance)
 	if err != nil {
-		return err
+		return false, err
 	}
-	m.AppearanceNode, err = s.runtimeLibrary(ctx, c, src, host, ch, m.Node)
-	if err != nil || m.AppearanceNode != "" {
-		return err
-	}
-	if m.Avatar == "" {
-		m.Avatar, err = s.cardAvatar(ctx, src.app, store.AppearanceProfileKey(a.ID), a.Avatar)
+	if !local {
+		m.AppearanceNode, err = s.runtimeLibrary(ctx, c, src, host, ch, m.Node)
 		if err != nil {
-			return err
+			return false, err
+		}
+		if m.AppearanceNode == "" {
+			if m.Avatar == "" {
+				m.Avatar, err = s.cardAvatar(ctx, src.app, store.AppearanceProfileKey(a.ID), a.Avatar)
+			}
+			m.Appearance = ""
+			return m.Avatar != "", err
 		}
 	}
-	m.Appearance = ""
-	return nil
+	if src.app == "" {
+		_, _, ok := faceIn(s.knownFaces(), store.AppearanceProfileKey(a.ID), "")
+		return ok, nil
+	}
+	return a.Avatar != "", nil
 }
 
 // The channel host resolves its own IDs. Resolve the appearance first so
 // a hidden template picture does not need to travel over the link.
 func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch string, m *api.NewMember) error {
+	var hasPicture bool
 	if m.Appearance != "" {
-		if err := s.prepareAppearance(ctx, c, host, ch, m); err != nil {
+		var err error
+		hasPicture, err = s.prepareAppearance(ctx, c, host, ch, m)
+		if err != nil {
 			return err
 		}
 	}
@@ -221,6 +231,9 @@ func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch stri
 	if src.app == host && src.peer == "" {
 		if host == "" {
 			_, err = s.templateBy(m.Template)
+			if err == nil && m.AppearanceNode != "" && m.Avatar == "" && !hasPicture {
+				m.Avatar, err = s.localCardAvatar(store.TemplateProfileKey(m.Template))
+			}
 		}
 		return err
 	}
@@ -234,7 +247,7 @@ func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch stri
 	}
 	m.RoleLabel = cmp.Or(m.RoleLabel, tpl.Name)
 	m.Persona = cmp.Or(m.Persona, tpl.Persona)
-	if m.Avatar == "" && m.Appearance == "" {
+	if m.Avatar == "" && !hasPicture {
 		m.Avatar, err = s.cardAvatar(ctx, src.app, store.TemplateProfileKey(tpl.ID), tpl.Avatar)
 		if err != nil {
 			return err

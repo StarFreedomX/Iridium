@@ -43,6 +43,15 @@ func TestCrossNodeCards(t *testing.T) {
 	if p := runtime.s.st.Profile(store.ChannelProfileKey(sid)); p.Avatar != "📚" || p.FaceTemplate != "" {
 		t.Fatalf("template snapshot: %+v", p)
 	}
+	// A cleared appearance on the channel host must not hide a remote template.
+	var empty api.Appearance
+	entry.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Empty", Avatar: "🐱"}, &empty)
+	entry.want(200, "web", "PATCH", "/v1/internal/appearances/"+empty.ID, api.AppearancePatch{Avatar: new("")}, nil)
+	sid = add("Rin", empty.ID, "")
+	if got, err := runtime.s.ss.Card(t.Context(), sid); err != nil || got.FaceGlyph != "📚" {
+		t.Fatalf("template under cleared appearance: glyph %q, error %v", got.FaceGlyph, err)
+	}
+
 	sid = add("Mio", picture.ID, source)
 	p := runtime.s.st.Profile(store.ChannelProfileKey(sid))
 	if p.Role != "Reviewer" || p.Persona != tpl.Persona || p.FaceAppearance != "" {
