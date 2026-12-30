@@ -1,28 +1,26 @@
 // Each placed agent owns its launch draft.
-import { Popover } from "@base-ui/react/popover";
-import { ColorDots } from "../../colors";
 import { Menu } from "@base-ui/react/menu";
 import { Choose } from "../../choose";
 import { MenuItems } from "../../sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { ChevronLeft, Plus, PanelRightClose, Layers, Minus, RefreshCw, ChevronRight, EyeOff } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { ArrowLeft, Check, ChevronLeft, CircleSlash, EyeOff, FileText, Folder, Layers, Palette, Plus, Server } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { api, queryClient } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember } from "../../api/types.gen";
 import { agentsAt, canUseHost, manages, useAppsAt, useMe } from "../../data";
 import { isAgent } from "../../who";
 import { isFar } from "../../node";
-import { enqueueColorPreview, handColor, handColors, setHandColor } from "../../agentcolor";
-import { withHandNames, enqueueNamePreview, handName, setHandNick } from "../../namepreview";
-import { Marked, colorVar } from "../../marked";
-import { BRAND, cardTint } from "../../hues";
+import { enqueueColorPreview, handColor } from "../../agentcolor";
+import { withHandNames, enqueueNamePreview, handName } from "../../namepreview";
+import { Marked } from "../../marked";
+import { BRAND, cardTint, seedHue } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { useChannelTemplates, useChannelAppearances, findCard, recentKindsQ } from "../../libraries";
+import { useChannelTemplates, useChannelAppearances, findCard, recentKindsQ, rolesBoardAhead } from "../../libraries";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried } from "../../store";
-import { agentName, cn, Logo, fine, PopSurface, MenuPortal, useLongPress, useMenuAt, usePointAnchor } from "../../ui";
+import { agentName, cn, Logo, fine, PeerFace, MenuPortal, useLongPress, useMenuAt, usePointAnchor } from "../../ui";
 import { autoIntendChoices, choicesQ, draftDefault, draftEffort, knownModel, notePicked, pickedEffort, rememberedModel } from "../choices";
 import { levelName } from "../effort";
 import { CardEffortLine, CardQuotaBars, presetName, startKeys, nextPick, featKeys } from "../meters";
@@ -31,8 +29,9 @@ import { availableAgents } from "../../agentkinds";
 import { AgentLocationRow, farAt, wakeOn } from "./invite";
 import { joining } from "./joining";
 import { patchPick, setFocusPick, placeCard, removeCard, moveCard, undeal, useDealt, useFocusPick, usePicks } from "./picks";
-import { CardChoices } from "./cardchoices";
-import { validNick } from "./lib";
+import { useCardList, type Selection, type LibraryKind } from "./cardchoices";
+import { HandMember } from "./handmember";
+import { HandFan, handSize, useHandWheel } from "./handfan";
 import { nodeArg } from "../../places";
 
 export type Card = { key: string; name: string; agent: Agent; avatar?: string; nodeName?: string; model?: Model; levels: string[]; body: NewMember };
@@ -112,43 +111,6 @@ export async function sentWith<T>(ch: string, cards: Card[], sent: Promise<T>) {
   return result;
 }
 
-/** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
- *  fan-shaped wheel of radius R: returns live tilt angle (deg) and circular-arc drop (px). */
-export function wheelArc(cx: number, vx: number, radius: number, maxDeg = 12) {
-  const dx = cx - vx;
-  const r = Math.max(-maxDeg, Math.min(maxDeg, (dx / radius) * (180 / Math.PI)));
-  const rad = (r * Math.PI) / 180;
-  const y = radius * (1 - Math.cos(rad));
-  return { r, y };
-}
-
-/** The fan-wheel layout of all cards (the + card last), cw wide each, in a viewport w wide
- *  (kumo, 2026-12-13): keeps at least 86% of each card uncovered (> 80% visible area even with
- *  tilt). When all cards fit in w, centers the fan; when they overflow, starts from the left
- *  (rest = 0) so the extra cards curve off the right edge and rotate upright into center as the
- *  user scrolls horizontally. Exported for its test. */
-export function fanOf(all: number, w: number, cw: number) {
-  const narrow = w < 520;
-  const pad = narrow ? 20 : 32;
-  const n = Math.max(1, all - 1);
-  const minPitch = cw * 0.86;
-  const maxPitch = cw * 0.94;
-  const pitch = all > 1 ? Math.min(maxPitch, Math.max(minPitch, (w - 2 * pad - cw) / n)) : 0;
-  const span = pitch * (all - 1) + cw;
-  const overflow = span + 2 * pad > w;
-  const track = Math.max(w, span + 2 * pad);
-  const x0 = overflow ? pad : (track - span) / 2;
-  const radius = Math.max(narrow ? 1100 : 1800, narrow ? w * 2.8 : w * 2.4);
-  const maxDeg = narrow ? 11 : 12;
-  const slot = (i: number, scrollLeft = 0) => {
-    const x = x0 + i * pitch;
-    const vx = overflow ? scrollLeft + w / 2 : track / 2;
-    const { r, y } = wheelArc(x + cw / 2, vx, radius, maxDeg);
-    return { x, r, y };
-  };
-  return { track, rest: 0, pitch, radius, maxDeg, overflow, slot };
-}
-
 function useSources(channel: string) {
   const qc = useQueryClient();
   const via = isFar(channel) ? channel : undefined;
@@ -157,7 +119,9 @@ function useSources(channel: string) {
   const { data: apps } = useAppsAt(channel);
   const full = canUseHost(me);
   const { kinds, farNodes, noAgents } = availableAgents(info, apps, full, !!via);
-  const hosts = [{ id: "", name: apps?.ownName || t("term.local"), kinds }, ...farNodes.map(({ app, kinds }) => ({ id: app.id, name: app.name, kinds }))].filter((h) => h.kinds.length);
+  const hosts = [{ id: "", name: apps?.ownName || t("term.local"), kinds }, ...farNodes.map(({ app, kinds }) => ({ id: app.id, name: app.name, kinds }))].filter(
+    (h) => h.kinds.length,
+  );
   const catalog = hosts.flatMap((h) => h.kinds.map((agent) => ({ h, agent, at: h.id ? farAt(h.id, agent, via) : { channel } })));
   const lists = useQueries({ queries: catalog.map(({ agent, at }) => choicesQ(agent, at)) });
   const revision = useCarried<number>("modeluses") ?? 0;
@@ -257,56 +221,78 @@ function useBox(hidden: boolean) {
   return { el, ...size };
 }
 
-function cardFace(card: Card, size: string, avatar?: string) {
-  const url = avatar || card.avatar;
-  return (
-    <span className={cn(size, "relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-paper ring-2 ring-paper shadow-md")}>
-      {url ? <img alt="" draggable={false} className="size-full object-cover" src={url} /> : <Logo agent={card.agent} size={28} />}
-    </span>
-  );
-}
-
-function Strength({ card, set }: { card: Card; set: (level: string) => void }) {
-  const level = card.body.effort ?? "";
-  if (!card.levels.length && !level) return null;
-  return (
-    <div className="w-full min-w-0 px-2 pb-2" data-strength="">
-      <CardEffortLine level={level} levels={card.levels} set={set} name={(v) => card.model?.effortNames?.[v] ?? levelName(v)} small />
-    </div>
-  );
-}
-
-type Drag = { key: string; origin: number; x: number; y: number; dx: number; dy: number; mode: "place" | "remove" | "sort" | "pending"; target: number };
-const paper = "flex shrink-0 flex-col items-center rounded-2xl bg-paper text-center ring-1 ring-edge shadow-[0_5px_16px_rgba(0,0,0,.12)]";
-const tiny = "g-press grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:g-picked hover:text-ink";
+type Drag = {
+  key: string;
+  origin: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  mode: "place" | "remove" | "sort" | "pan" | "pending";
+  target: number;
+  start: number;
+  strip?: HTMLElement;
+};
+const paper =
+  "group/hand relative flex h-full w-full shrink-0 flex-col items-start overflow-hidden rounded-2xl bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] select-none has-[[data-card-pick]:focus-visible]:ring-2";
+const tiny = "g-press grid size-7 shrink-0 place-items-center rounded-full text-ink-3 hover:g-picked hover:text-ink";
+const tab =
+  "g-press flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 font-medium hover:g-picked aria-pressed:g-picked aria-pressed:text-ink pointer-coarse:min-h-9";
 let serial = 0;
-function HandColor({ channel, card, cards }: { channel: string; card: Card; cards: readonly Card[] }) {
-  const [open, setOpen] = useState(false);
-  const color = handColor(card);
+
+function CardTop({
+  small,
+  title,
+  tint,
+  avatar,
+  mark,
+  count,
+  children,
+}: {
+  small: boolean;
+  title: string;
+  tint: string;
+  avatar?: string;
+  mark: ReactNode;
+  count: number;
+  children: ReactNode;
+}) {
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger type="button" className={cn(tiny, "absolute top-1 right-1")} aria-label={t("color.tags")} title={t("color.tags")}>
+    <>
+      <span className="pointer-events-none absolute inset-x-0 top-0 h-[34%] opacity-25 transition-opacity group-hover/hand:opacity-35" style={{ background: tint }} />
+      <span
+        className={cn(
+          "pointer-events-none relative grid shrink-0 place-items-center overflow-hidden rounded-full border-2 border-paper bg-paper ring-1 ring-edge",
+          small ? "size-[42px]" : "size-16",
+        )}
+      >
+        {avatar ? <img alt="" draggable={false} className="size-full object-cover" src={avatar} /> : mark}
+      </span>
+      {count > 0 && (
         <span
-          className="size-3 rounded-full ring-1 ring-black/15 dark:ring-white/25"
-          style={{ background: color ? colorVar(color) : cardTint(BRAND[card.agent] ?? 240) }}
-        />
-      </Popover.Trigger>
-      <PopSurface side="top" align="end" sideOffset={6} className="w-[min(280px,calc(100vw-16px))] p-2">
-        <ColorDots
-          value={color}
-          used={handColors(cards, card.key)}
-          onChange={(next) => {
-            setHandColor(channel, card, next);
-            setOpen(false);
-          }}
-          reroll={() => {
-            enqueueColorPreview(channel, card.key, true);
-            setOpen(false);
-          }}
-        />
-      </PopSurface>
-    </Popover.Root>
+          className={cn(
+            "pointer-events-none absolute grid place-items-center rounded-full bg-paper text-[11px] font-semibold shadow-sm",
+            small ? "top-1.5 right-5 size-4" : "top-2.5 right-7 size-5",
+          )}
+        >
+          {count === 1 ? <Check size={small ? 10 : 13} strokeWidth={2.8} /> : `×${count}`}
+        </span>
+      )}
+      <b
+        className={cn(
+          "pointer-events-none relative line-clamp-2 w-full shrink-0 text-balance font-semibold wrap-anywhere",
+          small ? "mt-1.5 text-[13px] leading-[14px]" : "mt-2 text-[16px] leading-[18px]",
+        )}
+      >
+        {title}
+      </b>
+      {children}
+    </>
   );
+}
+
+function NodeMark({ id, name, src }: { id: string; name: string; src?: string }) {
+  return id ? <PeerFace id={id} name={name} src={src} size={15} /> : <Server size={14} className="shrink-0" />;
 }
 
 export function LeadCard({ channel, card }: { channel: string; card: Card }) {
@@ -348,53 +334,71 @@ function Table({ channel, bottom }: { channel: string; bottom?: number }) {
   const cards = usePicks(channel);
   const selected = useFocusPick(channel);
   const current = cards.find((c) => c.key === selected);
-  const topIndex = current ? cards.indexOf(current) : cards.length - 1;
   const templates = useChannelTemplates(channel, true);
   const appearances = useChannelAppearances(channel, true);
   const hidden = noAgents && !cards.length;
   const { el, w, h } = useBox(hidden);
-  const small = w < 640 || h < 432;
+  const size = handSize(w, h);
+  const { small, stackHeight } = size;
   const compact = h < 342;
-  const width = compact ? 116 : small ? 132 : 158;
-  const panel = !!current && w >= 740;
-  const drawerW = Math.min(370, w * 0.4);
-  const area = w - (panel ? drawerW : 0);
-  const step = Math.min(width + 12, Math.max(42, (area - 38 - width) / Math.max(1, cards.length - 1)));
-  const span = Math.max(0, (cards.length - 1) * step + width);
+  const [view, setView] = useState<LibraryKind>("template");
+  const [front, setFront] = useState("");
+  const main = current ?? cards.find((c) => c.key === front) ?? cards.at(-1);
+  const width = small ? 234 : 242;
+  const folding = cards.length * (width + 12) > w - 20;
+  const gap = folding ? 8 : 12;
+  const step = folding ? Math.max(50, Math.min(82, Math.floor((w - 32 - width) / Math.max(1, cards.length - 1)))) : width + gap;
+  const span = width + (cards.length - 1) * step;
   const stack = useRef<HTMLDivElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
-  const [scroll, scrollTo] = useState(0);
+  const leading = main ? cards.indexOf(main) : -1;
+  useHandWheel(stack, !hidden && !!cards.length);
+  useLayoutEffect(() => {
+    const row = stack.current;
+    if (!row || leading < 0 || row.scrollWidth <= row.clientWidth) return;
+    row.scrollTo({ left: 14 + leading * step + (width - row.clientWidth) / 2, behavior: "instant" });
+  }, [leading, step, span, width, w, hidden]);
+
   const [node, setNode] = useState("*");
   const [kind, setKind] = useState<Agent>();
   const [overrides, override] = useState<Record<string, Partial<NewMember>>>({});
   const [drag, move] = useState<Drag>();
   const held = useRef<Drag | undefined>(undefined);
   const swiped = useRef(false);
-  const [editing, edit] = useState("");
   const host = hosts.find((x) => x.id === node);
   const eligible = sources.filter((c) => (!host ? c.used >= 0 : (c.body.node ?? "") === node && (!kind || kind === c.agent)));
   const shown = host
     ? eligible
-    : eligible.filter((c, i) => c.used > 1 || eligible.findIndex((x) => x.agent === c.agent && x.body.node === c.body.node) === i).slice(0, small ? 5 : 8);
+    : eligible.filter((c, i) => c.used > 1 || eligible.findIndex((x) => x.agent === c.agent && x.body.node === c.body.node) === i).slice(0, w < 640 ? 5 : 8);
   const display = shown.length ? shown : eligible.slice(0, 5);
-  const fan = fanOf(display.length + 1, area, width);
-  const picked = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (selected) {
-      if (picked.current?.scrollIntoView) picked.current.scrollIntoView({ block: "nearest", inline: "nearest" });
-    } else if (stack.current) stack.current.scrollLeft = stack.current.scrollWidth;
-  }, [cards.length, selected]);
+  const focus = (key: string) => {
+    if (key) setFront(key);
+    setFocusPick(channel, key);
+  };
+  const openLibrary = (key: string, tab: LibraryKind) => {
+    if (selected === key && tab === view) return focus("");
+    setView(tab);
+    focus(key);
+  };
+  const choose = (change: Selection) => {
+    if (current) patchPick(channel, current.key, change);
+  };
+  const templateList = useCardList("template", current && view === "template" ? templates : [], current?.body ?? {}, choose, true);
+  const appearanceList = useCardList("appearance", current && view === "appearance" ? appearances : [], current?.body ?? {}, choose, true);
+  const library = current && (view === "template" ? templateList : appearanceList);
   useEffect(() => {
-    strip.current?.scrollTo?.(0, 0);
-    scrollTo(0);
-  }, [node, kind]);
-  const focus = (key: string) => setFocusPick(channel, key);
-  const update = (card: Card, body: Partial<NewMember>) => patchPick(channel, card.key, body);
+    if (!selected) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[data-overlay-keep]")) setFocusPick(channel, "");
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [channel, selected]);
   const place = (source: Source) => {
     const at = addingAt(channel);
     const cwd = dirs[source.key]?.place ?? (source.body.node && at?.node === source.body.node ? nodeArg(source.body.node, at.cwd) : undefined);
     const { choices: _, used: __, ...c } = source;
     const key = "placed-" + ++serial;
+    setFront(key);
     placeCard(channel, { ...c, key, body: { ...source.body, ...(cwd ? { cwd } : {}) } });
     enqueueNamePreview(channel, key);
     enqueueColorPreview(channel, key);
@@ -405,7 +409,9 @@ function Table({ channel, bottom }: { channel: string; bottom?: number }) {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     swiped.current = false;
-    held.current = { key, origin: index, x: e.clientX, y: e.clientY, dx: 0, dy: 0, mode: "pending", target: index };
+    const strip = index < 0 && e.pointerType === "mouse" ? (e.currentTarget.closest<HTMLElement>("[data-model-strip]") ?? undefined) : undefined;
+    const start = (index < 0 ? strip : stack.current)?.scrollLeft ?? 0;
+    held.current = { key, origin: index, x: e.clientX, y: e.clientY, dx: 0, dy: 0, mode: "pending", target: index, start, strip };
   };
   const dragTo = (e: PointerEvent<HTMLElement>) => {
     const d = held.current;
@@ -415,25 +421,40 @@ function Table({ channel, bottom }: { channel: string; bottom?: number }) {
     if (d.mode === "pending") {
       if (d.origin < 0 && y < -10 && -y > Math.abs(x)) d.mode = "place";
       if (d.origin >= 0 && y > 10 && y > Math.abs(x)) d.mode = "remove";
-      if (d.origin >= 0 && Math.abs(x) > 10 && Math.abs(x) >= Math.abs(y)) d.mode = "sort";
+      if (Math.abs(x) > 10 && Math.abs(x) >= Math.abs(y)) {
+        if (d.origin >= 0) d.mode = "sort";
+        else if (d.strip) d.mode = "pan";
+      }
     }
     if (d.mode === "pending") return;
     swiped.current = true;
-    d.dx = d.mode === "sort" ? x : 0;
+    if (d.mode === "pan" && d.strip) {
+      d.strip.scrollLeft = d.start - x;
+      return;
+    }
     d.dy = d.mode === "remove" ? Math.max(0, y) : d.mode === "place" ? Math.min(0, y) : 0;
-    if (d.mode === "sort") d.target = Math.max(0, Math.min(cards.length - 1, d.origin + Math.round(d.dx / step)));
+    if (d.mode === "sort") {
+      const row = stack.current!;
+      if (row.scrollWidth > row.clientWidth) {
+        const box = row.getBoundingClientRect();
+        if (e.clientX < box.left + 36) row.scrollLeft -= 8;
+        else if (e.clientX > box.right - 36) row.scrollLeft += 8;
+      }
+      d.dx = x + row.scrollLeft - d.start;
+      d.target = Math.max(0, Math.min(cards.length - 1, d.origin + Math.round(d.dx / step)));
+    }
     move({ ...d });
   };
   const cancel = () => {
     held.current = undefined;
     move(undefined);
   };
-  const up = (e: PointerEvent<HTMLElement>, source?: Source) => {
+  const up = (e: PointerEvent<HTMLElement>, pick: () => void) => {
     dragTo(e);
     const d = held.current;
     if (d?.mode === "sort") moveCard(channel, d.key, d.target);
     if (d?.mode === "remove" && d.dy > 42) removeCard(channel, d.key);
-    if (source && d?.mode === "place" && d.dy < -28) place(source);
+    if (d?.mode === "place" && d.dy < -28) pick();
     cancel();
   };
   const canHide = !host && !isFar(channel) && canUseHost(me);
@@ -449,323 +470,307 @@ function Table({ channel, bottom }: { channel: string; bottom?: number }) {
     },
     { suppressTouchClick: true },
   );
-  const gesture = (c: Card, index: number, source?: Source) => ({
-    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => down(e, c.key, index),
+  const gesture = (key: string, index: number, pick: () => void) => ({
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => down(e, key, index),
     onPointerMove: dragTo,
     onPointerCancel: cancel,
-    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => up(e, source),
+    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => up(e, pick),
     onClick: (e: React.MouseEvent) => {
       if (e.detail && swiped.current) {
         swiped.current = false;
         return;
       }
-      if (source) place(source);
-      else focus(selected === c.key ? "" : c.key);
+      pick();
     },
   });
   if (hidden) return null;
 
-  // Expand the scrollport upward only while dragging, leaving its track in place.
   const lift = drag?.mode === "place" ? -drag.dy : 0;
-  const faceSize = compact ? "size-8" : small ? "size-[42px]" : "size-[54px]";
   const dock = "calc(var(--phone-dock-bottom,0px) + var(--phone-dock-h,70px))";
-  return (
-    <div ref={el} data-hand-mode="compose" className="absolute inset-x-0 top-12 z-1 flex overflow-hidden text-ink" style={{ bottom: bottom ? `max(${bottom}px, ${dock})` : dock }}>
-      <div className="no-bar flex min-w-0 flex-1 flex-col justify-center-safe overflow-y-auto" style={{ paddingTop: small ? 4 : 12 }}>
-        {!cards.length && !compact && (
-          <div className="mb-5 text-center text-xl font-medium tracking-tight text-ink-3 sm:text-2xl">
-            <b className="text-ink">I</b>nvite any harness, <b className="text-ink">r</b>un anywhere.
-          </div>
-        )}
-        {cards.length > 0 && (
-          <div
-            ref={stack}
-            data-placed=""
-            className="no-bar relative isolate min-h-0 shrink-0 overflow-x-auto overscroll-contain"
-            style={{ height: compact ? 150 : small ? 197 : 232 }}
-          >
-            <div className="relative mx-auto h-full" style={{ width: span }}>
-              {cards.map((c, i) => {
-                const active = selected === c.key,
-                  d = drag?.key === c.key ? drag : undefined;
-                let slot = i;
-                if (drag?.mode === "sort") {
-                  if (i > drag.origin && i <= drag.target) slot--;
-                  if (i < drag.origin && i >= drag.target) slot++;
+  // Text and controls stop short of the part under the next card (at most 14% of the width).
+  const inset = small ? "pt-3 pl-2.5 pr-[21px]" : "pt-5 pl-3.5 pr-[30px]";
+  const line = small ? "text-[10px] leading-3" : "text-[11.5px] leading-4";
+  const modelCards = () => [
+    ...display.map((s) => {
+      const c = { ...s, body: { ...s.body, ...overrides[s.key] } };
+      const preset = c.body.preset || c.choices?.presets?.default || "";
+      const app = c.body.node ? apps?.apps.find((a) => a.id === c.body.node) : undefined;
+      const keysFor = (p: string) => startKeys(c.choices?.attached, "effort", lang, c.body.attach ?? "", p, (id) => id);
+      const { keys } = keysFor(preset);
+      const set = (part: Partial<NewMember>) => override((prev) => ({ ...prev, [c.key]: { ...prev[c.key], ...part } }));
+      const { featKey } = featKeys(keys, () => set({ attach: nextPick(keys) }));
+      const count = cards.filter((p) => p.agent === c.agent && p.body.node === c.body.node && p.body.model === c.body.model).length;
+      const level = c.body.effort ?? "";
+      return (
+        <div
+          key={c.key}
+          data-model-source=""
+          {...(canHide ? press : {})}
+          onContextMenu={
+            canHide
+              ? (e) => {
+                  if (press.onContextMenu(e)) return;
+                  e.preventDefault();
+                  openMenu(c, { x: e.clientX, y: e.clientY });
                 }
-                const template = findCard(templates, c.body.template, c.body.templateNode);
-                const avatar = findCard(appearances, c.body.appearance, c.body.appearanceNode)?.avatar;
-                const nick = c.body.nick || c.body.previewNick;
-                const color = handColor(c);
-                const folded = step < width - 8 && i !== topIndex && !d;
-                const edge = i < topIndex ? "left" : "right";
+              : undefined
+          }
+          className={cn(paper, inset)}
+          style={drag?.key === c.key ? { transform: `translateY(${drag.dy}px)` } : undefined}
+        >
+          <button
+            type="button"
+            aria-label={`${c.name} · ${c.nodeName}`}
+            data-card-pick=""
+            {...gesture(c.key, -1, () => place(c))}
+            className="absolute inset-0 touch-pan-x rounded-2xl outline-none"
+          />
+          <CardTop
+            small={small}
+            title={c.name}
+            tint={cardTint(BRAND[c.agent] ?? 220)}
+            avatar={c.avatar}
+            mark={<Logo agent={c.agent} size={small ? 22 : 32} />}
+            count={count}
+          >
+            {c.choices?.presets?.presets && c.choices.presets.presets.length > 1 ? (
+              <Choose
+                compact
+                align="start"
+                prefix={<Logo agent={c.agent} size={small ? 10 : 12} />}
+                className={cn("relative -ml-1 h-5! max-w-full! shrink-0 gap-0.5! pr-0! text-ink-2", small && "text-[10px]!")}
+                label={t("composer.preset")}
+                value={preset}
+                onChange={(v) => set({ preset: v, ...(!keysFor(v).fits ? { attach: undefined } : {}) })}
+                options={c.choices.presets.presets.map((x) => ({ value: x.id, label: presetName(x.id, x) }))}
+              />
+            ) : (
+              <span className={cn("pointer-events-none relative mt-1 flex w-full shrink-0 items-center gap-1 text-ink-2", line)}>
+                <Logo agent={c.agent} size={small ? 10 : 12} />
+                <span className="truncate">{agentName(c.agent)}</span>
+              </span>
+            )}
+          </CardTop>
+          <div className={cn("pointer-events-none absolute flex flex-col", small ? "right-[21px] bottom-1 left-2.5" : "right-[30px] bottom-2 left-3.5")}>
+            <div className={cn("flex min-w-0 items-center justify-between text-ink-2 [&_button]:pointer-events-auto [&_button]:size-6!", small ? "h-6" : "h-7")}>
+              {(c.levels.length > 0 || level) && (
+                <CardEffortLine
+                  level={level}
+                  levels={c.levels}
+                  small={small}
+                  className={line}
+                  name={(v) => c.model?.effortNames?.[v] ?? levelName(v)}
+                  set={(effort) => {
+                    set({ effort });
+                    notePicked(qc, c.agent, c.model?.value ?? "", effort, c.choices);
+                  }}
+                />
+              )}
+              {featKey}
+            </div>
+            <AgentLocationRow channel={channel} app={app} card={{ dir: dirs[c.key], set: (dir) => setDirs((prev) => ({ ...prev, [c.key]: dir })), small }} />
+          </div>
+          <CardQuotaBars
+            agent={c.agent}
+            using={[c.body.model, c.model?.resolved, c.model?.name]}
+            local={!isFar(channel)}
+            node={c.body.node}
+            picked={false}
+            phone={small}
+          />
+        </div>
+      );
+    }),
+    <button
+      type="button"
+      key="add"
+      aria-label={t("channel.invite")}
+      {...gesture("add", -1, () => pressAdd(channel))}
+      className={cn(paper, "g-press touch-pan-x items-center! justify-center text-ink-3!")}
+    >
+      <Plus size={24} />
+    </button>,
+  ];
+
+  const options = library?.options.map(({ key, item, title, on, avatar, details, pick }) => {
+    const Icon = !item ? CircleSlash : view === "template" ? FileText : Palette;
+    return (
+      <button
+        type="button"
+        key={key}
+        aria-pressed={on}
+        aria-label={item ? `${title} · ${item.origin.name}` : title}
+        data-card-option={item?.id ?? ""}
+        data-source={item?.origin.source}
+        title={details || title}
+        {...gesture(key, -1, pick)}
+        style={drag?.key === key ? { transform: `translateY(${drag.dy}px)` } : undefined}
+        className={cn(paper, inset, "touch-pan-x", drag?.key !== key && "transition-transform duration-(--dur-2)", on && "-translate-y-2")}
+      >
+        <CardTop
+          small={small}
+          title={title}
+          tint={item ? cardTint(seedHue(key)) : "var(--ink-4)"}
+          mark={<Icon size={small ? 20 : 30} />}
+          avatar={avatar}
+          count={on ? 1 : 0}
+        >
+          {details && (
+            <span className={cn("mt-1 line-clamp-2 w-full shrink-0 text-balance wrap-anywhere text-ink-2", line)}>
+              {view === "appearance" && <Folder size={12} className="mr-1 inline-block" />}
+              {details}
+            </span>
+          )}
+          {item && (
+            <span className={cn("mt-auto mb-3 flex w-full items-center gap-1 text-ink-3", line)}>
+              <NodeMark id={item.origin.source} name={item.origin.name} src={item.origin.info?.face} />
+              <span className="truncate">{item.origin.name}</span>
+            </span>
+          )}
+        </CardTop>
+      </button>
+    );
+  });
+
+  const controls = (
+    <>
+      <button
+        type="button"
+        aria-label={t("settings.roles")}
+        className={tiny}
+        onPointerEnter={rolesBoardAhead}
+        onPointerDown={rolesBoardAhead}
+        onClick={() => openRoles()}
+      >
+        <Layers size={16} />
+      </button>
+      {library ? (
+        <>
+          <button type="button" aria-label={t("composer.model")} className={tab} onClick={() => focus("")}>
+            <ArrowLeft size={14} />
+            {t("composer.model")}
+          </button>
+          {[templateList, appearanceList].map((list) => (
+            <button type="button" key={list.kind} className={tab} aria-pressed={view === list.kind} onClick={() => setView(list.kind)}>
+              {list.label}
+            </button>
+          ))}
+          {library.filters}
+        </>
+      ) : host ? (
+        <>
+          <button
+            type="button"
+            aria-label={t("cards.back")}
+            className={tiny}
+            onClick={() => {
+              setNode("*");
+              setKind(undefined);
+            }}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span className="shrink-0 font-medium">{host.name}</span>
+          {host.kinds.map((k) => (
+            <button type="button" key={k} className={tab} aria-pressed={kind === k} onClick={() => setKind(kind === k ? undefined : k)}>
+              <Logo agent={k} size={15} />
+              {agentName(k)}
+            </button>
+          ))}
+        </>
+      ) : (
+        hosts.map((x) => (
+          <button type="button" key={x.id} className={cn(tab, "gap-1.5 bg-paper px-3 shadow-sm ring-1 ring-edge")} onClick={() => setNode(x.id)}>
+            <NodeMark id={x.id} name={x.name} src={x.id ? apps?.apps.find((a) => a.id === x.id)?.avatar : undefined} />
+            {x.name}
+          </button>
+        ))
+      )}
+    </>
+  );
+
+  const slot = (i: number) => {
+    if (drag?.mode === "sort") {
+      if (i === drag.origin) return drag.target;
+      if (i > drag.origin && i <= drag.target) return i - 1;
+      if (i < drag.origin && i >= drag.target) return i + 1;
+    }
+    return i;
+  };
+  const left = (i: number, full: number) => i * step + (i > full ? width + gap - step : 0);
+  return (
+    <div
+      ref={el}
+      data-hand-mode="compose"
+      className="absolute inset-x-0 top-12 z-1 flex overflow-hidden text-ink"
+      style={{ bottom: bottom ? `max(${bottom}px, ${dock})` : dock }}
+    >
+      <div className="no-bar flex min-w-0 flex-1 flex-col justify-center-safe overflow-y-auto">
+        <div
+          ref={stack}
+          data-placed=""
+          className="no-bar relative isolate flex shrink-0 items-center overflow-x-auto overflow-y-hidden overscroll-x-contain"
+          style={{ height: !cards.length && compact ? 0 : stackHeight }}
+        >
+          {cards.length ? (
+            <div className="relative mx-auto h-full shrink-0" style={{ width: span + 28 }}>
+              {cards.map((c, i) => {
+                const active = c === current;
+                const d = drag?.key === c.key ? drag : undefined;
+                const folded = folding && c !== main;
+                const x = d ? left(i, leading) + d.dx : left(slot(i), slot(leading));
                 return (
                   <div
-                    ref={active ? picked : undefined}
                     key={c.key}
                     data-placed-card={c.key}
-                    className={cn(
-                      paper,
-                      "absolute top-4 bottom-4 justify-between overflow-hidden",
-                      !d && "transition-transform duration-200",
-                      active && "ring-2 ring-ink",
-                    )}
+                    className={cn("absolute top-1/2 left-3.5 -translate-y-1/2", small ? "h-[100px]" : "h-24", !d && "transition-transform duration-(--dur-2)")}
                     style={{
-                      width,
-                      transform: `translate3d(${slot * step + (d?.dx ?? 0)}px,${(d?.dy ?? 0) - (active ? 6 : 0)}px,0)`,
-                      zIndex: d ? cards.length + 1 : cards.length - Math.abs(i - topIndex),
+                      width: folded ? step - gap : width,
+                      transform: `translate3d(${x}px,${(d?.dy ?? 0) - (active ? 5 : 0)}px,0)`,
+                      zIndex: d ? 2 : active ? 1 : undefined,
                       opacity: d?.mode === "remove" ? Math.max(0.18, 1 - d.dy / 88) : 1,
                     }}
                   >
-                    <button
-                      type="button"
-                      data-agent-pick=""
-                      aria-label={handName(c)}
-                      aria-pressed={active}
-                      {...gesture(c, i)}
-                      className="relative flex min-h-0 w-full flex-1 touch-none flex-col items-center justify-center gap-1 px-2 select-none"
+                    <HandMember
+                      channel={channel}
+                      card={c}
+                      cards={cards}
+                      folded={folded}
+                      template={findCard(templates, c.body.template, c.body.templateNode)}
+                      appearance={findCard(appearances, c.body.appearance, c.body.appearanceNode)}
+                      active={active ? view : undefined}
+                      open={(tab) => openLibrary(c.key, tab)}
                     >
-                      <span
-                        className={cn("absolute inset-x-0 top-0", folded ? "h-[35%]" : "h-[48%]")}
-                        style={{ background: color ? colorVar(color) : cardTint(BRAND[c.agent] ?? 240), opacity: active ? 0.42 : color ? 0.22 : 0.17 }}
+                      <button
+                        type="button"
+                        data-agent-pick=""
+                        aria-label={handName(c)}
+                        aria-pressed={active}
+                        {...gesture(c.key, i, () => {
+                          if (folded && !current) setFront(c.key);
+                          else openLibrary(c.key, current ? view : "template");
+                        })}
+                        className={cn("absolute inset-0 rounded-2xl outline-none", folded ? "touch-pan-x" : "touch-none")}
                       />
-                      {folded ? (
-                        <span className="absolute inset-y-0 flex flex-col items-center" style={{ [edge]: 0, width: step }}>
-                          <span className="grid h-[35%] shrink-0 place-items-end pb-1">{cardFace(c, "size-8", avatar)}</span>
-                          <span className="flex min-h-0 gap-0.5 pt-1.5 pb-2 text-start">
-                            {nick && <b className="truncate text-xs leading-4 font-semibold [writing-mode:vertical-rl]">{nick}</b>}
-                            <span className={cn("truncate [writing-mode:vertical-rl]", nick ? "text-[10px] leading-3 text-ink-3" : "text-xs font-semibold")}>
-                              {c.name.replace(/^Claude\s+/i, "")}
-                            </span>
-                          </span>
-                        </span>
-                      ) : (
-                        <>
-                          {cardFace(c, faceSize, avatar)}
-                          <span className="relative block max-w-full truncate text-xs text-ink-2">{c.name}</span>
-                          {template && (
-                            <b className="max-w-full truncate text-xs" title={template.persona}>
-                              {template.name}
-                            </b>
-                          )}
-                        </>
-                      )}
-                    </button>
-                    {!folded && (
-                      <>
-                        <button
-                          data-tool=""
-                          type="button"
-                          className={cn(tiny, "absolute top-1 left-1")}
-                          aria-label={t("cards.remove")}
-                          onClick={() => removeCard(channel, c.key)}
-                        >
-                          <Minus size={14} />
-                        </button>
-                        <HandColor channel={channel} card={c} cards={cards} />
-                        <div className="flex w-full shrink-0 items-center justify-center px-2 pb-1">
-                          {editing === c.key ? (
-                            <input
-                              autoFocus
-                              aria-label={t("local.name")}
-                              placeholder={c.body.previewNick || t("cards.autoName")}
-                              defaultValue={c.body.nick ?? ""}
-                              className="min-w-0 flex-1 border-b border-ink text-center text-sm outline-none"
-                              onBlur={(e) => {
-                                const v = e.target.value.trim();
-                                if (!v || validNick(v)) setHandNick(channel, c.key, v);
-                                else toast(t("channel.nickBad"), { error: true });
-                                edit("");
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") e.currentTarget.blur();
-                                if (e.key === "Escape") {
-                                  e.currentTarget.value = c.body.nick ?? "";
-                                  e.currentTarget.blur();
-                                }
-                                e.stopPropagation();
-                              }}
-                            />
-                          ) : (
-                            <div className="relative flex h-6 min-w-0 max-w-full items-center justify-center px-5">
-                              <button
-                                type="button"
-                                className={cn("h-6 min-w-0 truncate", nick ? "text-sm font-semibold" : "text-xs text-ink-3")}
-                                title={t("hand.rename")}
-                                onClick={() => edit(c.key)}
-                              >
-                                {nick ? (
-                                  <Marked color={color} inline>
-                                    {nick}
-                                  </Marked>
-                                ) : (
-                                  t("cards.autoName")
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                className={cn(tiny, "absolute right-0 size-5")}
-                                title={t("hand.reroll")}
-                                aria-label={t("hand.reroll")}
-                                onClick={() => enqueueNamePreview(channel, c.key, true)}
-                              >
-                                <RefreshCw size={12} />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                        <Strength card={c} set={(effort) => update(c, { effort })} />
-                      </>
-                    )}
+                    </HandMember>
                   </div>
                 );
               })}
             </div>
-          </div>
-        )}
-        <div
-          ref={strip}
-          data-model-strip=""
-          onScroll={(e) => scrollTo(e.currentTarget.scrollLeft)}
-          onWheel={(e) => {
-            const a = e.currentTarget;
-            if (a.scrollWidth > a.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) a.scrollLeft += e.deltaY;
-          }}
-          className="no-bar relative isolate min-h-0 shrink-0 overflow-x-auto overscroll-contain"
-          style={{ height: (compact ? 155 : small ? 205 : 255) + lift, paddingTop: lift, marginTop: -lift, zIndex: lift ? 1 : undefined }}
-        >
-          <div className="relative h-full" style={{ width: fan.track }}>
-            {display.map((s, i) => {
-              const c = { ...s, body: { ...s.body, ...overrides[s.key] } };
-              const slot = fan.slot(i, scroll);
-              const preset = c.body.preset || c.choices?.presets?.default || "";
-              const app = c.body.node ? apps?.apps.find((a) => a.id === c.body.node) : undefined;
-              const keysFor = (p: string) => startKeys(c.choices?.attached, "effort", lang, c.body.attach ?? "", p, (id) => id);
-              const { keys } = keysFor(preset);
-              const { featKey } = featKeys(keys, () => set({ attach: nextPick(keys) }));
-              const dy = drag?.key === c.key ? drag.dy : 0;
-              const set = (part: Partial<NewMember>) => override((prev) => ({ ...prev, [c.key]: { ...prev[c.key], ...part } }));
-              return (
-                <div
-                  key={c.key}
-                  data-model-source=""
-                  {...(canHide ? press : {})}
-                  onContextMenu={
-                    canHide
-                      ? (e) => {
-                          if (press.onContextMenu(e)) return;
-                          e.preventDefault();
-                          openMenu(c, { x: e.clientX, y: e.clientY });
-                        }
-                      : undefined
-                  }
-                  className={cn(paper, "absolute top-3 bottom-7 justify-between", dy ? "z-30" : "transition-transform hover:z-20")}
-                  style={{ width, transform: `translate3d(${slot.x}px,${slot.y + dy}px,0) rotate(${slot.r}deg)` }}
-                >
-                  <button
-                    type="button"
-                    aria-label={`${c.name} · ${c.nodeName}`}
-                    data-card-pick=""
-                    {...gesture(c, -1, c)}
-                    className="relative flex min-h-0 w-full flex-1 touch-pan-x flex-col items-center justify-center gap-1 overflow-hidden rounded-t-2xl px-2 select-none"
-                  >
-                    <span className="absolute inset-x-0 top-0 h-[35%]" style={{ background: cardTint(BRAND[c.agent] ?? 220), opacity: 0.23 }} />
-                    {cardFace(c, faceSize)}
-                    <b className="relative max-w-full truncate text-sm">{c.name}</b>
-                  </button>
-                  {!compact && (
-                    <AgentLocationRow channel={channel} app={app} card={{ dir: dirs[c.key], set: (dir) => setDirs((prev) => ({ ...prev, [c.key]: dir })) }} />
-                  )}
-                  {!compact && c.choices?.presets?.presets?.length && c.choices.presets.presets.length > 1 ? (
-                    <Choose
-                      compact
-                      className="max-w-[90%]"
-                      label={t("composer.preset")}
-                      value={preset}
-                      onChange={(v) => set({ preset: v, ...(!keysFor(v).fits ? { attach: undefined } : {}) })}
-                      options={c.choices.presets.presets.map((x) => ({ value: x.id, label: presetName(x.id, x) }))}
-                    />
-                  ) : null}
-                  <div className="flex w-full min-w-0 items-center justify-center">
-                    <Strength
-                      card={c}
-                      set={(effort) => {
-                        set({ effort });
-                        notePicked(qc, c.agent, c.model?.value ?? "", effort, c.choices);
-                      }}
-                    />
-                    {featKey}
-                  </div>
-                  <CardQuotaBars
-                    agent={c.agent}
-                    using={[c.body.model, c.model?.resolved, c.model?.name]}
-                    local={!isFar(channel)}
-                    node={c.body.node}
-                    picked={false}
-                    phone={small}
-                  />
-                </div>
-              );
-            })}
-            <button
-              type="button"
-              aria-label={t("channel.invite")}
-              onClick={() => pressAdd(channel)}
-              className={cn(paper, "g-press absolute top-3 bottom-7 justify-center text-ink-3")}
-              style={{
-                width,
-                transform: `translate3d(${fan.slot(display.length, scroll).x}px,${fan.slot(display.length, scroll).y}px,0) rotate(${fan.slot(display.length, scroll).r}deg)`,
-              }}
-            >
-              <Plus size={24} />
-            </button>
-          </div>
+          ) : !compact ? (
+            <div className="mx-auto px-3 text-center font-medium tracking-tight text-ink/35" style={{ fontSize: Math.max(16, Math.min(28, w / (small ? 21 : 40))) }}>
+              <b className="text-ink">I</b>nvite any harness, <b className="text-ink">r</b>un anywhere.
+            </div>
+          ) : null}
         </div>
-        <div className="no-bar mx-auto flex max-w-full shrink-0 items-center gap-1 overflow-x-auto px-3 pb-1 text-xs">
-          <button type="button" aria-label={t("settings.roles")} className={tiny} onClick={() => openRoles()}>
-            <Layers size={16} />
-          </button>
-          {host ? (
-            <>
-              <button
-                type="button"
-                aria-label={t("cards.back")}
-                className={tiny}
-                onClick={() => {
-                  setNode("*");
-                  setKind(undefined);
-                }}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <span className="shrink-0 font-medium">{host.name}</span>
-              {host.kinds.map((k) => (
-                <button
-                  type="button"
-                  key={k}
-                  className={cn(tiny, "rounded-lg", kind === k && "g-picked text-ink")}
-                  aria-label={agentName(k)}
-                  aria-pressed={kind === k}
-                  onClick={() => setKind(kind === k ? undefined : k)}
-                >
-                  <Logo agent={k} size={15} />
-                </button>
-              ))}
-            </>
-          ) : (
-            hosts.map((x) => (
-              <button
-                type="button"
-                key={x.id}
-                className="g-press flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-ink-2 ring-1 ring-inset ring-edge hover:g-picked hover:text-ink"
-                onClick={() => setNode(x.id)}
-              >
-                {x.name}
-                <ChevronRight size={12} />
-              </button>
-            ))
-          )}
-        </div>
+        <HandFan
+          page={library?.page ?? JSON.stringify(["models", node, kind])}
+          size={size}
+          lift={lift}
+          raised={lift ? drag?.key : undefined}
+          cards={options ?? modelCards()}
+          controls={controls}
+        />
       </div>
       {menuCard && (
         <Menu.Root open={!!menuAt} onOpenChange={(open) => !open && setMenuAt(null)}>
@@ -775,38 +780,6 @@ function Table({ channel, bottom }: { channel: string; bottom?: number }) {
             </Menu.Positioner>
           </MenuPortal>
         </Menu.Root>
-      )}
-      {current && (
-        <>
-          {!panel && <button type="button" aria-label={t("cards.close")} className="absolute inset-0 z-50 bg-black/15" onClick={() => focus("")} />}
-          <aside
-            data-agent-drawer=""
-            className={cn("g-slide flex min-h-0 flex-col gap-1 border-l border-edge bg-paper py-3 shadow-lg", !panel && "absolute inset-y-0 right-0 z-51")}
-            style={{ width: panel ? drawerW : Math.min(w * 0.86, 350) }}
-          >
-            <header className="flex shrink-0 items-center gap-2 px-3 text-sm">
-              <b className="min-w-0 flex-1 truncate">
-                <Marked key={current.key} color={handColor(current)} inline>
-                  {handName(current)}
-                </Marked>
-              </b>
-              <button aria-label={t("cards.close")} type="button" className={tiny} onClick={() => focus("")}>
-                <PanelRightClose size={16} />
-              </button>
-            </header>
-            <CardChoices
-              hand
-              channel={channel}
-              value={{
-                template: current.body.template,
-                templateNode: current.body.templateNode,
-                appearance: current.body.appearance,
-                appearanceNode: current.body.appearanceNode,
-              }}
-              change={(sel) => update(current, sel)}
-            />
-          </aside>
-        </>
       )}
     </div>
   );

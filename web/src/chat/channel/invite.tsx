@@ -260,7 +260,7 @@ export function AgentLocationRow({
   channel: string;
   app?: App;
   done?: () => void;
-  card?: { dir?: PickedDir; set: (dir: PickedDir) => void };
+  card?: { dir?: PickedDir; set: (dir: PickedDir) => void; small: boolean };
 }) {
   useLang();
   const appsData = useApps().data;
@@ -309,14 +309,16 @@ export function AgentLocationRow({
       },
     });
   };
+  const handRow = card && cn("flex h-6 w-full min-w-0 items-center gap-1 rounded-md text-left text-ink-3", card.small ? "text-[10px]" : "text-[11.5px]");
+  const folder = <Folder size={card?.small ? 10 : card ? 12 : 13} className="shrink-0" aria-hidden />;
   if (!canPick) {
     return (
       <div
         data-invite-dir=""
         title={fullLocation}
-        className="flex min-w-0 max-w-full items-center gap-1.5 px-2.5 py-1 text-left text-xs text-ink-3 select-none"
+        className={handRow || "flex min-w-0 max-w-full items-center gap-1.5 px-2.5 py-1 text-left text-xs text-ink-3 select-none"}
       >
-        <Folder size={13} className="shrink-0" aria-hidden />
+        {folder}
         <span dir="auto" className="min-w-0 flex-1 truncate">
           {locationText}
         </span>
@@ -330,9 +332,9 @@ export function AgentLocationRow({
       aria-label={`${t("group.cwd")} · ${locationText}`}
       title={`${t("group.cwd")} · ${fullLocation}`}
       onClick={openPicker}
-      className="g-press flex min-h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left text-xs text-ink-3 outline-none hover:g-picked hover:text-ink pointer-coarse:min-h-9"
+      className={cn("g-press pointer-events-auto outline-none hover:g-picked hover:text-ink", handRow || "flex min-h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left text-xs text-ink-3 pointer-coarse:min-h-9")}
     >
-      <Folder size={13} className="shrink-0" aria-hidden />
+      {folder}
       <span dir="auto" className="min-w-0 flex-1 truncate">
         {locationText}
       </span>

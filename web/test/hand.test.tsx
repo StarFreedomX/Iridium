@@ -48,6 +48,10 @@ async function mountHand(fetchPreview: (url: URL, signal?: AbortSignal | null) =
     },
   );
   const el = (selector: string, index = 0) => host.querySelectorAll<HTMLElement>(selector)[index]!;
+  const effort = async (index: number) => {
+    await act(async () => el(`[data-placed-card] [aria-label="${t("composer.effort")}"]`).click());
+    await act(async () => document.querySelectorAll<HTMLElement>('[role="option"]')[index]!.click());
+  };
   const slide = (selector: string, key: string) =>
     act(() => {
       el(selector + ' [role="slider"]').dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
@@ -79,7 +83,7 @@ async function mountHand(fetchPreview: (url: URL, signal?: AbortSignal | null) =
   );
   const rename = (index: number, nick: string) => {
     act(() => el(`[data-placed-card] button[title="${t("hand.rename")}"]`, index).click());
-    const name = el("[data-placed-card] input") as HTMLInputElement;
+    const name = el(`[data-placed-card] input[aria-label="${t("local.name")}"]`) as HTMLInputElement;
     act(() => {
       name.value = nick;
       name.blur();
@@ -92,21 +96,42 @@ async function mountHand(fetchPreview: (url: URL, signal?: AbortSignal | null) =
     });
     return membersOf("c1", cards);
   };
-  return { el, slide, swipe, rename, send, requests };
+  return { el, effort, slide, swipe, rename, send, requests };
 }
 
+test("a horizontal swipe keeps its axis through vertical drift and can change direction", async () => {
+  const { el } = await mountHand(async () => Response.json({}));
+  const strip = el("[data-model-strip]");
+  Object.defineProperties(strip, { clientWidth: { value: 400 }, scrollWidth: { value: 1100 } });
+  strip.scrollLeft = 250;
+  const wheel = (deltaX: number, deltaY: number, ctrlKey = false) => {
+    const event = new WheelEvent("wheel", { deltaX, deltaY, bubbles: true, cancelable: true });
+    Object.defineProperty(event, "ctrlKey", { value: ctrlKey });
+    strip.dispatchEvent(event);
+    return strip.scrollLeft;
+  };
+  expect(wheel(0, 20)).toBe(270);
+  expect(wheel(6, -5)).toBe(276);
+  expect(wheel(0, -3)).toBe(276);
+  expect(wheel(3, -7)).toBe(279);
+  expect(wheel(-4, 2)).toBe(275);
+  expect(wheel(3, 0, true)).toBe(275);
+});
+
 test("copies of a model keep independent edits when the peer has no preview endpoints", async () => {
-  const { el, slide, swipe, rename, send, requests } = await mountHand(async () => new Response("{}", { status: 404 }));
+  const { el, effort, slide, swipe, rename, send, requests } = await mountHand(async () => new Response("{}", { status: 404 }));
   slide("[data-model-source]", "End");
   await act(async () => el("[data-card-pick]").click());
-  slide("[data-placed-card]", "Home");
+  await effort(0);
   rename(0, "Mina");
   act(() => el("[data-agent-pick]").click());
   act(() => el('[data-card-option="t"][data-source="prompt"]').click());
+  act(() => el(`[data-placed-card] [aria-label="${t("role.decor")}"][aria-pressed]`).click());
   act(() => el('[data-card-option="a"][data-source="looks"]').click());
   expect(el("[data-placed-card]").textContent).toContain("Remote review");
   expect(el("[data-placed-card] img").getAttribute("src")).toBe("/remote.png");
   expect(el('[data-card-option="a"][data-source=""]').getAttribute("aria-pressed")).toBe("false");
+  act(() => el(`[aria-label="${t("composer.model")}"]`).click());
   swipe(el("[data-card-pick]"), 0, -80);
   swipe(el("[data-agent-pick]"), 200, 0);
   act(() => el("[data-card-pick]").click());
@@ -155,7 +180,7 @@ test.each(["visible", "pending", "immediate send"])("a typed name takes priority
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const { el, slide, rename, send } = await mountHand(async (url) => {
+  const { el, effort, rename, send } = await mountHand(async (url) => {
     if (url.pathname.endsWith("color-preview")) return Response.json({ color: url.searchParams.has("used") ? "#dd8267" : "#449c89" });
     const excluded = url.searchParams.get("exclude")?.toLowerCase().split(",") ?? [];
     if (state === "pending" && !excluded.length) await pending;
@@ -166,7 +191,7 @@ test.each(["visible", "pending", "immediate send"])("a typed name takes priority
     el("[data-card-pick]").click();
   });
   if (state !== "pending") expect(el("[data-placed-card]").textContent).toContain("Haruka");
-  slide("[data-placed-card]", "End");
+  await effort(1);
   rename(1, "HARUKA");
   expect(el("[data-placed-card]").textContent).not.toContain("Haruka");
   if (state !== "immediate send") await act(async () => release());

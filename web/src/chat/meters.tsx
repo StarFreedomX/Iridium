@@ -665,7 +665,7 @@ export function CardQuotaBars({ agent, using, local, node, picked, phone }: { ag
       data-card-quota-slot=""
       className={cn(
         "pointer-events-none absolute flex items-end justify-end",
-        phone ? "inset-x-3 top-3" : "inset-x-4 top-4",
+        phone ? "right-5 bottom-[69%] left-14" : "right-[30px] bottom-[70%] left-[84px]",
       )}
     >
       {!windows.length ? (

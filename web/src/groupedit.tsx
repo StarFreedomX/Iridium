@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { api } from "./api/client";
 import type { Color } from "./api/types.gen";
 import { Frame } from "./chat/channel/edit";
-import { wheelArc } from "./chat/channel/hand";
+import { wheelArc } from "./chat/channel/handfan";
 import { COLORS, colorName, colorVar } from "./colors";
 import { useApps } from "./data";
 import { DirectoryRow, splitDirKey } from "./directory";
