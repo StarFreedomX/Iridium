@@ -9,7 +9,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { Activity, Bot, ChevronLeft, ChevronRight, CircleOff, CirclePlay, Clock, LoaderCircle, MessageSquare, PencilLine, Play, Plus, SquareSlash, Trash2 } from "lucide-react";
+import { Activity, Bot, ChevronRight, CircleOff, CirclePlay, Clock, LoaderCircle, MessageSquare, PencilLine, Play, Plus, SquareSlash, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api, ApiError } from "../../api/client";
 import type { Agent, Color, NewScript, Script, ScriptBy, ScriptRun, Trigger } from "../../api/types.gen";
@@ -88,7 +88,7 @@ export function ScriptPop({ channel, anchor, page, done, still, align }: { chann
   const x = page ?? last.current;
   return (
     <Popover.Root open={!!page} onOpenChange={(o) => !o && done()}>
-      <PopSurface anchor={anchor.current} still={still} align={align} className={CARD_POP}>
+      <PopSurface anchor={anchor.current} still={still} fit align={align} className={CARD_POP}>
         {x && <ScriptPages key={JSON.stringify(x)} channel={channel} start={x} done={done} />}
       </PopSurface>
     </Popover.Root>
@@ -235,13 +235,9 @@ function Card({ channel, name, runNow, dir, back, edit, done }: { channel: strin
   const w = triggerWords();
   const state = scriptState(x);
   return (
-    <div data-dir={dir} className="g-slide no-bar relative max-h-[min(calc(640px*var(--s)),var(--available-height))] overflow-y-auto">
-      {back && (
-        <IconKey label={t("nav.back")} onClick={back} tipSide="bottom" className="absolute top-1.5 left-1.5 z-10 size-7 bg-paper/70 pointer-coarse:size-9">
-          <ChevronLeft size={16} />
-        </IconKey>
-      )}
+    <div data-dir={dir} className="g-slide no-bar max-h-[min(calc(640px*var(--s)),var(--available-height))] overflow-y-auto">
       <ProfileCard
+        back={back}
         face={<ScriptFace size={56} />}
         glow={false}
         name={x.name}
