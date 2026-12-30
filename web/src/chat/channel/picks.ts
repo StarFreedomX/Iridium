@@ -16,7 +16,7 @@ const sub = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 export const usePicks = (ch: string) => useSyncExternalStore(sub, () => currentPicks(ch));
 export const currentPicks = (ch: string): readonly Card[] => picks.get(ch) ?? NONE;
 
-/** The currently focused picked card key in channel ch (target of the drawer). */
+/** The agent card receiving template and appearance choices in this channel. */
 export const useFocusPick = (ch: string) => useSyncExternalStore(sub, () => focused.get(ch) ?? "");
 
 export function setFocusPick(ch: string, key: string) {

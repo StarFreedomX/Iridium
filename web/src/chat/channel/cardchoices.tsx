@@ -1,35 +1,38 @@
 // A template and an appearance each carry their own library address.
 import { Choose } from "../../choose";
-import { useState } from "react";
-import { Check, FileText, Folder, Palette, Server, Shuffle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronLeft, FileText, Folder, Palette, Server } from "lucide-react";
 import type { Template, Appearance, NewMember } from "../../api/types.gen";
-import { useChannelTemplates, useChannelAppearances, type ScopedCard } from "../../libraries";
+import type { ScopedCard } from "../../libraries";
 import { NodeBadge, NodeChip } from "../../nodebadge";
 import { allFolders, within } from "../../rolefolders";
 import { t } from "../../i18n";
 import { cn } from "../../ui";
 
-export type Selection = Pick<NewMember, "template" | "templateNode" | "appearance" | "appearanceNode" | "nick">;
+export type Selection = Pick<NewMember, "template" | "templateNode" | "appearance" | "appearanceNode">;
 type Item = ScopedCard<Template | Appearance>;
 
-function SelectionList({
+export function SingleCardChoice({
   kind,
   items,
-  hand,
   selected,
   source = "",
+  onBack,
   pick,
 }: {
   kind: "template" | "appearance";
   items: Item[];
-  hand: boolean;
   selected?: string;
   source?: string;
+  onBack: () => void;
   pick: (id?: string, node?: string) => void;
 }) {
   const [folder, setFolder] = useState("");
-  const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState("*");
+  const backRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    backRef.current?.focus({ preventScroll: true });
+  }, []);
   const nodes = new Map(items.map((x) => [x.origin.source, x.origin.name]));
   const node = nodes.has(filter) ? filter : "*";
   const filtered = node === "*" ? items : items.filter((x) => x.origin.source === node);
@@ -38,20 +41,14 @@ function SelectionList({
   const choices = filtered.filter((x) => within(x.folder ?? "", activeFolder));
   const template = kind === "template";
   const Icon = template ? FileText : Palette;
-  const tint = template ? "var(--wave-a, #608ad4)" : "var(--wave-b, #b676a0)";
   const label = t(template ? "role.roles" : "role.decors");
   const empty = t(template ? "invite.pickCard" : "invite.pickDecor");
-  const first = offset % Math.max(choices.length, 1);
   const option = (item?: Item) => {
     const on = selected === item?.id && (!item || source === item.origin.source);
     const avatar = item?.avatar;
     const title = item?.name ?? empty;
     const details = item && "persona" in item ? item.persona : item?.folder;
-    const face = avatar ? (
-      <img src={avatar} alt="" className={cn("shrink-0 rounded-full object-cover", hand ? "size-12 ring-2 ring-paper" : "size-6")} />
-    ) : (
-      <Icon size={hand ? 27 : 16} className="shrink-0" />
-    );
+    const face = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Icon size={15} className="shrink-0 text-ink-3" />;
     return (
       <button
         type="button"
@@ -62,36 +59,48 @@ function SelectionList({
         data-card-option={item?.id ?? ""}
         data-source={item?.origin.source}
         className={cn(
-          "g-press relative flex shrink-0 items-center gap-2 rounded-lg text-sm outline-none transition-[transform,background] focus-visible:ring-2 focus-visible:ring-ink/40",
-          hand
-            ? "h-full max-h-44 w-28 flex-col justify-center overflow-hidden bg-paper px-2 py-3 shadow-md ring-1 ring-edge"
-            : "min-h-8 w-full px-2 py-1 text-left hover:g-picked-in",
-          hand && on && "-translate-y-1.5",
-          !hand && on && "g-picked-in",
+          "g-press relative flex min-h-9 w-full shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none transition-[transform,background] hover:g-picked-in focus-visible:ring-2 focus-visible:ring-ink/40 pointer-coarse:min-h-10",
+          on && "g-picked-in",
         )}
       >
-        {hand && <span className="absolute inset-x-0 top-0 h-[30%]" style={{ background: tint, opacity: on ? 1 : 0.2 }} />}
-        {item && (
-          <span className={cn("relative grid place-items-center", hand ? "size-12 rounded-full bg-paper" : "size-6")}>
-            {face}
-            {hand && item.origin.info && <NodeBadge node={item.origin.info} size={14} />}
+        {item ? (
+          <span className="relative grid size-7 shrink-0 place-items-center">
+            <span className="grid size-full place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]">{face}</span>
+            {item.origin.info && <NodeBadge node={item.origin.info} size={11} />}
           </span>
+        ) : (
+          <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-face border border-dashed border-ink/20 text-ink-3" />
         )}
-        <span className="relative min-w-0 max-w-full">
-          <span className={cn("flex min-w-0 items-center gap-1 font-medium", hand && "justify-center")}>
-            <span className="truncate">{title}</span>
-            {!hand && item?.origin.info && <NodeChip node={item.origin.info} compact className="max-w-20" />}
+        <span className="relative min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-1 font-medium">
+            <span dir="auto" className="truncate">
+              {title}
+            </span>
+            {item?.origin.info && <NodeChip node={item.origin.info} compact className="max-w-20" />}
           </span>
-          {details && <span className={cn("block truncate text-xs text-ink-3", hand && "mt-1")}>{details}</span>}
+          {details && (
+            <span dir="auto" className="block truncate text-xs text-ink-3">
+              {details}
+            </span>
+          )}
         </span>
-        {on && <Check size={15} strokeWidth={2.6} className={hand ? "absolute right-1 top-1 text-white" : "ml-auto shrink-0"} />}
+        {on && <Check size={15} strokeWidth={2.6} className="ml-auto shrink-0 text-ink" />}
       </button>
     );
   };
   return (
-    <section data-library={kind} className={cn("flex min-h-0 min-w-0 flex-col", !template && "border-t border-edge")}>
-      <div className="flex shrink-0 items-center gap-2 px-2 py-1 text-xs text-ink-3">
-        <b className="mr-auto shrink-0 font-medium">{label}</b>
+    <section data-library={kind} className="flex min-h-0 min-w-0 flex-col">
+      <div className="flex shrink-0 items-center gap-2 pb-1 pr-1 text-xs text-ink-3">
+        <button
+          ref={backRef}
+          type="button"
+          aria-label={t("row.back")}
+          onClick={onBack}
+          className="g-press mr-auto flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-base text-ink-2 outline-none select-none hover:g-picked-in hover:text-ink focus-visible:g-picked-in pointer-coarse:h-9"
+        >
+          <ChevronLeft size={15} className="shrink-0" />
+          <span className="truncate">{label}</span>
+        </button>
         {nodes.size > 1 && (
           <Choose
             compact
@@ -102,7 +111,6 @@ function SelectionList({
             options={[{ value: "*", label: t("role.filterAll") }, ...Array.from(nodes, ([value, label]) => ({ value, label }))]}
             onChange={(v) => {
               setFilter(v);
-              setOffset(0);
               if (!items.some((x) => (v === "*" || x.origin.source === v) && within(x.folder ?? "", folder))) setFolder("");
             }}
           />
@@ -115,53 +123,14 @@ function SelectionList({
             label={label + " " + t("role.folder")}
             className="max-w-36"
             options={[{ value: "", label: t("role.filterAll") }, ...folders.map((f) => ({ value: f, label: f }))]}
-            onChange={(v) => {
-              setFolder(v);
-              setOffset(0);
-            }}
+            onChange={setFolder}
           />
         )}
-        {hand && choices.length > 3 && (
-          <button type="button" aria-label={t("cards.shuffle")} onClick={() => setOffset(offset + 3)}>
-            <Shuffle size={14} />
-          </button>
-        )}
       </div>
-      <div
-        className={cn(
-          "no-bar flex min-h-0 flex-1 overscroll-contain",
-          hand ? "items-center gap-3 overflow-x-auto px-3 pt-3 pb-4" : "flex-col gap-0.5 overflow-y-auto px-1",
-        )}
-      >
-        {!hand && option()}
-        {[...choices.slice(first), ...choices.slice(0, first)].map(option)}
-        {hand && !choices.length && <span className="m-auto text-sm text-ink-3">{empty}</span>}
+      <div className="no-bar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1">
+        {option()}
+        {choices.map(option)}
       </div>
     </section>
-  );
-}
-
-export function CardChoices({ channel, value, change, hand = false }: { channel: string; value: Selection; change: (s: Selection) => void; hand?: boolean }) {
-  const templates = useChannelTemplates(channel);
-  const appearances = useChannelAppearances(channel);
-  return (
-    <div className="grid min-h-0 flex-1 grid-rows-2" data-card-choices="">
-      <SelectionList
-        kind="template"
-        hand={hand}
-        items={templates}
-        selected={value.template}
-        source={value.templateNode}
-        pick={(template, templateNode) => change({ ...value, template, templateNode })}
-      />
-      <SelectionList
-        kind="appearance"
-        hand={hand}
-        items={appearances}
-        selected={value.appearance}
-        source={value.appearanceNode}
-        pick={(appearance, appearanceNode) => change({ ...value, appearance, appearanceNode })}
-      />
-    </div>
   );
 }

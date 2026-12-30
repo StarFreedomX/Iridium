@@ -360,9 +360,7 @@ describe("far channel + invite tabs", () => {
     await until(() => expect(claudeItem()).toBeTruthy());
     await act(async () => claudeItem()!.click());
     expect(addSpy).not.toHaveBeenCalled();
-    const next = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el=>el.textContent===t("cards.next"))!;
-    await act(async()=>next.click());
-    await until(()=>expect(rolesSpy).toHaveBeenCalled());
+    await until(() => expect(rolesSpy).toHaveBeenCalled());
     const invite = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === t("channel.invite"))!;
     await act(async () => invite.click());
     expect(addSpy).toHaveBeenCalledWith(FAR, expect.objectContaining({ node: "starfx", agent: "claude", greet: true }));
