@@ -12,6 +12,22 @@ import { cn } from "../../ui";
 export type Selection = Pick<NewMember, "template" | "templateNode" | "appearance" | "appearanceNode">;
 type Item = ScopedCard<Template | Appearance>;
 
+export function useCardFilter(items: Item[]) {
+  const [folder, setFolder] = useState("");
+  const [filter, setFilter] = useState("*");
+  const nodes = new Map(items.map((x) => [x.origin.source, x.origin.name]));
+  const node = nodes.has(filter) ? filter : "*";
+  const filtered = node === "*" ? items : items.filter((x) => x.origin.source === node);
+  const folders = allFolders(filtered);
+  const activeFolder = folders.includes(folder) ? folder : "";
+  const choices = filtered.filter((x) => within(x.folder ?? "", activeFolder));
+  const setNode = (next: string) => {
+    setFilter(next);
+    if (folder && !items.some((x) => (next === "*" || x.origin.source === next) && within(x.folder ?? "", folder))) setFolder("");
+  };
+  return { nodes, node, setNode, folders, folder: activeFolder, setFolder, choices };
+}
+
 export function SingleCardChoice({
   kind,
   items,
@@ -27,18 +43,11 @@ export function SingleCardChoice({
   onBack: () => void;
   pick: (id?: string, node?: string) => void;
 }) {
-  const [folder, setFolder] = useState("");
-  const [filter, setFilter] = useState("*");
+  const { nodes, node, setNode, folders, folder, setFolder, choices } = useCardFilter(items);
   const backRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     backRef.current?.focus({ preventScroll: true });
   }, []);
-  const nodes = new Map(items.map((x) => [x.origin.source, x.origin.name]));
-  const node = nodes.has(filter) ? filter : "*";
-  const filtered = node === "*" ? items : items.filter((x) => x.origin.source === node);
-  const folders = allFolders(filtered);
-  const activeFolder = folders.includes(folder) ? folder : "";
-  const choices = filtered.filter((x) => within(x.folder ?? "", activeFolder));
   const template = kind === "template";
   const Icon = template ? FileText : Palette;
   const label = t(template ? "role.roles" : "role.decors");
@@ -109,17 +118,14 @@ export function SingleCardChoice({
             value={node}
             className="max-w-28"
             options={[{ value: "*", label: t("role.filterAll") }, ...Array.from(nodes, ([value, label]) => ({ value, label }))]}
-            onChange={(v) => {
-              setFilter(v);
-              if (!items.some((x) => (v === "*" || x.origin.source === v) && within(x.folder ?? "", folder))) setFolder("");
-            }}
+            onChange={setNode}
           />
         )}
         {folders.length > 0 && (
           <Choose
             compact
             prefix={<Folder size={12} className="shrink-0" />}
-            value={activeFolder}
+            value={folder}
             label={label + " " + t("role.folder")}
             className="max-w-36"
             options={[{ value: "", label: t("role.filterAll") }, ...folders.map((f) => ({ value: f, label: f }))]}

@@ -25,7 +25,7 @@ import { agentsAt, canUseHost, manages, useAppsAt, useMe } from "../../data";
 import { isAgent } from "../../who";
 import { isFar } from "../../node";
 import { NodeBadge } from "../../nodebadge";
-import { allFolders, within } from "../../rolefolders";
+import { useCardFilter } from "./cardchoices";
 import { enqueueColorPreview, handColor, handColors, setHandColor } from "../../agentcolor";
 import { withHandNames, enqueueNamePreview, handName, setHandNick } from "../../namepreview";
 import { Marked, colorVar } from "../../marked";
@@ -188,7 +188,7 @@ export function deckOf(count: number, area: number, width: number, tight: boolea
   const offsetLeft = overflow ? sidePad : Math.round((area - span) / 2);
   const track = overflow ? span + sidePad * 2 : area;
   const slotX = (slot: number) => offsetLeft + relX(slot);
-  return { step, minStep, maxStep, sidePad, span, overflow, offsetLeft, track, slotX };
+  return { step, overflow, track, slotX };
 }
 
 /** Direct horizontal scroll on vertical mouse wheel or horizontal trackpad swipe, without React state. */
@@ -386,7 +386,7 @@ type Drag = {
   target: number;
 };
 type Flight = { cx: number; cy: number; deg: number };
-const tinyBase = "g-press grid size-6 shrink-0 place-items-center rounded-full";
+const tinyBase = "g-press grid shrink-0 place-items-center rounded-full pointer-coarse:size-6";
 const tiny = `${tinyBase} text-ink-3 hover:g-picked hover:text-ink`;
 let serial = 0;
 
@@ -492,23 +492,21 @@ function MoreCard({ small, cardW, cardH, channel, rolesOnly = false }: { small: 
       >
         <Plus size={small ? 34 : 52} strokeWidth={1.25} />
       </button>
-      {!isFar(channel) && (
-        <button
-          type="button"
-          aria-label={t("settings.roles")}
-          onPointerEnter={rolesBoardAhead}
-          onPointerDown={rolesBoardAhead}
-          onFocus={rolesBoardAhead}
-          onClick={() => openRoles()}
-          className={cn(
-            "g-press relative flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border-t border-edge px-2 text-ink-3 whitespace-nowrap outline-none hover:g-picked-in hover:text-ink",
-            small ? "h-9 text-[10.5px]" : "h-11 text-[12px]",
-          )}
-        >
-          <Layers size={small ? 12 : 13} className="shrink-0" />
-          <span className="truncate">{t("settings.roles")}</span>
-        </button>
-      )}
+      <button
+        type="button"
+        aria-label={t("settings.roles")}
+        onPointerEnter={rolesBoardAhead}
+        onPointerDown={rolesBoardAhead}
+        onFocus={rolesBoardAhead}
+        onClick={() => openRoles()}
+        className={cn(
+          "g-press relative flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border-t border-edge px-2 text-ink-3 whitespace-nowrap outline-none hover:g-picked-in hover:text-ink",
+          small ? "h-9 text-[10.5px]" : "h-11 text-[12px]",
+        )}
+      >
+        <Layers size={small ? 12 : 13} className="shrink-0" />
+        <span className="truncate">{t("settings.roles")}</span>
+      </button>
     </div>
   );
 }
@@ -573,8 +571,6 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
   const [node, setNode] = useState("*");
   const [kind, setKind] = useState<Agent>();
   const [craftTab, setCraftTab] = useState<"template" | "appearance">("template");
-  const [craftNode, setCraftNode] = useState("*");
-  const [craftFolder, setCraftFolder] = useState("");
   const [overrides, override] = useState<Record<string, Partial<NewMember>>>({});
   const [drag, move] = useState<Drag>();
   const held = useRef<Drag | undefined>(undefined);
@@ -601,17 +597,10 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
   const crafting = !!current;
   const currentTemplate = current ? findCard(templates, current.body.template, current.body.templateNode) : undefined;
   const currentAppearance = current ? findCard(appearances, current.body.appearance, current.body.appearanceNode) : undefined;
-  const craftAll: ScopedCard<Template | Appearance>[] = craftTab === "template" ? templates : appearances;
-  const craftNodes = new Map(craftAll.map((x) => [x.origin.source, x.origin.name]));
-  const activeCraftNode = craftNodes.has(craftNode) ? craftNode : "*";
-  const craftByNode = activeCraftNode === "*" ? craftAll : craftAll.filter((x) => x.origin.source === activeCraftNode);
-  const craftFolders = allFolders(craftByNode);
-  const activeCraftFolder = craftFolders.includes(craftFolder) ? craftFolder : "";
-  const craftItems = craftByNode.filter((x) => within(x.folder ?? "", activeCraftFolder));
+  const craft = useCardFilter(craftTab === "template" ? templates : appearances);
   const craftSlotKey = (item: ScopedCard<Template | Appearance>) => `craft:${craftTab}:${item.origin.source}:${item.id}`;
-  const craftTrail = crafting && !isFar(channel);
 
-  const orderedKeys = crafting ? [...craftItems.map(craftSlotKey), ...(craftTrail ? ["__roles__"] : [])] : [...display.map((c) => c.key), "__more__"];
+  const orderedKeys = crafting ? [...craft.choices.map(craftSlotKey), "__roles__"] : [...display.map((c) => c.key), "__more__"];
   const fan = fanOf(Math.max(1, orderedKeys.length), area, width);
 
   // Compute exact vertical room for the wheel arc + outer tilted corners so neither top crown nor bottom corners clip.
@@ -828,7 +817,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
     prevCountRef.current = cards.length;
   }, [cards, selected, activeIndex, activeSlot, deck, drag, width, cardH, placedY, baseTop, area, syncStackMask]);
 
-  const stripScope = crafting ? `craft:${craftTab}:${activeCraftNode}:${activeCraftFolder}` : `model:${node}:${kind ?? ""}`;
+  const stripScope = crafting ? `craft:${craftTab}:${craft.node}:${craft.folder}` : `model:${node}:${kind ?? ""}`;
   useLayoutEffect(() => {
     if (strip.current?.scrollTo) strip.current.scrollTo(0, 0);
   }, [stripScope]);
@@ -907,7 +896,6 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
   const down = (e: PointerEvent<HTMLElement>, key: string, index: number) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    swiped.current = false;
     held.current = {
       key,
       origin: index,
@@ -1038,7 +1026,16 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
       style={{ bottom: bottom ? `max(${bottom}px, ${dock})` : dock }}
     >
       <div className="no-bar relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto" style={{ height: maxDrillY }}>
-        <div ref={stageCanvas} onClick={dismissBackground} className="relative w-full" style={{ height: canvasH }}>
+        <div
+          ref={stageCanvas}
+          // Touch drags can end without a click. Never suppress a new press on empty space.
+          onPointerDownCapture={() => {
+            swiped.current = false;
+          }}
+          onClick={dismissBackground}
+          className="relative w-full"
+          style={{ height: canvasH }}
+        >
           {!compact && (
             <div
               aria-hidden={hasCards || undefined}
@@ -1125,21 +1122,21 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                               : "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))] group-hover/pc:bg-[color-mix(in_srgb,var(--tint)_36%,var(--paper))]",
                           )}
                         />
-                        <div className={cn("absolute z-10 flex items-center gap-0.5", small ? "top-1.5 right-1.5" : "top-2 right-2")}>
+                        <div className={cn("absolute z-10 flex items-center gap-0.5", tight ? "top-1.5 right-1.5" : "top-2 right-2")}>
                           <button
                             data-tool=""
                             type="button"
                             onPointerDown={(e) => e.stopPropagation()}
                             className={cn(
                               active ? `${tinyBase} text-[#fff] opacity-90 hover:bg-white/20` : `${tiny} opacity-70 group-hover/pc:opacity-100`,
-                              small ? "size-5.5" : "size-6",
+                              tight ? "size-5.5" : "size-6",
                             )}
                             aria-label={t("cards.remove")}
                             onClick={() => dismissPlaced(c)}
                           >
                             <Minus size={13} />
                           </button>
-                          <HandColor channel={channel} card={c} cards={cards} small={small} active={active} />
+                          <HandColor channel={channel} card={c} cards={cards} small={tight} active={active} />
                         </div>
 
                         <div
@@ -1159,7 +1156,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                         >
                           {cardFace(c, faceClass, logoPx, avatar)}
 
-                          <div className={cn("relative flex w-full min-w-0 items-center gap-0.5", small ? "mt-1.5" : "mt-2")}>
+                          <div className={cn("relative flex w-full min-w-0 items-center gap-0.5", tight ? "mt-1.5" : "mt-2")}>
                             {editing === c.key ? (
                               <input
                                 autoFocus
@@ -1170,7 +1167,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                                 onClick={(e) => e.stopPropagation()}
                                 className={cn(
                                   "g-field min-w-0 flex-1 rounded-md px-1.5 py-0.5 font-semibold outline-none",
-                                  small ? "text-[12px] leading-4" : "text-[13.5px] leading-5",
+                                  tight ? "text-[12px] leading-4" : "text-[13.5px] leading-5",
                                 )}
                                 onBlur={(e) => {
                                   const v = e.target.value.trim();
@@ -1203,8 +1200,8 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                                     "min-w-0 truncate rounded-md",
                                     active && "-mx-1 px-1 hover:g-picked",
                                     nick
-                                      ? cn("font-semibold", small ? "text-[12px] leading-4.5" : "text-[14px] leading-5")
-                                      : cn("text-ink-3", small ? "text-[11.5px] leading-4.5" : "text-[13px] leading-5"),
+                                      ? cn("font-semibold", tight ? "text-[12px] leading-4.5" : "text-[14px] leading-5")
+                                      : cn("text-ink-3", tight ? "text-[11.5px] leading-4.5" : "text-[13px] leading-5"),
                                   )}
                                 >
                                   {nick ? (
@@ -1215,11 +1212,11 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                                     t("cards.autoName")
                                   )}
                                 </span>
-                                <span className="ml-auto flex shrink-0 items-center">
+                                <span className={cn("ml-auto flex shrink-0 items-center", compact && "-mr-1")}>
                                   <button
                                     type="button"
                                     onPointerDown={(e) => e.stopPropagation()}
-                                    className={cn(tiny, "size-4.5 shrink-0 opacity-60 group-hover/pc:opacity-100")}
+                                    className={cn(tiny, "size-4.5 opacity-60 group-hover/pc:opacity-100")}
                                     title={t("hand.rename")}
                                     aria-label={t("hand.rename")}
                                     onClick={(e) => {
@@ -1232,7 +1229,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                                   <button
                                     type="button"
                                     onPointerDown={(e) => e.stopPropagation()}
-                                    className={cn(tiny, "size-4.5 shrink-0 opacity-60 group-hover/pc:opacity-100")}
+                                    className={cn(tiny, "size-4.5 opacity-60 group-hover/pc:opacity-100")}
                                     title={t("hand.reroll")}
                                     aria-label={t("hand.reroll")}
                                     onClick={(e) => {
@@ -1357,7 +1354,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
               <div key={crafting ? `craft:${craftTab}` : "models"} onClick={dismissBackground} className="g-fade relative h-full" style={{ width: fan.track }}>
                 {crafting ? (
                   <>
-                    {craftItems.map((item, i) => {
+                    {craft.choices.map((item, i) => {
                       const k = craftSlotKey(item);
                       const isTpl = craftTab === "template";
                       const Icon = isTpl ? FileText : Palette;
@@ -1372,7 +1369,12 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                         <div
                           key={k}
                           ref={(node) => setSlotRef(k, node)}
-                          style={{ position: "absolute", left: 0, bottom: foot, zIndex: lifting ? craftItems.length + 10 : on ? craftItems.length + 3 : i + 1 }}
+                          style={{
+                            position: "absolute",
+                            left: 0,
+                            bottom: foot,
+                            zIndex: lifting ? craft.choices.length + 10 : on ? craft.choices.length + 3 : i + 1,
+                          }}
                           className={WHEEL_SLOT}
                         >
                           <button
@@ -1476,20 +1478,13 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                         </div>
                       );
                     })}
-                    {craftTrail && (
-                      <div
-                        ref={(node) => setSlotRef("__roles__", node)}
-                        style={{ position: "absolute", left: 0, bottom: foot, zIndex: craftItems.length + 1 }}
-                        className={WHEEL_SLOT}
-                      >
-                        <MoreCard small={small} cardW={width} cardH={cardH} channel={channel} rolesOnly />
-                      </div>
-                    )}
-                    {!craftItems.length && !craftTrail && (
-                      <div className="pointer-events-none flex h-full items-center justify-center text-sm text-ink-3">
-                        {t(craftTab === "template" ? "invite.pickCard" : "invite.pickDecor")}
-                      </div>
-                    )}
+                    <div
+                      ref={(node) => setSlotRef("__roles__", node)}
+                      style={{ position: "absolute", left: 0, bottom: foot, zIndex: craft.choices.length + 1 }}
+                      className={WHEEL_SLOT}
+                    >
+                      <MoreCard small={small} cardW={width} cardH={cardH} channel={channel} rolesOnly />
+                    </div>
                   </>
                 ) : (
                   <>
@@ -1672,16 +1667,16 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                 <span className="truncate">{t("role.decors")}</span>
                 {currentAppearance && <Check size={12} strokeWidth={2.6} className="shrink-0" />}
               </button>
-              {craftNodes.size > 1 && (
+              {craft.nodes.size > 1 && (
                 <>
                   <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />
-                  {Array.from(craftNodes, ([src, label]) => (
+                  {Array.from(craft.nodes, ([src, label]) => (
                     <button
                       type="button"
                       key={src || "local"}
-                      aria-pressed={activeCraftNode === src}
-                      onClick={() => setCraftNode(activeCraftNode === src ? "*" : src)}
-                      className={activeCraftNode === src ? DRILL_ON : DRILL_CHIP}
+                      aria-pressed={craft.node === src}
+                      onClick={() => craft.setNode(craft.node === src ? "*" : src)}
+                      className={craft.node === src ? DRILL_ON : DRILL_CHIP}
                     >
                       <Server size={12.5} className="shrink-0 opacity-75" />
                       <span className="max-w-28 truncate">{label}</span>
@@ -1689,16 +1684,16 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                   ))}
                 </>
               )}
-              {craftFolders.length > 0 && (
+              {craft.folders.length > 0 && (
                 <>
                   <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />
-                  {craftFolders.map((f) => (
+                  {craft.folders.map((f) => (
                     <button
                       type="button"
                       key={f}
-                      aria-pressed={activeCraftFolder === f}
-                      onClick={() => setCraftFolder(activeCraftFolder === f ? "" : f)}
-                      className={activeCraftFolder === f ? DRILL_ON : DRILL_CHIP}
+                      aria-pressed={craft.folder === f}
+                      onClick={() => craft.setFolder(craft.folder === f ? "" : f)}
+                      className={craft.folder === f ? DRILL_ON : DRILL_CHIP}
                     >
                       <Folder size={12.5} className="shrink-0 opacity-75" />
                       <span dir="auto" className="max-w-28 truncate">
@@ -1711,18 +1706,16 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
             </>
           ) : (
             <>
-              {!isFar(channel) && (
-                <button
-                  type="button"
-                  aria-label={t("settings.roles")}
-                  title={t("settings.roles")}
-                  onPointerEnter={rolesBoardAhead}
-                  onClick={() => openRoles()}
-                  className={cn(DRILL_CHIP, "px-2.5")}
-                >
-                  <Layers size={14} className="shrink-0 text-ink-3" />
-                </button>
-              )}
+              <button
+                type="button"
+                aria-label={t("settings.roles")}
+                title={t("settings.roles")}
+                onPointerEnter={rolesBoardAhead}
+                onClick={() => openRoles()}
+                className={cn(DRILL_CHIP, "px-2.5")}
+              >
+                <Layers size={14} className="shrink-0 text-ink-3" />
+              </button>
               {host ? (
                 <>
                   <button
