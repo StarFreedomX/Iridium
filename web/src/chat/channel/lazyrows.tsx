@@ -137,6 +137,14 @@ const refsFor = ({ els, of, outside, reach, near, engine, measured }: Boxes, key
   drawn: (el) => (el ? engine?.row(el.parentElement!, el, (h, w) => measured.current(key, h, w)) : undefined),
 });
 
+/** The boxes left without those of keys. */
+function without(left: ReadonlyMap<string, number> | null, keys: readonly (string | undefined)[]) {
+  if (!left) return left;
+  const next = new Map(left);
+  for (const k of keys) if (k !== undefined) next.delete(k);
+  return next.size ? next : null;
+}
+
 /** The rows of a conversation, each in its own box, drawn by children. owner: what
  *  the conversation is kept by (its log): the heights are kept with it and go with it. same:
  *  whether a row is what it was when its height was taken.
@@ -265,12 +273,7 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
     const l = leftNow.current;
     if (!l || !keys.some((k) => k !== undefined && l.has(k))) return;
     flushSync(() =>
-      setLeft((x) => {
-        if (!x) return x;
-        const next = new Map(x);
-        for (const k of keys) if (k !== undefined) next.delete(k);
-        return next.size ? next : null;
-      }),
+      setLeft((x) => without(x, keys)),
     );
   };
   useLayoutEffect(() => {
@@ -320,6 +323,15 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
       scroller.removeEventListener("scroll", scrolled);
     };
   }, []);
+  // Put away in a transition (boxFar), a row may have come near before that was drawn: near told of
+  // it while it was no box yet, and does not tell again.
+  const boxed = useRef(left);
+  useLayoutEffect(() => {
+    const was = boxed.current;
+    boxed.current = left;
+    const back = left && [...left.keys()].filter((k) => !was?.has(k) && !outside.has(k));
+    if (back?.length) setLeft((l) => without(l, back));
+  }, [left]);
   // Drawn again though still far (all at once for a place gone to, a row changed): boxed again.
   useLayoutEffect(() => {
     if (outside.size) boxFar();
