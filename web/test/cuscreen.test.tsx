@@ -3,8 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CUHostInfo, CUInput } from "../src/api/types.gen";
-import { CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
-import { paintCUPacket, openCUScreenAt, resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
+import { CUScreenKey, CUScreenOverlay, resetComputerVP8ForTest } from "../src/chat/channel/cuscreen";
+import * as custream from "../src/chat/channel/custream";
+import { paintCUPacket, openCUScreenAt, resetCUScreenMemoryForTest, setPhoneVideoFailed } from "../src/chat/channel/custream";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
 
@@ -29,7 +30,10 @@ describe("CUScreenOverlay", () => {
     setCarried("cu:ch-1", null);
     setCarried("cu:ch-2", null);
     setCarried("cu:otae/ch-far", null);
+    localStorage.removeItem("cu-screen-high-fps");
     resetCUScreenMemoryForTest();
+    resetComputerVP8ForTest();
+    setPhoneVideoFailed("host@otae", false);
   });
 
   test("a double click enlarges the picture; in control, copy and paste cross between the two clipboards", async () => {
@@ -88,7 +92,7 @@ describe("CUScreenOverlay", () => {
       await act(async () => {
         stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       });
-      expect(streamURLs.at(-1)).toContain("tier=large");
+      expect(streamURLs.at(-1)).toContain("tier=high");
 
       const ctrlBtn = [...aside!.querySelectorAll("button")].find((b) => b.textContent?.includes(t("cu.control")))!;
       await act(async () => ctrlBtn.click());
@@ -463,6 +467,223 @@ describe("CUScreenOverlay", () => {
     mEl.remove();
   });
 
+  test("highFps defaults on for desktop, toggles width/tier, and persists across channel/collapse/phone-host", async () => {
+    const streamURLs: string[] = [];
+    const hosts: CUHostInfo[] = [
+      { host: "host@otae", name: "otae", os: "linux", supported: true },
+      { host: "A56@node", name: "A56", os: "android", kind: "phone", supported: true },
+    ];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+      if (url.includes("/v1/internal/cu/stream")) {
+        streamURLs.push(url);
+        return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], hosts);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    setCarried("cu:ch-2", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    try {
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>);
+      });
+      const expand = () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click();
+      const collapse = () => (el.querySelector(`button[aria-label="${t("cu.collapse")}"]`) as HTMLButtonElement).click();
+      const highBtn = () => el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement;
+
+      await act(async () => expand());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("true");
+      expect(streamURLs.at(-1)).toContain("tier=high");
+      expect(el.querySelector("aside")!.className).toContain("max-w-7xl");
+
+      // Toggle off: switches to tier=large and narrower max-w-5xl.
+      await act(async () => highBtn().click());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("false");
+      expect(streamURLs.at(-1)).toContain("tier=large");
+      expect(el.querySelector("aside")!.className).toContain("max-w-5xl");
+
+      // Persists across collapse/expand and channel switch.
+      await act(async () => collapse());
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>);
+      });
+      await act(async () => expand());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("false");
+      expect(streamURLs.at(-1)).toContain("tier=large");
+
+      // Turn back on, view an Android phone host, then switch back: preference stays on.
+      await act(async () => highBtn().click());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("true");
+      act(() => openCUScreenAt("ch-1", "A56@node", "phone"));
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>);
+      });
+      await act(async () => expand());
+      expect(localStorage.getItem("cu-screen-high-fps")).toBe("1");
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>);
+      });
+      await act(async () => expand());
+      expect(highBtn().getAttribute("aria-pressed")).toBe("true");
+      expect(streamURLs.at(-1)).toContain("tier=high");
+    } finally {
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
+  test("highFps on phone layout is icon-only, defaults off, and persists when toggled", async () => {
+    const prevMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((q: string) => ({
+      matches: q.includes("519px") || q.includes("767px"),
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      onchange: null,
+      dispatchEvent: () => false,
+    }));
+    const streamURLs: string[] = [];
+    const hosts: CUHostInfo[] = [{ host: "host@otae", name: "otae", os: "linux", supported: true }];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+      if (url.includes("/v1/internal/cu/stream")) {
+        streamURLs.push(url);
+        return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], hosts);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    try {
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>);
+      });
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      const btn = el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement;
+      expect(btn).not.toBeNull();
+      expect(btn.textContent).toBe("");
+      expect(btn.getAttribute("aria-pressed")).toBe("false");
+      expect(streamURLs.at(-1)).toContain("tier=large");
+      await act(async () => btn.click());
+      expect(btn.getAttribute("aria-pressed")).toBe("true");
+      expect(streamURLs.at(-1)).toContain("tier=high");
+      expect(localStorage.getItem("cu-screen-high-fps")).toBe("1");
+    } finally {
+      window.matchMedia = prevMatchMedia;
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
+  test("sends cumulative-byte stream acks with immediate 0 probe, trailing count, and stops on 404/403", async () => {
+    vi.useFakeTimers();
+    const makeKeepalive = () => {
+      const hdr = new TextEncoder().encode(JSON.stringify({ kind: "keepalive" }));
+      const out = new Uint8Array(4 + hdr.byteLength);
+      new DataView(out.buffer).setUint32(0, hdr.byteLength, false);
+      out.set(hdr, 4);
+      return out;
+    };
+    const ka = makeKeepalive();
+    for (const failStatus of [404, 403] as const) {
+      const acks: Array<{ stream: string; bytes: number }> = [];
+      let pushChunk!: (c: Uint8Array) => void;
+      let failAck = false;
+      const hosts: CUHostInfo[] = [{ host: "host@demo", name: "demo", os: "linux", supported: true }];
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+        if (url.includes("/v1/internal/apps")) return Response.json({ apps: [], logins: [] });
+        if (url.includes("/v1/internal/cu/stream/ack")) {
+          acks.push(JSON.parse(String(init?.body ?? "{}")));
+          return new Response(null, { status: failAck ? failStatus : 204 });
+        }
+        if (url.includes("/v1/internal/cu/stream")) {
+          return new Response(new ReadableStream({ start(c) { pushChunk = (v) => c.enqueue(v); } }), {
+            status: 200,
+            headers: { "X-Iridium-Stream": "cus_0123456789abcdef0123456789abcdef" },
+          });
+        }
+        return Response.json({});
+      });
+      const el = document.createElement("div");
+      document.body.append(el);
+      const root = createRoot(el);
+      const qc = makeClient();
+      qc.setQueryData(["cuHosts"], hosts);
+      setCarried("cu:ch-1", { active: true, host: "host@demo", os: "linux", seq: 1, actions: [] });
+      try {
+        await act(async () => {
+          root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" expanded /></QueryClientProvider>);
+        });
+        expect(acks[0]).toEqual({ stream: "cus_0123456789abcdef0123456789abcdef", bytes: 0 });
+        await act(async () => { pushChunk(ka); pushChunk(ka); });
+        await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+        expect(acks.at(-1)).toEqual({ stream: "cus_0123456789abcdef0123456789abcdef", bytes: ka.byteLength * 2 });
+        failAck = true;
+        await act(async () => { pushChunk(ka); });
+        await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+        const countAfterFail = acks.length;
+        await act(async () => { pushChunk(ka); });
+        await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+        expect(acks.length).toBe(countAfterFail);
+      } finally {
+        await act(async () => root.unmount());
+        el.remove();
+        vi.unstubAllGlobals();
+        resetCUScreenMemoryForTest();
+      }
+    }
+    vi.useRealTimers();
+  });
+
+  test("sends zero stream acks when X-Iridium-Stream header is absent", async () => {
+    const ackCalls: string[] = [];
+    const hosts: CUHostInfo[] = [{ host: "host@demo", name: "demo", os: "linux", supported: true }];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+      if (url.includes("/v1/internal/apps")) return Response.json({ apps: [], logins: [] });
+      if (url.includes("/v1/internal/cu/stream/ack")) {
+        ackCalls.push(url);
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/v1/internal/cu/stream")) {
+        return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], hosts);
+    setCarried("cu:ch-1", { active: true, host: "host@demo", os: "linux", seq: 1, actions: [] });
+    try {
+      await act(async () => {
+        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" expanded /></QueryClientProvider>);
+      });
+      await act(async () => {});
+      expect(ackCalls).toEqual([]);
+    } finally {
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
   test("openCUScreenAt targets the phone before host list loads and switching channel clears it", async () => {
     const urls: string[] = [];
     let resolveHosts!: (r: Response) => void;
@@ -488,5 +709,305 @@ describe("CUScreenOverlay", () => {
     expect(urls.filter((u) => u.includes("/cu/stream")).at(-1)).toContain("host%40otae");
     act(() => root.unmount());
     el.remove();
+  });
+
+  function encodeWirePacket(hdr: Record<string, unknown>, payload: Uint8Array): Uint8Array {
+    const meta = new TextEncoder().encode(JSON.stringify(hdr));
+    const buf = new Uint8Array(4 + meta.length + payload.length);
+    new DataView(buf.buffer).setUint32(0, meta.length, false);
+    buf.set(meta, 4);
+    buf.set(payload, 4 + meta.length);
+    return buf;
+  }
+
+  function installFakeVideoDecoder(opts: { supported: boolean; onDecode?: (chunk: { type: string; data: unknown }) => void }) {
+    const instances: Array<{
+      output: (frame: unknown) => void;
+      error: (err?: unknown) => void;
+      decode: ReturnType<typeof vi.fn>;
+      configure: ReturnType<typeof vi.fn>;
+      close: ReturnType<typeof vi.fn>;
+      state: string;
+    }> = [];
+    class FakeEncodedVideoChunk {
+      type: string;
+      timestamp: number;
+      data: unknown;
+      constructor(init: { type: string; timestamp: number; data: unknown }) {
+        this.type = init.type;
+        this.timestamp = init.timestamp;
+        this.data = init.data;
+      }
+    }
+    class FakeVideoDecoder {
+      static isConfigSupported = vi.fn(async (cfg: { codec: string }) => ({ supported: cfg.codec === "vp8" && opts.supported }));
+      output: (frame: unknown) => void;
+      error: (err?: unknown) => void;
+      configure = vi.fn();
+      state = "configured";
+      close = vi.fn(() => { this.state = "closed"; });
+      decode = vi.fn((chunk: { type: string; data: unknown }) => opts.onDecode?.(chunk));
+      constructor(init: { output: (frame: unknown) => void; error: (err?: unknown) => void }) {
+        this.output = init.output;
+        this.error = init.error;
+        instances.push(this);
+      }
+    }
+    vi.stubGlobal("EncodedVideoChunk", FakeEncodedVideoChunk);
+    vi.stubGlobal("VideoDecoder", FakeVideoDecoder);
+    return { instances, FakeVideoDecoder };
+  }
+
+  test("requests video=vp8 only on high-tier computer streams when VP8 is supported", async () => {
+    installFakeVideoDecoder({ supported: true });
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/stream")) {
+        urls.push(url);
+        return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], [{ host: "host@otae", name: "otae", os: "linux", supported: true }]);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1, actions: [] });
+    try {
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+      // Mini preview never requests video=vp8.
+      expect(urls.some((u) => u.includes("tier=mini") && !u.includes("video="))).toBe(true);
+      expect(urls.some((u) => u.includes("video=vp8"))).toBe(false);
+
+      // Expand (highFps default on -> tier=high) -> upgrades to video=vp8 once probe resolves.
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      expect(urls.some((u) => u.includes("tier=high") && u.includes("video=vp8"))).toBe(true);
+
+      // Turn highFps off (tier=large) -> omits video param.
+      const beforeLarge = urls.length;
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement).click());
+      expect(urls.slice(beforeLarge).some((u) => u.includes("tier=large") && !u.includes("video="))).toBe(true);
+    } finally {
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
+  test("stays in image mode when VideoDecoder is missing or unsupported", async () => {
+    installFakeVideoDecoder({ supported: false });
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/stream")) {
+        urls.push(url);
+        return new Response(new ReadableStream({ start() {} }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], [{ host: "host@otae", name: "otae", os: "linux", supported: true }]);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1, actions: [] });
+    try {
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      expect(urls.some((u) => u.includes("video="))).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
+  test("visible VP8 decode error falls back to images without touching phoneVideoFailed", async () => {
+    const { instances } = installFakeVideoDecoder({ supported: true });
+    const urls: string[] = [];
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/stream")) {
+        urls.push(url);
+        return new Response(new ReadableStream({ start(c) { controllers.push(c); } }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const phoneFailSpy = vi.spyOn(custream, "setPhoneVideoFailed");
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], [{ host: "host@otae", name: "otae", os: "linux", supported: true }]);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1, actions: [] });
+    try {
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      const vp8Idx = urls.findIndex((u) => u.includes("video=vp8"));
+      expect(vp8Idx).toBeGreaterThanOrEqual(0);
+      const pkt = encodeWirePacket({ seq: 1, kind: "video", mime: "vp8", key: true, w: 640, h: 400, host: "host@otae", bytes: 4, patches: [{ x: 0, y: 0, w: 640, h: 400, len: 4 }] }, new Uint8Array([1, 2, 3, 4]));
+      await act(async () => { controllers[vp8Idx]!.enqueue(pkt); for (let i = 0; i < 12; i++) await Promise.resolve(); });
+      expect(instances.length).toBeGreaterThan(0);
+
+      // Visible decode error -> strips video=vp8 and leaves phoneVideoFailed false.
+      await act(async () => { instances[0]!.error(new Error("boom")); await Promise.resolve(); });
+      expect(urls.at(-1)).not.toContain("video=");
+      expect(phoneFailSpy).not.toHaveBeenCalledWith("host@otae", true);
+    } finally {
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
+  test("background tab decoder reclamation recovers via video=vp8 keyframe instead of image fallback", async () => {
+    const { instances } = installFakeVideoDecoder({ supported: true });
+    const urls: string[] = [];
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    let visState: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visState });
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/stream")) {
+        urls.push(url);
+        return new Response(new ReadableStream({ start(c) { controllers.push(c); } }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const phoneFailSpy = vi.spyOn(custream, "setPhoneVideoFailed");
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], [{ host: "host@otae", name: "otae", os: "linux", supported: true }]);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1, actions: [] });
+    try {
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      const vp8Idx = urls.findIndex((u) => u.includes("video=vp8"));
+      expect(vp8Idx).toBeGreaterThanOrEqual(0);
+      const pkt1 = encodeWirePacket({ seq: 1, kind: "video", mime: "vp8", key: true, w: 640, h: 400, host: "host@otae", bytes: 4, patches: [{ x: 0, y: 0, w: 640, h: 400, len: 4 }] }, new Uint8Array([1, 2, 3, 4]));
+      await act(async () => { controllers[vp8Idx]!.enqueue(pkt1); for (let i = 0; i < 12; i++) await Promise.resolve(); });
+      expect(instances.length).toBe(1);
+
+      // Tab goes hidden and browser reclaims decoder -> must NOT downgrade to images.
+      await act(async () => {
+        visState = "hidden";
+        document.dispatchEvent(new Event("visibilitychange"));
+        instances[0]!.error(new Error("reclaimed"));
+        await Promise.resolve();
+      });
+      // Return to visible -> reconnects keeping video=vp8.
+      await act(async () => {
+        visState = "visible";
+        document.dispatchEvent(new Event("visibilitychange"));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(urls.at(-1)).toContain("video=vp8");
+      expect(phoneFailSpy).not.toHaveBeenCalledWith("host@otae", true);
+    } finally {
+      visState = "visible";
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
+  test("paints JPEG full packet cleanly on a video=vp8 URL (old node/relay/executor)", async () => {
+    installFakeVideoDecoder({ supported: true });
+    const urls: string[] = [];
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/stream")) {
+        urls.push(url);
+        return new Response(new ReadableStream({ start(c) { controllers.push(c); } }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], [{ host: "host@otae", name: "otae", os: "linux", supported: true }]);
+    setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1, actions: [] });
+    const phoneFailSpy = vi.spyOn(custream, "setPhoneVideoFailed");
+    const paintSpy = vi.spyOn(custream, "paintCUPacket").mockResolvedValue(true);
+    try {
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      const vp8Idx = urls.findIndex((u) => u.includes("video=vp8"));
+      expect(vp8Idx).toBeGreaterThanOrEqual(0);
+      const pkt = encodeWirePacket({ seq: 1, kind: "full", w: 640, h: 400, host: "host@otae", bytes: 4, patches: [{ x: 0, y: 0, w: 640, h: 400, len: 4 }] }, new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+      await act(async () => { controllers[vp8Idx]!.enqueue(pkt); for (let i = 0; i < 12; i++) await Promise.resolve(); });
+      expect(paintSpy).toHaveBeenCalled();
+      expect(phoneFailSpy).not.toHaveBeenCalledWith("host@otae", true);
+    } finally {
+      paintSpy.mockRestore();
+      await act(async () => root.unmount());
+      el.remove();
+    }
+  });
+
+  test("recreates browser-closed decoder on next keyframe and matches local failure keys", async () => {
+    const { instances } = installFakeVideoDecoder({ supported: true });
+    const urls: string[] = [];
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/v1/internal/cu/stream")) {
+        urls.push(url);
+        return new Response(new ReadableStream({ start(c) { controllers.push(c); } }), { status: 200 });
+      }
+      return Response.json({});
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = makeClient();
+    qc.setQueryData(["cuHosts"], [{ host: "host@local", name: "local", os: "linux", supported: true, local: true }]);
+    setCarried("cu:ch-local", { active: true, liveCap: true, seq: 1, actions: [] });
+    try {
+      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-local" /></QueryClientProvider>); });
+      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      const idx = urls.findIndex((u) => u.includes("video=vp8"));
+      expect(idx).toBeGreaterThanOrEqual(0);
+      const kf1 = encodeWirePacket({ seq: 1, kind: "video", mime: "vp8", key: true, w: 640, h: 400, bytes: 4, patches: [{ x: 0, y: 0, w: 640, h: 400, len: 4 }] }, new Uint8Array([1, 2, 3, 4]));
+      await act(async () => { controllers[idx]!.enqueue(kf1); for (let i = 0; i < 12; i++) await Promise.resolve(); });
+      expect(instances.length).toBe(1);
+
+      // Browser closes decoder externally without firing error -> next keyframe recreates cleanly (stays on video=vp8).
+      instances[0]!.state = "closed";
+      const kf2 = encodeWirePacket({ seq: 2, kind: "video", mime: "vp8", key: true, w: 640, h: 400, bytes: 4, patches: [{ x: 0, y: 0, w: 640, h: 400, len: 4 }] }, new Uint8Array([5, 6, 7, 8]));
+      await act(async () => { controllers[idx]!.enqueue(kf2); for (let i = 0; i < 12; i++) await Promise.resolve(); });
+      expect(instances.length).toBe(2);
+      expect(urls.at(-1)).toContain("video=vp8");
+
+      // Visible decode error on local stream (no computer param) persists "__local__" failure key across re-renders.
+      await act(async () => {
+        instances[1]!.error(new Error("corrupt"));
+        for (let i = 0; i < 12; i++) await Promise.resolve();
+      });
+      expect(urls.at(-1)).not.toContain("video=vp8");
+      await act(async () => root.unmount());
+      const root2 = createRoot(el);
+      try {
+        await act(async () => { root2.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-local" /></QueryClientProvider>); });
+        await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
+        await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+        expect(urls.at(-1)).not.toContain("video=vp8");
+      } finally {
+        await act(async () => root2.unmount());
+      }
+    } finally {
+      try { await act(async () => root.unmount()); } catch {}
+      el.remove();
+    }
   });
 });

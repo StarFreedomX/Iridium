@@ -37,6 +37,47 @@ func (w *Writer) Add(img *image.RGBA, at time.Duration, q int) (added int) {
 	return len(frame)
 }
 
+// DefaultSharpQ is the empirically calibrated VP8 quality index used to refresh
+// degraded macroblocks after motion stops so luma PSNR meets or exceeds JPEG Q72
+// while staying compact on dense text screens.
+const DefaultSharpQ = 48
+
+// LiveEncoder encodes a live stream of VP8 frames with reusable scratch buffers,
+// automatic window-switch keyframes, and per-macroblock post-stop sharpness refresh.
+type LiveEncoder struct {
+	enc *encoder
+}
+
+// NewLiveEncoder constructs a LiveEncoder for frames of size w x h.
+func NewLiveEncoder(w, h int) *LiveEncoder {
+	return &LiveEncoder{enc: newEncoder(w, h)}
+}
+
+// Size returns the configured frame dimensions.
+func (le *LiveEncoder) Size() (width, height int) {
+	return le.enc.w, le.enc.h
+}
+
+// Encode codes img at VP8 quality index q (0 best .. 127 worst). The returned frame
+// slice aliases internal scratch storage and is valid until the next Encode or
+// EncodeSharpRefresh call. When changed == 0 (and not forceKey on the first frame),
+// frame is nil.
+func (le *LiveEncoder) Encode(img *image.RGBA, q int, forceKey bool) (frame []byte, isKey bool, changed float64) {
+	return le.enc.encode(img, q, forceKey)
+}
+
+// NeedsSharpRefresh reports whether any macroblock in the current reconstructed frame
+// was encoded at a lower quality (higher index) than sharpQ.
+func (le *LiveEncoder) NeedsSharpRefresh(sharpQ int) bool {
+	return le.enc.needsSharpRefresh(sharpQ)
+}
+
+// EncodeSharpRefresh emits a fast P-frame refreshing lower-quality macroblocks to sharpQ.
+// The returned slice aliases internal scratch storage and is valid until the next call.
+func (le *LiveEncoder) EncodeSharpRefresh(img *image.RGBA, sharpQ int) (frame []byte, isKey bool) {
+	return le.enc.encodeSharpRefresh(img, sharpQ)
+}
+
 func (w *Writer) put(frame []byte, at time.Duration, key bool) {
 	if key {
 		w.groups = append(w.groups, group{at: at})

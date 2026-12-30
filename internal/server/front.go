@@ -62,7 +62,9 @@ func newFront(tcp, unix net.Listener, tcpH, unixH http.Handler) *Front {
 	}
 	for i := range 2 {
 		var connCtx func(context.Context, net.Conn) context.Context
-		if i == 1 {
+		if i == 0 {
+			connCtx = withTCPConn
+		} else {
 			connCtx = withSocketPeer
 		}
 		// Requests' contexts end with the run (Close), so event streams close at once rather than

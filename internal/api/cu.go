@@ -207,3 +207,9 @@ type InjectImagesResult struct {
 	OK       bool `json:"ok"`
 	Injected bool `json:"injected"`
 }
+
+// CUStreamAck reports the cumulative bytes processed by a live preview viewer.
+type CUStreamAck struct {
+	Stream string `json:"stream"`
+	Bytes  int64  `json:"bytes"`
+}

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cuhost"
@@ -15,9 +17,14 @@ import (
 )
 
 type cuStream struct {
-	conn  *wire.Conn
-	stop  context.CancelFunc
-	unsub func()
+	conn      *wire.Conn
+	stop      context.CancelFunc
+	unsub     func()
+	sub       *cuhost.StreamSub
+	isVideo   bool
+	headersAt time.Time
+	mu        sync.Mutex
+	sentAt    map[int64]time.Time
 }
 
 func (e *Executor) cuOn() bool {
@@ -124,8 +131,28 @@ func (e *Executor) cuCall(ctx context.Context, method string, params json.RawMes
 			delete(e.cuStreams, req.Stream)
 		}
 		sctx, cancel := context.WithCancel(context.Background())
-		sub, unsub := h.Subscribe("", req.WindowID, req.DisplayID, cuhost.Tier(req.Tier), e.cuBy(req.By))
-		st := &cuStream{conn: conn, stop: cancel, unsub: unsub}
+		spec := cuhost.Tier(req.Tier)
+		isVideo := spec.Name == "high" && req.Video == "vp8"
+		if isVideo {
+			spec.Video = "vp8"
+		}
+		openedAt := time.Now()
+		sub, unsub := h.Subscribe("", req.WindowID, req.DisplayID, spec, e.cuBy(req.By))
+		if isVideo {
+			sub.MarkVideoHeadersSent(openedAt)
+			sub.SetAckExpected(openedAt.Add(time.Second))
+		}
+		st := &cuStream{
+			conn:      conn,
+			stop:      cancel,
+			unsub:     unsub,
+			sub:       sub,
+			isVideo:   isVideo,
+			headersAt: openedAt,
+		}
+		if isVideo {
+			st.sentAt = map[int64]time.Time{}
+		}
 		e.cuStreams[req.Stream] = st
 		e.mu.Unlock()
 
@@ -141,12 +168,21 @@ func (e *Executor) cuCall(ctx context.Context, method string, params json.RawMes
 						if pkt == nil {
 							break
 						}
+						if isVideo && !pkt.DeltaErr {
+							sub.MarkVideoWriteStart(pkt.Seq)
+							st.mu.Lock()
+							st.sentAt[pkt.Seq] = time.Now()
+							st.mu.Unlock()
+						}
+						sub.BeginWrite()
 						if err := conn.Notify(sctx, wire.EventCUFrame, wire.CUFrameEvent{
 							Stream: req.Stream,
 							Wire:   pkt.Wire,
 						}); err != nil {
+							sub.EndWrite(0)
 							return
 						}
+						sub.EndWrite(len(pkt.Wire))
 					}
 				}
 			}
@@ -189,4 +225,34 @@ func (e *Executor) dropCUStreams(conn *wire.Conn) {
 	if cuh != nil && !cuEnabled {
 		cuh.Sleep()
 	}
+}
+
+func (e *Executor) onCUStreamAck(params json.RawMessage) {
+	var ack wire.CUStreamAck
+	if json.Unmarshal(params, &ack) != nil || ack.Stream == "" || ack.Seq < 0 {
+		return
+	}
+	e.mu.Lock()
+	st := e.cuStreams[ack.Stream]
+	e.mu.Unlock()
+	if st == nil || !st.isVideo || st.sub == nil {
+		return
+	}
+	now := time.Now()
+	var rtt time.Duration
+	if ack.Seq == 0 {
+		rtt = now.Sub(st.headersAt)
+	} else {
+		st.mu.Lock()
+		if t0, ok := st.sentAt[ack.Seq]; ok {
+			rtt = now.Sub(t0)
+		}
+		for seq := range st.sentAt {
+			if seq <= ack.Seq {
+				delete(st.sentAt, seq)
+			}
+		}
+		st.mu.Unlock()
+	}
+	st.sub.ReportAck(ack.Seq, rtt)
 }

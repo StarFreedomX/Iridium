@@ -698,5 +698,337 @@ func TestPowerGuardAndHighFPSPreviewLifecycle(t *testing.T) {
 	assertCalls(true, false, true, false)
 	unHigh4()
 	assertCalls(true, false, true, false)
+}
 
+type pacedMockBackend struct {
+	mu         sync.Mutex
+	img        *image.RGBA
+	captureIn  []time.Time
+	captureOut []time.Time
+	capDelay   time.Duration
+	stepFn     func(n int, img *image.RGBA)
+}
+
+func (b *pacedMockBackend) Permissions() cu.Permissions {
+	return cu.Permissions{ScreenRecording: true, Accessibility: true}
+}
+func (b *pacedMockBackend) Displays() ([]cu.Display, error) {
+	return []cu.Display{{Index: 0, ID: 1, Main: true, LogicalW: float64(b.img.Bounds().Dx()), LogicalH: float64(b.img.Bounds().Dy()), PixelW: b.img.Bounds().Dx(), PixelH: b.img.Bounds().Dy(), Scale: 1}}, nil
+}
+func (b *pacedMockBackend) Capture(_ context.Context, _ cu.Display) (image.Image, error) {
+	in := time.Now()
+	b.mu.Lock()
+	n := len(b.captureIn)
+	b.captureIn = append(b.captureIn, in)
+	delay := b.capDelay
+	if b.stepFn != nil {
+		b.stepFn(n, b.img)
+	}
+	img := b.img
+	b.mu.Unlock()
+	if delay > 0 {
+		time.Sleep(delay)
+	}
+	b.mu.Lock()
+	out := time.Now()
+	cp := image.NewRGBA(img.Bounds())
+	copy(cp.Pix, img.Pix)
+	b.captureOut = append(b.captureOut, out)
+	b.mu.Unlock()
+	return cp, nil
+}
+func (b *pacedMockBackend) Input(cu.Window, *cu.Cursor) (cu.Input, error) {
+	return nil, errors.New("unsupported")
+}
+
+func paintPattern(img *image.RGBA, offset int) {
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		row := y * img.Stride
+		for x := b.Min.X; x < b.Max.X; x++ {
+			stripe := ((x + y + offset) / 16) % 3
+			v := uint8(((x*7 + y*13 + offset*29) ^ (stripe * 85)) & 0xff)
+			img.Pix[row+x*4+0] = v
+			img.Pix[row+x*4+1] = uint8((int(v) + stripe*70) & 0xff)
+			img.Pix[row+x*4+2] = uint8((255 - int(v) + offset*17) & 0xff)
+			img.Pix[row+x*4+3] = 255
+		}
+	}
+}
+
+func TestStreamHighPacingMinRestAndIdleWake(t *testing.T) {
+	spec := Tier("high")
+	if spec.ActiveInterval != 105*time.Millisecond || spec.IdleInterval != 220*time.Millisecond {
+		t.Fatalf("unexpected high tier spec: %+v", spec)
+	}
+	if large := Tier("large"); large.ActiveInterval != 650*time.Millisecond || large.IdleInterval != 1800*time.Millisecond {
+		t.Fatalf("large tier changed unexpectedly: %+v", large)
+	}
+	if mini := Tier("mini"); mini.ActiveInterval != 950*time.Millisecond || mini.IdleInterval != 2200*time.Millisecond {
+		t.Fatalf("mini tier changed unexpectedly: %+v", mini)
+	}
+
+	// Verify active frame delivery and clean producer teardown without timing sleeps.
+	moving := &pacedMockBackend{
+		img: image.NewRGBA(image.Rect(0, 0, 320, 200)),
+		stepFn: func(n int, img *image.RGBA) {
+			paintPattern(img, n)
+		},
+	}
+	hMove := NewWith(func() (cu.Backend, error) { return moving, nil }, func() bool { return true })
+	subMove, unsubMove := hMove.Subscribe("host@test", 0, 0, spec, nil)
+	for range 3 {
+		select {
+		case <-subMove.Notify():
+			if subMove.Take() == nil {
+				t.Fatal("nil packet during active stream")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for active frame")
+		}
+	}
+	unsubMove()
+	if got := hMove.ProducerCount(); got != 0 {
+		t.Fatalf("producer count after unsub = %d, want 0", got)
+	}
+
+	// Verify static stream emits no extra frames and delivers a sudden mutation.
+	staticImg := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	draw.Draw(staticImg, staticImg.Bounds(), &image.Uniform{C: color.RGBA{30, 60, 90, 255}}, image.Point{}, draw.Src)
+	mb := &mutableMockBackend{img: staticImg}
+	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
+	sub, unsub := h.Subscribe("host@test", 0, 0, spec, nil)
+	select {
+	case <-sub.Notify():
+		if pkt := sub.Take(); pkt == nil || !pkt.Full {
+			t.Fatalf("expected initial full packet, got %+v", pkt)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for initial frame")
+	}
+	if pkt := sub.Take(); pkt != nil {
+		t.Fatalf("expected 0 static packets, got seq=%d len=%d", pkt.Seq, len(pkt.Wire))
+	}
+	mb.mu.Lock()
+	draw.Draw(mb.img, image.Rect(100, 100, 220, 200), &image.Uniform{C: color.RGBA{230, 40, 40, 255}}, image.Point{}, draw.Src)
+	mb.mu.Unlock()
+	select {
+	case <-sub.Notify():
+		if pkt := sub.Take(); pkt == nil {
+			t.Fatal("nil packet on screen mutation")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for screen mutation")
+	}
+	unsub()
+	if got := h.ProducerCount(); got != 0 {
+		t.Fatalf("producer count after unsub = %d, want 0", got)
+	}
+}
+
+func TestStreamRawUnchangedSkipsReencodeAndReusesBuffer(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 2560, 1600))
+	paintPattern(src, 0)
+	buf1 := cu.EncodePreviewRGBAInto(nil, src, 1280)
+	if buf1 == nil || len(buf1.Pix) == 0 {
+		t.Fatal("expected non-empty preview buffer")
+	}
+	firstPtr := &buf1.Pix[0]
+	buf2 := cu.EncodePreviewRGBAInto(buf1, src, 1280)
+	if &buf2.Pix[0] != firstPtr {
+		t.Fatal("EncodePreviewRGBAInto allocated a new buffer when dimensions matched")
+	}
+
+	a := image.NewRGBA(image.Rect(10, 20, 42, 52))
+	draw.Draw(a, a.Bounds(), &image.Uniform{C: color.RGBA{12, 34, 56, 255}}, image.Point{}, draw.Src)
+	b := copyRGBAInto(nil, a)
+	if !sameRGBA(a, b) {
+		t.Fatal("sameRGBA returned false for equal sub-rect image")
+	}
+	a.SetRGBA(15, 25, color.RGBA{200, 34, 56, 255})
+	if sameRGBA(a, b) {
+		t.Fatal("sameRGBA returned true after pixel mutation")
+	}
+}
+
+func TestStreamSlowViewerDegradesRecoversAndIsolatesFastViewer(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 1280, 800))
+	paintPattern(img, 0)
+	mb := &mutableMockBackend{img: img}
+	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
+	spec := Tier("high")
+
+	fastSub, fastUnsub := h.Subscribe("host@test", 0, 0, spec, nil)
+	defer fastUnsub()
+	slowSub, slowUnsub := h.Subscribe("host@test", 0, 0, spec, nil)
+	defer slowUnsub()
+
+	waitPkt := func(sub *StreamSub, label string) *EncodedPacket {
+		t.Helper()
+		select {
+		case <-sub.Notify():
+			pkt := sub.Take()
+			if pkt == nil {
+				t.Fatalf("%s: nil packet", label)
+			}
+			return pkt
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: timed out", label)
+			return nil
+		}
+	}
+	initialFast := waitPkt(fastSub, "fast initial")
+	initialSlow := waitPkt(slowSub, "slow initial")
+	if !initialFast.Full || !initialSlow.Full {
+		t.Fatalf("expected full initial frames: fast=%v slow=%v", initialFast.Full, initialSlow.Full)
+	}
+
+	// Simulate severe congestion on slowSub only.
+	slowSub.ReportWrite(360*time.Millisecond, len(initialSlow.Wire))
+	slowSub.mu.Lock()
+	gotTier := slowSub.pace.QualityTier
+	slowSub.mu.Unlock()
+	if gotTier != 2 {
+		t.Fatalf("slowSub qualityTier = %d, want 2", gotTier)
+	}
+
+	// Mutate full frame: fastSub stays at Q72 while slowSub gets compact Q26 full frame.
+	mb.mu.Lock()
+	paintPattern(mb.img, 7)
+	mb.mu.Unlock()
+	h.NotifyProducers()
+
+	fastMoving := waitPkt(fastSub, "fast moving")
+	slowMoving := waitPkt(slowSub, "slow moving")
+	if len(slowMoving.Wire) >= len(fastMoving.Wire) {
+		t.Fatalf("expected degraded slow packet smaller than fast packet: slow=%d fast=%d", len(slowMoving.Wire), len(fastMoving.Wire))
+	}
+	fastSub.mu.Lock()
+	fastShownLow := fastSub.pace.ShownLowQ
+	fastTier := fastSub.pace.QualityTier
+	fastSub.mu.Unlock()
+	if fastShownLow || fastTier != 0 {
+		t.Fatalf("fast viewer affected by slow viewer: shownLow=%v tier=%d", fastShownLow, fastTier)
+	}
+
+	// Verify untaken pending frame is overwritten directly with latest degraded full frame.
+	slowSub.mu.Lock()
+	slowSub.pending = &EncodedPacket{Seq: slowMoving.Seq, Full: true, Wire: slowMoving.Wire}
+	slowSub.mu.Unlock()
+	mb.mu.Lock()
+	paintPattern(mb.img, 19)
+	mb.mu.Unlock()
+	h.NotifyProducers()
+	_ = waitPkt(fastSub, "fast overwrite tick")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		slowSub.mu.Lock()
+		seq := slowSub.lastSeq
+		need := slowSub.needFull
+		slowSub.mu.Unlock()
+		if seq > slowMoving.Seq && !need {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	overwritten := slowSub.Take()
+	select {
+	case <-slowSub.Notify():
+	default:
+	}
+	if overwritten == nil || !overwritten.Full || overwritten.Seq <= slowMoving.Seq {
+		t.Fatalf("expected overwritten newer full frame for slowSub, got %+v (prev seq=%d)", overwritten, slowMoving.Seq)
+	}
+
+	// Stop mutating and wait for idle crisp recovery (>450ms + 200ms poll).
+	recovered := waitPkt(slowSub, "slow idle recovery")
+	if !recovered.Full || len(recovered.Wire) <= len(overwritten.Wire) {
+		t.Fatalf("expected larger crisp recovery frame: rec=%d low=%d full=%v", len(recovered.Wire), len(overwritten.Wire), recovered.Full)
+	}
+	slowSub.mu.Lock()
+	recLow := slowSub.pace.ShownLowQ
+	recTier := slowSub.pace.QualityTier
+	slowSub.mu.Unlock()
+	if recLow || recTier != 0 {
+		t.Fatalf("slowSub did not clear low-Q state after idle recovery: shownLow=%v tier=%d", recLow, recTier)
+	}
+
+	// Also verify moving recovery after 2 fast writes past streamRecoverMove.
+	slowSub.ReportWrite(220*time.Millisecond, len(recovered.Wire))
+	slowSub.mu.Lock()
+	slowSub.pace.LastCongested = time.Now().Add(-600 * time.Millisecond)
+	slowSub.pace.ShownLowQ = true
+	slowSub.mu.Unlock()
+	slowSub.ReportWrite(20*time.Millisecond, 40*1024)
+	slowSub.ReportWrite(20*time.Millisecond, 40*1024)
+	slowSub.mu.Lock()
+	movedTier := slowSub.pace.QualityTier
+	movedNeed := slowSub.needFull
+	slowSub.mu.Unlock()
+	if movedTier != 0 || !movedNeed {
+		t.Fatalf("expected moving recovery to reset tier=0 and request crisp full, got tier=%d needFull=%v", movedTier, movedNeed)
+	}
+
+	fastUnsub()
+	slowUnsub()
+	if got := h.ProducerCount(); got != 0 {
+		t.Fatalf("producer count after unsub = %d, want 0", got)
+	}
+}
+
+func TestStreamActiveWriteDegradesBeforeReturnAndKeepsTier(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 1280, 800))
+	paintPattern(img, 0)
+	mb := &mutableMockBackend{img: img}
+	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
+	sub, unsub := h.Subscribe("host@test", 0, 0, Tier("high"), nil)
+	defer unsub()
+
+	select {
+	case <-sub.Notify():
+		_ = sub.Take()
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for initial frame")
+	}
+
+	// Simulate an in-flight write blocked for >320ms without returning yet.
+	sub.mu.Lock()
+	sub.pace.WriteStart = time.Now().Add(-360 * time.Millisecond)
+	sub.pace.ShownLowQ = true
+	sub.pace.LastCongested = time.Now().Add(-600 * time.Millisecond)
+	sub.mu.Unlock()
+
+	// Static recovery must NOT fire while the slow write is still in flight.
+	now := time.Now()
+	need, qTier, _, shownLow, _, writing := sub.effectiveState(now)
+	if !writing || qTier != 2 || !shownLow || need {
+		t.Fatalf("unexpected active-write state: need=%v tier=%d shownLow=%v writing=%v", need, qTier, shownLow, writing)
+	}
+	prod := h.producers[streamKey{tier: "high"}]
+	anySharp, _, _ := prod.staticNeeds(now)
+	if anySharp {
+		t.Fatal("staticNeeds requested sharp recovery while write was still active")
+	}
+
+	// A qTier=0 full frame delivered while qualityTier>0 must NOT wipe qualityTier to 0.
+	full := &EncodedPacket{Seq: 99, Full: true, Wire: []byte("dummy")}
+	sub.deliverWithTier(full, 0)
+	sub.mu.Lock()
+	gotTier := sub.pace.QualityTier
+	sub.mu.Unlock()
+	if gotTier != 2 {
+		t.Fatalf("deliverWithTier(full, 0) cleared active qualityTier: got %d, want 2", gotTier)
+	}
+
+	// Single overwrite on a fast viewer (no active slow write) must not degrade.
+	fast := &StreamSub{notify: make(chan struct{}, 1)}
+	fast.deliverWithTier(&EncodedPacket{Seq: 1, Full: true, Wire: []byte("a")}, 0)
+	fast.deliverWithTier(&EncodedPacket{Seq: 2, Full: true, Wire: []byte("b")}, 0)
+	fast.mu.Lock()
+	fastTier := fast.pace.QualityTier
+	sub.EndWrite(0)
+	fast.mu.Unlock()
+	if fastTier != 0 {
+		t.Fatalf("single full-frame overwrite falsely degraded fast viewer: tier=%d", fastTier)
+	}
 }

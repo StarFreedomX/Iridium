@@ -1009,14 +1009,15 @@ function makeApi(node: string) {
     if (opts.video) p.set("video", "1");
     return `/v1/internal/phones/stream?${p.toString()}`;
   },
-  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; display?: number; tier?: "mini" | "large" | "high"; video?: boolean }) => {
+  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; display?: number; tier?: "mini" | "large" | "high"; video?: boolean | "vp8" }) => {
     const p = new URLSearchParams();
     if (opts.computer) p.set("computer", opts.computer);
     if (opts.channel) p.set("channel", opts.channel);
     if (opts.window) p.set("window", String(opts.window));
     if (opts.display) p.set("display", String(opts.display));
     if (opts.tier) p.set("tier", opts.tier);
-    if (opts.video) p.set("video", "1");
+    if (opts.video === "vp8") p.set("video", "vp8");
+    else if (opts.video) p.set("video", "1");
     const qs = p.toString();
     return qs ? `/v1/internal/cu/stream?${qs}` : "/v1/internal/cu/stream";
   },
