@@ -615,9 +615,10 @@ func (e *Engine) ShotWindow(ctx context.Context, query string) (StepResult, erro
 	prev, _ := e.loadState()
 	reason := ""
 	var img image.Image
+	callCtx := withCaptureNotBefore(ctx, time.Now())
 	if prev.shows(&win) && prev.Loading {
 		// The last picture was of a page still loading: this one is of the page there.
-		w, err := watch(ctx, func(c context.Context) (image.Image, error) { return wb.CaptureWindow(c, win) },
+		w, err := watch(callCtx, func(c context.Context) (image.Image, error) { return wb.CaptureWindow(c, win) },
 			before{thumb: prev.PrevThumb, restless: prev.restlessFor(&win)}, reloadPace)
 		if err != nil {
 			return StepResult{}, err
@@ -626,7 +627,7 @@ func (e *Engine) ShotWindow(ctx context.Context, query string) (StepResult, erro
 		if w.reason != "settled" {
 			reason = "still_loading"
 		}
-	} else if img, err = wb.CaptureWindow(ctx, win); err != nil {
+	} else if img, err = wb.CaptureWindow(callCtx, win); err != nil {
 		return StepResult{}, err
 	} else if prev.shows(&win) {
 		e.restless = prev.Restless
@@ -1114,7 +1115,7 @@ func (e *Engine) runPreActionGuard(ctx context.Context, disp Display, win *Windo
 				prevTop := topWindowAt(st.WindowsSnap, *targetScreen)
 				liveTop := topWindowAt(liveWins, *targetScreen)
 				if prevTop != nil && (liveTop == nil || liveTop.PID != prevTop.PID) {
-					img, err := e.captureActive(ctx, disp, win, bg)
+					img, err := e.captureActive(withCaptureNotBefore(ctx, time.Now()), disp, win, bg)
 					if err != nil {
 						return nil, nil, nil, err
 					}
@@ -1140,7 +1141,7 @@ func (e *Engine) runPreActionGuard(ctx context.Context, disp Display, win *Windo
 		return e.lastFullImg, st.PrevThumb, nil, nil
 	}
 	// Otherwise capture a fresh baseline for post-action wait/diff and visual tracking.
-	img, err := e.captureActive(ctx, disp, win, bg)
+	img, err := e.captureActive(withCaptureNotBefore(ctx, time.Now()), disp, win, bg)
 	if err != nil {
 		if st != nil && len(st.PrevThumb) == thumbW*thumbH {
 			return nil, st.PrevThumb, nil, nil
@@ -1244,6 +1245,7 @@ func (e *Engine) captureActive(ctx context.Context, disp Display, win *Window, b
 }
 
 func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, bg bool, prev *FrameState, b before, act *ActionRecord, method string) (StepResult, error) {
+	ctx = withCaptureNotBefore(ctx, time.Now())
 	captureFn := func(c context.Context) (image.Image, error) {
 		if e.order != nil {
 			e.order.KeepOrder()

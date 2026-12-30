@@ -621,3 +621,82 @@ func TestRecordingAcrossScripts(t *testing.T) {
 		t.Errorf("after Computer Use was off: %+v", res)
 	}
 }
+
+func TestPowerGuardAndHighFPSPreviewLifecycle(t *testing.T) {
+	var mu sync.Mutex
+	var calls []bool
+	pg := newPowerGuard(func(on bool) {
+		mu.Lock()
+		calls = append(calls, on)
+		mu.Unlock()
+	})
+	snap := func() []bool {
+		mu.Lock()
+		defer mu.Unlock()
+		out := make([]bool, len(calls))
+		copy(out, calls)
+		return out
+	}
+	assertCalls := func(want ...bool) {
+		t.Helper()
+		got := snap()
+		if len(got) != len(want) {
+			t.Fatalf("power calls = %v, want %v", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("power calls = %v, want %v", got, want)
+			}
+		}
+	}
+
+	// Direct guard idempotency and re-acquire.
+	r1 := pg.acquire()
+	r2 := pg.acquire()
+	r1()
+	r1() // double release must not underflow
+	assertCalls(true)
+	r2()
+	assertCalls(true, false)
+	r3 := pg.acquire()
+	r3()
+	assertCalls(true, false, true, false)
+
+	// Host.Subscribe integration: mini/large never toggle; high ref-counts cleanly across targets.
+	mu.Lock()
+	calls = nil
+	mu.Unlock()
+	h := NewWith(func() (cu.Backend, error) { return &mockBackend{}, nil }, nil)
+	h.power = pg
+
+	_, unMini := h.Subscribe("pc", 0, 0, Tier("mini"), nil)
+	_, unLarge := h.Subscribe("pc", 0, 0, Tier("large"), nil)
+	assertCalls()
+
+	_, unHigh1 := h.Subscribe("pc", 0, 0, Tier("high"), nil)
+	assertCalls(true)
+	_, unHigh2 := h.Subscribe("pc", 0, 0, Tier("high"), nil)
+	_, unHigh3 := h.Subscribe("pc", 0, 1, Tier("high"), nil)
+	assertCalls(true)
+
+	unHigh1()
+	unHigh1() // double unsub (e.g. Lite Bash close + defer) must not underflow
+	assertCalls(true)
+	unHigh2()
+	assertCalls(true)
+	unHigh3()
+	assertCalls(true, false)
+
+	unMini()
+	unLarge()
+	assertCalls(true, false)
+
+	// Disabling the host while a high viewer is active immediately restores default power policy.
+	_, unHigh4 := h.Subscribe("pc", 0, 0, Tier("high"), nil)
+	assertCalls(true, false, true)
+	h.SetEnabled(false)
+	assertCalls(true, false, true, false)
+	unHigh4()
+	assertCalls(true, false, true, false)
+
+}

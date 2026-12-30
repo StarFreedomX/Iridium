@@ -118,6 +118,7 @@ const (
 // uiaObj is a COM interface pointer with a larger vtable table (IUIAutomationElement has >44 slots).
 type uiaObj = *struct{ vtbl *[64]uintptr }
 
+//go:uintptrescapes
 func callUIA(o uiaObj, slot int, args ...uintptr) uintptr {
 	r, _, _ := syscall.SyscallN(o.vtbl[slot], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	return r
