@@ -132,8 +132,8 @@ type Avatar struct {
 
 // AgentCard is a session's agent's card where it runs (Card): its persona; its own face, a glyph
 // (Glyph) or an image, its version (Face: a glyph's too; "" none of its own); FaceInfo: which layer
-// supplies the displayed face (nil on older peers); FaceGlyph: the appearance's glyph when
-// FaceInfo.From is "appearance" and the appearance uses a glyph.
+// supplies the displayed face (nil on older peers); FaceGlyph: the glyph of the visible
+// picture when supplied by a profile or a library card.
 type AgentCard struct {
 	Role      string        `json:"role,omitempty"`
 	Persona   string        `json:"persona,omitempty"`

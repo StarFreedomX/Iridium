@@ -841,6 +841,8 @@ var schema = []string{
 	`CREATE INDEX avatars_version ON avatars(key, version);`,
 	// 124: separate reusable instructions and faces from runtime choices.
 	splitCards,
+	// 125: optional default avatars on templates split from the same original card.
+	templateAvatars,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

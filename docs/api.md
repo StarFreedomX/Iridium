@@ -322,7 +322,8 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `POST /v1/internal/harness` | 同上权限。管理 CLI 传 `{agent, action, stopIdle?}`，操作为 `check/install/upgrade/reinstall/uninstall`，`check` 同时查 CLI 与从 npm 安装的额度插件。操作程序时不可有回合或审批，停空闲进程须明确 `stopIdle:true`。额度插件操作传 `{"agent":"pi","action":"...","addon":"usage"}`（`agent` 也可为 `dsh`）：`addon-check` 只查插件（返回 200 与该行，不占任务位；任务运行中回 409 `busy`），`addon-install` 安装，`addon-upgrade` 由服务端重查 npm 最新版并升级，`addon-remove` 移除。pi 管理用户级 `pi-usage-for-iridium`，`dsh` 管理 `sdk` 配置下的 `dsh-usage-for-iridium`。插件变更在新会话生效，已有会话继续运行。`other` 非空时在原安装位置管理。除 `addon-check` 外所有操作返回 202 后轮询 GET，同一 Agent 同时只能执行一项。 |
 | `GET /v1/internal/agents/managed` | 管理员列出本节点的全部 Agent，其他登录只列自己开启的。每行的 `in` 只含可见频道。 |
 | `POST /v1/internal/agents/archive` | 传 `{sessions: [会话 ID], archived: true}` 归档并移出本节点全部频道。传 `false` 恢复会话，重新入群请在相应频道找回。仍挂在所选会话下的子会话一同处理。管理员指定不存在的会话时整批返回 404。普通登录指定未知或他人的会话时整批返回 403。 |
-| `GET`、`POST /v1/internal/templates`、`PATCH`、`DELETE /v1/internal/templates/{id}` | 模板含 `name`、`persona`、`folder?`、`sort?`。见 `docs/channels.md`“模板与外观” |
+| `GET`、`POST /v1/internal/templates`、`PATCH`、`DELETE /v1/internal/templates/{id}` | 模板含 `name`、`persona`、`avatar?`、`folder?`、`sort?`。省略头像保留原图，`PATCH` 传 `{"avatar":""}` 清除默认头像。见 `docs/channels.md`“模板与外观” |
+| `GET /v1/internal/templates/{id}/avatar` | 模板默认头像。默认返回 128px，`?size=large` 返回 512px，无头像时返回 404 |
 | `GET`、`POST /v1/internal/appearances`、`PATCH`、`DELETE /v1/internal/appearances/{id}` | 外观含 `name`、`avatar?`、`folder?`、`sort?`。两类卡均可在创建时给 `session` 从会话复制，给 `over` 覆盖指定 ID |
 | `GET`、`DELETE /v1/internal/model-uses` | 查看或隐藏本人最近使用的模型 |
 | `GET /v1/internal/personas` | `HostPersona[]`：各台电脑上 agent 的宿主给的人格（报了 `agent.personas` 的执行端，本机的在前，每台按 30 秒缓存），`{machine, machineName, agent, id, name, description?, text, from?}`，整段 `text` 拿来当设定；没有就是空表（otae，2026-11-22；`docs/exec.md`） |

@@ -21,7 +21,7 @@ func TestCrossNodeCards(t *testing.T) {
 	source := pairBothNamed(t, library, entry, "Entry", "Library")
 	var tpl api.Template
 	var picture, follow api.Appearance
-	library.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Reviewer", Persona: "Check the draft"}, &tpl)
+	library.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Reviewer", Persona: "Check the draft", Avatar: "📚"}, &tpl)
 	library.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cake", Avatar: makeTestPNG(t, 600, 600, color.RGBA{G: 155, A: 255})}, &picture)
 	runtime.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cake", Avatar: "🧁"}, &follow)
 	ch := entry.create(200, "web", api.NewSession{Cwd: atHost(entry.work)})
@@ -39,7 +39,11 @@ func TestCrossNodeCards(t *testing.T) {
 		return ""
 	}
 	// The model provider has no link to the library.
-	sid := add("Mio", picture.ID, source)
+	sid := add("Rui", "", "")
+	if p := runtime.s.st.Profile(store.ChannelProfileKey(sid)); p.Avatar != "📚" || p.FaceTemplate != "" {
+		t.Fatalf("template snapshot: %+v", p)
+	}
+	sid = add("Mio", picture.ID, source)
 	p := runtime.s.st.Profile(store.ChannelProfileKey(sid))
 	if p.Role != "Reviewer" || p.Persona != tpl.Persona || p.FaceAppearance != "" {
 		t.Fatalf("copied profile: %+v", p)
@@ -60,7 +64,7 @@ func TestCrossNodeCards(t *testing.T) {
 		t.Fatalf("copied glyph: %q", glyph)
 	}
 	sid = add("Sora", follow.ID, model)
-	if p := runtime.s.st.Profile(store.ChannelProfileKey(sid)); p.FaceAppearance != follow.ID {
+	if p := runtime.s.st.Profile(store.ChannelProfileKey(sid)); p.FaceAppearance != follow.ID || p.Avatar != "" {
 		t.Fatalf("lost follow: %+v", p)
 	}
 	runtime.want(200, "web", "PATCH", "/v1/internal/appearances/"+follow.ID, api.AppearancePatch{Avatar: new("🎂")}, nil)
@@ -80,9 +84,10 @@ func TestCardsInSharedChannel(t *testing.T) {
 	entry, host, peer := start(t), start(t), start(t)
 	node, ch, _ := remoteRoom(t, host, entry)
 	other := pairBothNamed(t, peer, host, "Channel", "Library")
-	var tpl api.Template
+	var tpl, local api.Template
+	peer.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Local", Persona: "Run here", Avatar: "🎨"}, &local)
 	var face api.Appearance
-	entry.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Writer", Persona: "Draft"}, &tpl)
+	entry.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Writer", Persona: "Draft", Avatar: "📚"}, &tpl)
 	entry.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cupcake", Avatar: "🧁"}, &face)
 	remote := node + "/" + ch
 	path := "/v1/internal/channels/" + url.PathEscape(remote) + "/members"
@@ -102,12 +107,12 @@ func TestCardsInSharedChannel(t *testing.T) {
 		t.Fatal("a failed card lookup wrote a message")
 	}
 	msg(200, tpl.ID)
-	entry.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Node: other, Appearance: face.ID, AppearanceNode: node + "/" + other, Nick: "Ren"}, &ms)
+	entry.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Node: other, Template: local.ID, TemplateNode: node + "/" + other, Appearance: face.ID, AppearanceNode: node + "/" + other, Nick: "Ren"}, &ms)
 	found := false
 	for _, m := range ms.Members {
 		if m.Name == "Ren" || m.Shown == "Ren" {
 			found = true
-			if p := peer.s.st.Profile(store.ChannelProfileKey(m.Session)); p.FaceAppearance != face.ID {
+			if p := peer.s.st.Profile(store.ChannelProfileKey(m.Session)); p.FaceAppearance != face.ID || p.FaceTemplate != local.ID {
 				t.Fatalf("same peer appearance: %+v", p)
 			}
 		}

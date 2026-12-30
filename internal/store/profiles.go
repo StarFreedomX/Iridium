@@ -13,6 +13,9 @@ func ChannelProfileKey(id string) string { return "c:" + id }
 // PersonProfileKey is the profile key of a person or an app, by its member ("<app>/<login>", "<app>").
 func PersonProfileKey(member string) string { return "u:" + member }
 
+// TemplateProfileKey is the profile key of a template's default avatar.
+func TemplateProfileKey(id string) string { return "t:" + id }
+
 // AppearanceProfileKey is the profile key of an appearance.
 func AppearanceProfileKey(id string) string { return "a:" + id }
 
@@ -22,26 +25,27 @@ func BackgroundKey(key string) string { return "b:" + key }
 
 // Profile is what is kept of a profile beside its name and its face's image: Persona, an agent's
 // own words on how it works, for its system prompt alone; Avatar: an emoji or a colour
-// ("#2f4f6f") in place of an image, "" for the image, or none; FaceAppearance: the appearance ID whose
-// avatar this session follows when it has no avatar of its own (avatar layer only, not binding).
+// ("#2f4f6f") in place of an image, "" for the image, or none. FaceAppearance and
+// FaceTemplate are IDs followed for their avatars only, in that order.
 // The table's background column is no longer read or written.
 type Profile struct {
 	Role           string
 	Persona        string
 	Avatar         string
 	FaceAppearance string
+	FaceTemplate   string
 }
 
 // Profile is the profile kept under key; zero if none.
 func (s *Store) Profile(key string) Profile {
 	var p Profile
-	_ = s.db.QueryRow(`SELECT role_name, persona, avatar, face_appearance FROM profiles WHERE key = ?`, key).Scan(&p.Role, &p.Persona, &p.Avatar, &p.FaceAppearance)
+	_ = s.db.QueryRow(`SELECT role_name, persona, avatar, face_appearance, face_template FROM profiles WHERE key = ?`, key).Scan(&p.Role, &p.Persona, &p.Avatar, &p.FaceAppearance, &p.FaceTemplate)
 	return p
 }
 
 // Profiles are the profiles whose keys begin with prefix, by key.
 func (s *Store) Profiles(prefix string) (map[string]Profile, error) {
-	rows, err := s.db.Query(`SELECT key, role_name, persona, avatar, face_appearance FROM profiles WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
+	rows, err := s.db.Query(`SELECT key, role_name, persona, avatar, face_appearance, face_template FROM profiles WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +54,7 @@ func (s *Store) Profiles(prefix string) (map[string]Profile, error) {
 	for rows.Next() {
 		var k string
 		var p Profile
-		if err := rows.Scan(&k, &p.Role, &p.Persona, &p.Avatar, &p.FaceAppearance); err != nil {
+		if err := rows.Scan(&k, &p.Role, &p.Persona, &p.Avatar, &p.FaceAppearance, &p.FaceTemplate); err != nil {
 			return nil, err
 		}
 		out[k] = p
@@ -65,9 +69,9 @@ func (s *Store) SetProfile(key string, p Profile) error {
 		_, err := s.db.Exec(`DELETE FROM profiles WHERE key = ?`, key)
 		return err
 	}
-	_, err := s.db.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, face_appearance, at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (key) DO UPDATE SET role_name = excluded.role_name, persona = excluded.persona, avatar = excluded.avatar, face_appearance = excluded.face_appearance, at = excluded.at`,
-		key, p.Role, p.Persona, p.Avatar, p.FaceAppearance, now())
+	_, err := s.db.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, face_appearance, face_template, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET role_name = excluded.role_name, persona = excluded.persona, avatar = excluded.avatar, face_appearance = excluded.face_appearance, face_template = excluded.face_template, at = excluded.at`,
+		key, p.Role, p.Persona, p.Avatar, p.FaceAppearance, p.FaceTemplate, now())
 	return err
 }
 

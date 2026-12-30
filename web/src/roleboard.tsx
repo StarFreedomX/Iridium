@@ -4,16 +4,18 @@ import { Check, ChevronLeft, FileText, Folder, Palette, Plus, Trash2 } from "luc
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Appearance, Template } from "./api/types.gen";
 import { PersonaMax } from "./api/types.gen";
+import { useFacePick } from "./apps";
+import { asDataURL } from "./facepick";
 import { useApi } from "./api/useapi";
 import { validLabel } from "./chat/channel/lib";
 import { t, useLang } from "./i18n";
 import { useTemplates, useAppearances } from "./libraries";
 import { HostPersonas } from "./persona";
 import { cardsIn, allFolders, folderName, normFolder, parentOf, subfolders } from "./rolefolders";
-import { LIFT, LIFT_KEY, usePortrait } from "./roledeck";
+import { LIFT, LIFT_KEY } from "./roledeck";
 import { showRole, useRoleShown } from "./rolesopen";
 import { toast, errText } from "./toast";
-import { cn } from "./ui";
+import { cn, FaceChangeOver } from "./ui";
 
 type Section = "templates" | "appearances";
 type Entry = Template | Appearance;
@@ -84,7 +86,10 @@ function LibrarySection({
           >
             {"persona" in item ? (
               <>
-                <b className="w-full truncate text-sm">{item.name}</b>
+                <span className="flex w-full items-center gap-2">
+                  {item.avatar && <img src={item.avatar} alt="" className="size-7 shrink-0 rounded-full object-cover" />}
+                  <b className="truncate text-sm">{item.name}</b>
+                </span>
                 <span className="line-clamp-4 whitespace-pre-wrap text-xs leading-5 text-ink-3">{item.persona}</span>
               </>
             ) : (
@@ -134,8 +139,8 @@ function Editor({
   const [path, setPath] = useState(entry?.folder ?? folder);
   const [persona, setPersona] = useState(entry && "persona" in entry ? entry.persona : "");
   const [avatar, setAvatar] = useState<string>();
-  const pic = avatar ?? (entry && "avatar" in entry ? entry.avatar : undefined);
-  const portrait = usePortrait(pic, <Palette size={17} />, setAvatar);
+  const pic = avatar ?? entry?.avatar;
+  const portrait = useFacePick(async (blob) => setAvatar(await asDataURL(blob)), t("profile.avatar"));
   const [armed, arm] = useState(false);
   const [busy, working] = useState(false);
   const normalized = normFolder(path);
@@ -148,14 +153,13 @@ function Editor({
     }
     working(true);
     try {
-      const common = { name: name.trim(), folder: normalized ?? "" };
+      const common = { name: name.trim(), folder: normalized ?? "", ...(avatar !== undefined ? { avatar } : {}) };
       if (remove && entry) await (tpl ? api.deleteTemplate(entry.id, node) : api.deleteAppearance(entry.id, node));
       else if (tpl) {
         const body = { ...common, persona: persona.trim() };
         await (entry ? api.patchTemplate(entry.id, body, node) : api.newTemplate(body, node));
       } else {
-        const body = { ...common, ...(avatar !== undefined ? { avatar } : {}) };
-        await (entry ? api.patchAppearance(entry.id, body, node) : api.newAppearance(body, node));
+        await (entry ? api.patchAppearance(entry.id, common, node) : api.newAppearance(common, node));
       }
       await qc.invalidateQueries({ queryKey: [kind] });
       back();
@@ -177,7 +181,7 @@ function Editor({
         ) : (
           <button
             type="button"
-            disabled={!valid || busy || portrait.pending}
+            disabled={!valid || busy || !!portrait.crop}
             onClick={() => void save()}
             className="g-press flex h-8 items-center gap-1 rounded-lg bg-ink px-3 text-sm text-paper disabled:opacity-40"
           >
@@ -186,20 +190,33 @@ function Editor({
           </button>
         )}
       </header>
-      {!tpl && (
-        <div className="flex flex-col items-center gap-2">
-          <button
-            type="button"
-            disabled={readOnly}
-            aria-label={t("profile.avatar")}
-            onClick={portrait.face.run}
-            className="g-press grid size-24 place-items-center overflow-hidden rounded-full g-disc text-ink-3 hover:g-picked"
-          >
-            {pic ? <img src={pic} alt="" className="size-full object-cover" /> : <Palette size={30} />}
-          </button>
-          {!readOnly && portrait.editor}
-        </div>
-      )}
+      <div className="flex flex-col items-center gap-2">
+        <button
+          type="button"
+          disabled={readOnly || busy || !!portrait.crop}
+          aria-label={t("profile.avatar")}
+          onClick={portrait.open}
+          className="group g-press g-disc relative grid size-24 place-items-center overflow-hidden rounded-full text-ink-3"
+        >
+          {pic ? <img src={pic} alt="" className="size-full object-cover" /> : tpl ? <FileText size={30} /> : <Palette size={30} />}
+          {!readOnly && <FaceChangeOver size={96} />}
+        </button>
+        {!readOnly && (
+          <>
+            {portrait.input}
+            {portrait.crop || (
+              <div className="flex gap-1 text-sm">
+                <button type="button" className="g-press rounded-lg px-3 py-1.5 hover:g-picked" disabled={busy} onClick={portrait.open}>
+                  {t("profile.upload")}
+                </button>
+                <button type="button" className="g-press rounded-lg px-3 py-1.5 text-err hover:g-picked disabled:opacity-40" disabled={busy || !pic} onClick={() => setAvatar("")}>
+                  {t("profile.remove")}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
       <label className="flex flex-col gap-1 text-xs text-ink-3">
         {t("profile.name")}
         <input readOnly={readOnly} className={field} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />

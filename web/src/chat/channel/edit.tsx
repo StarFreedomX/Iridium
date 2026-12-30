@@ -175,7 +175,7 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
 
 const KEY = "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm hover:g-picked disabled:opacity-50 pointer-coarse:h-9";
 
-// A template copies the prompt. An appearance copies the avatar.
+// A template saves instructions and an optional portrait. An appearance saves the portrait alone.
 function SaveCardRow({ session, appearance = false }: { session: string; appearance?: boolean }) {
   const templates = useTemplates(),
     appearances = useAppearances();

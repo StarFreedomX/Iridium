@@ -393,7 +393,7 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 		key := store.ChannelProfileKey(id)
 		prof := s.st.Profile(key)
 		if p.Template != nil {
-			prof.Role, prof.Persona = tpl.Name, tpl.Persona
+			prof.Role, prof.Persona, prof.FaceTemplate = tpl.Name, tpl.Persona, tpl.ID
 		}
 		if p.Appearance != nil {
 			prof.FaceAppearance = *p.Appearance
@@ -436,13 +436,13 @@ func (l localSessions) Card(_ context.Context, id string) (sessions.AgentCard, e
 	p := s.st.Profile(key)
 	faces := s.knownFaces()
 	_, ownV, _ := faceIn(faces, key, "")
-	_, _, from, appearanceID, faceGlyph, _ := agentFaceIn(faces, id, st)
+	_, _, from, faceGlyph, _ := agentFaceIn(faces, id, st)
 	return sessions.AgentCard{
 		Role:      p.Role,
 		Persona:   p.Persona,
 		Glyph:     p.Avatar,
 		Face:      ownV,
-		FaceInfo:  &api.FaceInfo{From: from, Appearance: appearanceID, Model: resolvedModelID(st)},
+		FaceInfo:  &api.FaceInfo{From: from, Appearance: p.FaceAppearance, Template: p.FaceTemplate, Model: resolvedModelID(st)},
 		FaceGlyph: faceGlyph,
 	}, nil
 }

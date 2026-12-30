@@ -7,7 +7,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
-// Templates are copied into the session. Its avatar follows a separate appearance.
+// Split the old cards into independent templates and appearances.
 const splitCards = `
 CREATE TABLE templates (id TEXT PRIMARY KEY, name TEXT NOT NULL, persona TEXT NOT NULL,
   folder TEXT NOT NULL DEFAULT '', sort REAL NOT NULL, created_at INTEGER NOT NULL);
@@ -33,6 +33,19 @@ UPDATE avatars SET key='a:'||substr(key,3) WHERE key GLOB 'r:*' AND substr(key,3
 DELETE FROM profiles WHERE key GLOB 'r:*';
 DELETE FROM avatars WHERE key GLOB 'r:*' OR key GLOB 'b:r:*';
 DROP TABLE role_uses;`
+
+// Migration 124 preserved the source ID and creation time in both libraries.
+// Seed a separate default picture only for the two halves of one old card.
+const templateAvatars = `
+ALTER TABLE profiles ADD COLUMN face_template TEXT NOT NULL DEFAULT '';
+INSERT INTO profiles(key,avatar,at)
+ SELECT 't:'||t.id,p.avatar,p.at FROM templates t
+ JOIN appearances a USING(id,created_at)
+ JOIN profiles p ON p.key='a:'||a.id WHERE p.avatar<>'';
+INSERT INTO avatars(key,image,large,version,at)
+ SELECT 't:'||t.id,v.image,v.large,v.version,v.at FROM templates t
+ JOIN appearances a USING(id,created_at)
+ JOIN avatars v ON v.key='a:'||a.id;`
 
 // 0.2.113 can still need RoleNamesBack on first boot. Keep even names from
 // cards without a prompt until the following drop-memories upgrade.
@@ -126,17 +139,19 @@ func (s *Store) AppearanceUsed(login, id string) error {
 }
 
 func (s *Store) DeleteTemplate(id string) error {
-	_, err := s.db.Exec(`DELETE FROM templates WHERE id=?`, id)
-	return err
+	return s.deleteCard(id, TemplateProfileKey(id), `UPDATE profiles SET face_template='' WHERE face_template=?`, `DELETE FROM templates WHERE id=?`)
 }
 
 func (s *Store) DeleteAppearance(id string) error {
-	key := AppearanceProfileKey(id)
+	return s.deleteCard(id, AppearanceProfileKey(id), `UPDATE profiles SET face_appearance='' WHERE face_appearance=?`, `DELETE FROM appearances WHERE id=?`)
+}
+
+func (s *Store) deleteCard(id, key, unlink, remove string) error {
 	defer s.facesChanged()
 	return s.Tx(func(tx *sql.Tx) error {
 		for _, q := range []struct{ sql, arg string }{
 			{`DELETE FROM avatars WHERE key=?`, key}, {`DELETE FROM profiles WHERE key=?`, key},
-			{`UPDATE profiles SET face_appearance='' WHERE face_appearance=?`, id}, {`DELETE FROM appearances WHERE id=?`, id},
+			{unlink, id}, {remove, id},
 		} {
 			if _, err := tx.Exec(q.sql, q.arg); err != nil {
 				return err

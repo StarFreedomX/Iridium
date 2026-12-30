@@ -409,8 +409,8 @@ func TestMoveAgentProfile(t *testing.T) {
 func TestSplitCards(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cards.db")
 	db := openAt(t, path, 123)
-	_, err := db.Exec(`INSERT INTO roles(id,kind,name,agent_name,agent,created_at) VALUES ('both','','Review','Mio','claude',1),('pic','decor','','Mio2','',2);
- INSERT INTO profiles(key,persona,avatar,face_role,at) VALUES ('r:both','read this','','',1),('r:pic','','🧁','',1),('c:one','','','both',1);
+	_, err := db.Exec(`INSERT INTO roles(id,kind,name,agent_name,agent,created_at) VALUES ('both','','Review','Mio','claude',1),('pic','decor','','Mio2','',2),('glyph','','Guide','','claude',3);
+ INSERT INTO profiles(key,persona,avatar,face_role,at) VALUES ('r:both','read this','','',1),('r:pic','','🧁','',1),('c:one','','','both',1),('r:glyph','guide','🎓','',3);
  INSERT INTO avatars(key,image,large,version,at) VALUES ('r:both',x'12',x'3456','v1',1);
  INSERT INTO role_uses(login,role,at) VALUES ('me','both',44)`)
 	if err != nil {
@@ -423,11 +423,11 @@ func TestSplitCards(t *testing.T) {
 	}
 	defer s.Close()
 	ts, err := s.Templates("me")
-	if err != nil || len(ts) != 1 || ts[0].Name != "Review" || ts[0].Persona != "read this" || ts[0].Used != 44 {
+	if err != nil || len(ts) != 2 || ts[0].Name != "Review" || ts[0].Persona != "read this" || ts[0].Used != 44 {
 		t.Fatalf("templates: %+v %v", ts, err)
 	}
 	pics, err := s.Appearances("me")
-	if err != nil || len(pics) != 2 || pics[0].Used != 44 || s.Profile("a:pic").Avatar != "🧁" || s.Profile("c:one").FaceAppearance != "both" {
+	if err != nil || len(pics) != 3 || pics[0].Used != 44 || s.Profile("a:pic").Avatar != "🧁" || s.Profile("c:one").FaceAppearance != "both" {
 		t.Fatalf("appearances: %+v %v", pics, err)
 	}
 	if _, large, v, ok, err := s.AvatarPair("a:both"); err != nil || !ok || v != "v1" || len(large) != 2 {
@@ -435,6 +435,12 @@ func TestSplitCards(t *testing.T) {
 	}
 	if err := s.DeleteAppearance("both"); err != nil || s.Profile("c:one").FaceAppearance != "" {
 		t.Fatal("still followed", err)
+	}
+	if _, large, v, ok, err := s.AvatarPair("t:both"); err != nil || !ok || v != "v1" || len(large) != 2 {
+		t.Fatalf("lost independent template image: %v", err)
+	}
+	if s.Profile("t:glyph").Avatar != "🎓" || s.Profile("t:pic").Avatar != "" {
+		t.Fatal("wrong template glyphs after migration")
 	}
 	if _, ok, err := s.Template("both"); !ok || err != nil {
 		t.Fatal("template lost", err)

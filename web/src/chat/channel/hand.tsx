@@ -310,7 +310,9 @@ function HandColor({ channel, card, cards }: { channel: string; card: Card; card
 }
 
 export function LeadCard({ channel, card }: { channel: string; card: Card }) {
-  const avatar = findCard(useChannelAppearances(channel, true), card.body.appearance, card.body.appearanceNode)?.avatar || card.avatar;
+  const appearance = findCard(useChannelAppearances(channel, true), card.body.appearance, card.body.appearanceNode);
+  const template = findCard(useChannelTemplates(channel, true), card.body.template, card.body.templateNode);
+  const avatar = appearance?.avatar || template?.avatar || card.avatar;
   return (
     <div className="mx-3 mb-1 flex items-center gap-1.5 text-xs text-ink-3">
       <span aria-hidden>→</span>
@@ -494,7 +496,7 @@ function Table({ channel, bottom }: { channel: string; bottom?: number }) {
                   if (i < drag.origin && i >= drag.target) slot++;
                 }
                 const template = findCard(templates, c.body.template, c.body.templateNode);
-                const avatar = findCard(appearances, c.body.appearance, c.body.appearanceNode)?.avatar;
+                const avatar = findCard(appearances, c.body.appearance, c.body.appearanceNode)?.avatar || template?.avatar;
                 const nick = c.body.nick || c.body.previewNick;
                 const color = handColor(c);
                 const folded = step < width - 8 && i !== topIndex && !d;

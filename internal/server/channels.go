@@ -1607,28 +1607,29 @@ func (s *Server) agentModelFacePut(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// appearanceSessions lists active agent sessions currently following appearanceID's avatar.
-func (s *Server) appearanceSessions(appearanceID string) []string {
-	if s.m == nil || appearanceID == "" {
+// Editing or deleting a card refreshes every live follower, including linked sessions.
+func (s *Server) cardSessions(key string) []string {
+	if s.m == nil {
 		return nil
 	}
 	rows, err := s.m.AgentRows(context.Background())
-	if err != nil || len(rows) == 0 {
+	if err != nil {
 		return nil
 	}
-	appearances := s.knownFaces().Appearances
+	faces := s.knownFaces()
 	var ids []string
 	for _, row := range rows {
-		if appearances[store.ChannelProfileKey(row.ID)] == appearanceID {
+		session := store.ChannelProfileKey(row.ID)
+		if store.AppearanceProfileKey(faces.Appearances[session]) == key || store.TemplateProfileKey(faces.Templates[session]) == key {
 			ids = append(ids, row.ID)
 		}
 	}
 	return ids
 }
 
-// refreshAppearance refreshes sessions following appearanceID so linked peers receive updated face versions.
-func (s *Server) refreshAppearance(appearanceID string) {
-	if ids := s.appearanceSessions(appearanceID); len(ids) > 0 {
+func (s *Server) refreshCardFaces(ids []string) {
+	s.cardsChanged(true)
+	if len(ids) > 0 {
 		s.m.Refresh(ids)
 	}
 }
@@ -2200,7 +2201,7 @@ func avatarIn(src faceSrc, ch string, st *api.SessionState) (image []byte, versi
 	if st == nil || st.Channel {
 		return faceIn(src, store.ChannelProfileKey(ch), "")
 	}
-	img, v, _, _, _, ok := agentFaceIn(src, ch, st)
+	img, v, _, _, ok := agentFaceIn(src, ch, st)
 	return img, v, ok
 }
 

@@ -46,15 +46,17 @@ type FaceFrom string
 const (
 	FaceFromOwn        FaceFrom = "own"
 	FaceFromAppearance FaceFrom = "appearance"
+	FaceFromTemplate   FaceFrom = "template"
 	FaceFromModel      FaceFrom = "model"
 	FaceFromNone       FaceFrom = ""
 )
 
-// FaceInfo reports which layer supplies an agent's avatar and the appearance/model targets for changing
+// FaceInfo reports which layer supplies an agent's avatar and the card/model targets for changing
 // defaults. Absent (nil) on replies from older nodes that do not distinguish layers.
 type FaceInfo struct {
 	From       FaceFrom `json:"from"`
 	Appearance string   `json:"appearance,omitempty"`
+	Template   string   `json:"template,omitempty"`
 	Model      string   `json:"model,omitempty"`
 }
 

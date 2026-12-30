@@ -39,7 +39,7 @@ func (s *Server) sourceOf(ref, host, channel string) (cardSource, error) {
 func (src cardSource) path(kind, host, channel string) string {
 	p := "/v1/internal/" + kind
 	q := url.Values{}
-	if kind == "appearances" {
+	if kind == "appearances" || kind == "templates" {
 		q.Set("glyph", "1")
 	}
 	if src.app == host && channel != "" {
@@ -75,8 +75,7 @@ func (s *Server) cardNodeID(ctx context.Context, c caller, host, ch, ref string)
 	return ref, nil
 }
 
-func (s *Server) localCardAvatar(id string) (string, error) {
-	key := store.AppearanceProfileKey(id)
+func (s *Server) localCardAvatar(key string) (string, error) {
 	img, _, ok, err := s.st.AvatarSize(key, true)
 	if err != nil {
 		return "", err
@@ -91,14 +90,14 @@ func cardImage(img []byte) string {
 	return "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
 }
 
-func (s *Server) cardAvatar(ctx context.Context, app string, a api.Appearance) (string, error) {
+func (s *Server) cardAvatar(ctx context.Context, app, key, avatar string) (string, error) {
 	if app == "" {
-		return s.localCardAvatar(a.ID)
+		return s.localCardAvatar(key)
 	}
-	if !strings.HasPrefix(a.Avatar, "/") {
-		return a.Avatar, nil
+	if !strings.HasPrefix(avatar, "/") {
+		return avatar, nil
 	}
-	u, err := url.Parse(a.Avatar)
+	u, err := url.Parse(avatar)
 	if err != nil {
 		return "", err
 	}
@@ -107,10 +106,10 @@ func (s *Server) cardAvatar(ctx context.Context, app string, a api.Appearance) (
 	u.RawQuery = q.Encode()
 	img, _, ok := s.nodeFace(ctx, app, u.String())
 	if !ok {
-		img, _, ok = s.nodeFace(ctx, app, a.Avatar)
+		img, _, ok = s.nodeFace(ctx, app, avatar)
 	}
 	if !ok {
-		return "", fault.New(fault.NotFound, "no appearance avatar")
+		return "", fault.New(fault.NotFound, "no card avatar")
 	}
 	return cardImage(img), nil
 }
@@ -156,32 +155,24 @@ func (s *Server) sourceAppearance(ctx context.Context, c caller, src cardSource,
 	return api.Appearance{}, fault.New(fault.NotFound, "no such appearance")
 }
 
-// The channel host resolves its own IDs and records their use. Other libraries
-// may only be reachable here, so copy their contents before forwarding.
-func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch string, m *api.NewMember) error {
-	if m.Template != "" {
-		src, err := s.sourceOf(m.TemplateNode, host, ch)
-		if err != nil {
-			return err
-		}
-		m.TemplateNode = ""
-		if src.app != host || src.peer != "" {
-			tpl, err := s.sourceTemplate(ctx, c, src, host, ch, m.Template)
-			if err != nil {
-				return err
-			}
-			m.RoleLabel = cmp.Or(m.RoleLabel, tpl.Name)
-			m.Persona = cmp.Or(m.Persona, tpl.Persona)
-			m.Template = ""
-		} else if host == "" {
-			if _, err := s.templateBy(m.Template); err != nil {
-				return err
-			}
-		}
+// App IDs are the nodes' own IDs, including a local node seen by a peer.
+// Keep a live reference only if the library belongs to the model's node.
+func (s *Server) runtimeLibrary(ctx context.Context, c caller, src cardSource, host, ch, node string) (string, error) {
+	if node == "" {
+		return "", nil
 	}
-	if m.Appearance == "" {
-		return nil
+	origin, err := s.cardNodeID(ctx, c, host, ch, cmp.Or(src.peer, src.app, s.self))
+	if err != nil {
+		return "", err
 	}
+	model, err := s.cardNodeID(ctx, c, host, ch, node)
+	if err != nil || model != origin {
+		return "", err
+	}
+	return origin, nil
+}
+
+func (s *Server) prepareAppearance(ctx context.Context, c caller, host, ch string, m *api.NewMember) error {
 	src, err := s.sourceOf(m.AppearanceNode, host, ch)
 	if err != nil {
 		return err
@@ -193,30 +184,63 @@ func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch stri
 		}
 		return err
 	}
-	appearance, err := s.sourceAppearance(ctx, c, src, host, ch, m.Appearance)
+	a, err := s.sourceAppearance(ctx, c, src, host, ch, m.Appearance)
 	if err != nil {
 		return err
 	}
-	// App IDs are the nodes' own IDs, including a local node seen by a peer.
-	origin, err := s.cardNodeID(ctx, c, host, ch, cmp.Or(src.peer, src.app, s.self))
-	if err != nil {
+	m.AppearanceNode, err = s.runtimeLibrary(ctx, c, src, host, ch, m.Node)
+	if err != nil || m.AppearanceNode != "" {
 		return err
-	}
-	model, err := s.cardNodeID(ctx, c, host, ch, m.Node)
-	if err != nil {
-		return err
-	}
-	if model != "" && model == origin {
-		m.AppearanceNode = origin
-		return nil
 	}
 	if m.Avatar == "" {
-		m.Avatar, err = s.cardAvatar(ctx, src.app, appearance)
+		m.Avatar, err = s.cardAvatar(ctx, src.app, store.AppearanceProfileKey(a.ID), a.Avatar)
 		if err != nil {
 			return err
 		}
 	}
 	m.Appearance = ""
+	return nil
+}
+
+// The channel host resolves its own IDs. Resolve the appearance first so
+// a hidden template picture does not need to travel over the link.
+func (s *Server) prepareMemberCards(ctx context.Context, c caller, host, ch string, m *api.NewMember) error {
+	if m.Appearance != "" {
+		if err := s.prepareAppearance(ctx, c, host, ch, m); err != nil {
+			return err
+		}
+	}
+	if m.Template == "" {
+		return nil
+	}
+	src, err := s.sourceOf(m.TemplateNode, host, ch)
+	if err != nil {
+		return err
+	}
+	m.TemplateNode = ""
+	if src.app == host && src.peer == "" {
+		if host == "" {
+			_, err = s.templateBy(m.Template)
+		}
+		return err
+	}
+	tpl, err := s.sourceTemplate(ctx, c, src, host, ch, m.Template)
+	if err != nil {
+		return err
+	}
+	m.TemplateNode, err = s.runtimeLibrary(ctx, c, src, host, ch, m.Node)
+	if err != nil || m.TemplateNode != "" {
+		return err
+	}
+	m.RoleLabel = cmp.Or(m.RoleLabel, tpl.Name)
+	m.Persona = cmp.Or(m.Persona, tpl.Persona)
+	if m.Avatar == "" && m.Appearance == "" {
+		m.Avatar, err = s.cardAvatar(ctx, src.app, store.TemplateProfileKey(tpl.ID), tpl.Avatar)
+		if err != nil {
+			return err
+		}
+	}
+	m.Template = ""
 	return nil
 }
 

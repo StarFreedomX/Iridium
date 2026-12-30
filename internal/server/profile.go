@@ -192,7 +192,7 @@ func (l liveFaces) drawnSize() int {
 type knownFaces store.Faces
 
 func (k knownFaces) profile(key string) store.Profile {
-	return store.Profile{Avatar: k.Glyphs[key], FaceAppearance: k.Appearances[key]}
+	return store.Profile{Avatar: k.Glyphs[key], FaceAppearance: k.Appearances[key], FaceTemplate: k.Templates[key]}
 }
 func (k knownFaces) avatar(key string) ([]byte, string, bool) {
 	v, ok := k.Versions[key]
@@ -228,28 +228,32 @@ func faceIn(src faceSrc, key string, fallback string) (img []byte, version strin
 	return nil, "", false
 }
 
-// agentFaceIn resolves an agent's avatar across the three layers in order:
-// own (c:<id>) -> followed appearance's own avatar (a:<face_appearance>) -> model default (m:<agent>:<model>).
-// appearanceID is always returned from the session's face_appearance regardless of which layer supplied the image.
-// faceGlyph is populated only when from == api.FaceFromAppearance and the appearance uses a glyph.
-func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, version string, from api.FaceFrom, appearanceID, faceGlyph string, ok bool) {
-	ckey := store.ChannelProfileKey(id)
-	appearanceID = src.profile(ckey).FaceAppearance
-	if img, v, found := faceIn(src, ckey, ""); found {
-		return img, v, api.FaceFromOwn, appearanceID, "", true
+// The first layer with a picture wins. Keep the glyph for saving a card
+// from the session without rasterising its current avatar.
+func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, version string, from api.FaceFrom, faceGlyph string, ok bool) {
+	key := store.ChannelProfileKey(id)
+	p := src.profile(key)
+	if img, v, ok := faceIn(src, key, ""); ok {
+		return img, v, api.FaceFromOwn, p.Avatar, true
 	}
-	if appearanceID != "" {
-		rkey := store.AppearanceProfileKey(appearanceID)
-		if img, v, found := faceIn(src, rkey, ""); found {
-			return img, v, api.FaceFromAppearance, appearanceID, src.profile(rkey).Avatar, true
+	if p.FaceAppearance != "" {
+		key = store.AppearanceProfileKey(p.FaceAppearance)
+		if img, v, ok := faceIn(src, key, ""); ok {
+			return img, v, api.FaceFromAppearance, src.profile(key).Avatar, true
 		}
 	}
-	if mkey := modelAvatarKey(st); mkey != "" {
-		if img, v, found := src.avatar(mkey); found {
-			return img, v, api.FaceFromModel, appearanceID, "", true
+	if p.FaceTemplate != "" {
+		key = store.TemplateProfileKey(p.FaceTemplate)
+		if img, v, ok := faceIn(src, key, ""); ok {
+			return img, v, api.FaceFromTemplate, src.profile(key).Avatar, true
 		}
 	}
-	return nil, "", api.FaceFromNone, appearanceID, "", false
+	if key := modelAvatarKey(st); key != "" {
+		if img, v, ok := src.avatar(key); ok {
+			return img, v, api.FaceFromModel, "", true
+		}
+	}
+	return nil, "", api.FaceFromNone, "", false
 }
 
 // serveFace answers with an image and its version. Asked for under that version (?v=, as the
@@ -339,7 +343,7 @@ func (s *Server) faceValue(c caller, v string, dir place.Place) (glyphOf string,
 
 // setFace writes the face a patch gives (avatar; nil: none given) into the profile under key
 // (p, changed in place). When large is true, both 128px and 512px variants are stored (for agents,
-// appearances and models). It says what changed ("avatar").
+// library cards and models). It says what changed ("avatar").
 func (s *Server) setFace(c caller, key string, p *store.Profile, avatar *string, dir place.Place, large bool) (what []string, err error) {
 	if avatar == nil {
 		return nil, nil

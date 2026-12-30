@@ -2485,6 +2485,7 @@ export interface Template {
   id: string;
   name: string;
   persona: string;
+  avatar?: string;
   folder?: string;
   sort?: number /* float64 */;
   used?: number /* int64 */;
@@ -2492,6 +2493,7 @@ export interface Template {
 export interface NewTemplate {
   name?: string;
   persona?: string;
+  avatar?: string;
   folder?: string;
   sort?: number /* float64 */;
   session?: string;
@@ -2500,6 +2502,7 @@ export interface NewTemplate {
 export interface TemplatePatch {
   name?: string;
   persona?: string;
+  avatar?: string;
   folder?: string;
   sort?: number /* float64 */;
 }
@@ -4536,16 +4539,18 @@ export interface Profile {
  */
 export const FaceFromOwn = "own";
 export const FaceFromAppearance = "appearance";
+export const FaceFromTemplate = "template";
 export const FaceFromModel = "model";
 export const FaceFromNone = "";
-export type FaceFrom = typeof FaceFromOwn | typeof FaceFromAppearance | typeof FaceFromModel | typeof FaceFromNone;
+export type FaceFrom = typeof FaceFromOwn | typeof FaceFromAppearance | typeof FaceFromTemplate | typeof FaceFromModel | typeof FaceFromNone;
 /**
- * FaceInfo reports which layer supplies an agent's avatar and the appearance/model targets for changing
+ * FaceInfo reports which layer supplies an agent's avatar and the card/model targets for changing
  * defaults. Absent (nil) on replies from older nodes that do not distinguish layers.
  */
 export interface FaceInfo {
   from: FaceFrom;
   appearance?: string;
+  template?: string;
   model?: string;
 }
 /**

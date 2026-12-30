@@ -44,7 +44,7 @@ function SelectionList({
   const first = offset % Math.max(choices.length, 1);
   const option = (item?: Item) => {
     const on = selected === item?.id && (!item || source === item.origin.source);
-    const avatar = item && "avatar" in item && item.avatar;
+    const avatar = item?.avatar;
     const title = item?.name ?? empty;
     const details = item && "persona" in item ? item.persona : item?.folder;
     const face = avatar ? (
