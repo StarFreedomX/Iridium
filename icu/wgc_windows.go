@@ -394,6 +394,7 @@ type wgcWindowSession struct {
 	mu         sync.Mutex
 	pending    uiaObj
 	poolState  wgcPoolTracker
+	drainErrHR uintptr
 	last       *image.RGBA
 	openedAt   time.Time
 	lastGrabAt time.Time
@@ -534,9 +535,15 @@ func (s *wgcWindowSession) drainOnceLocked() int {
 	got := 0
 	for {
 		var next uiaObj
-		if callUIA(s.pool, slotFramePoolTryGetNextFrame, uintptr(unsafe.Pointer(&next))) != 0 || next == nil {
+		hr := callUIA(s.pool, slotFramePoolTryGetNextFrame, uintptr(unsafe.Pointer(&next)))
+		if hr != 0 {
+			s.drainErrHR = hr
 			break
 		}
+		if next == nil {
+			break
+		}
+		s.drainErrHR = 0
 		got++
 		if s.pending != nil {
 			closeAndRelease(s.pending)
@@ -673,9 +680,32 @@ func (s *wgcWindowSession) tryGrabWarm(now time.Time, notBefore time.Time, sameT
 		}
 		return img, false, false, nil
 	}
-	s.lastGrabAt = now
+	drainHR := s.drainErrHR
+	s.drainErrHR = 0
+	dev := s.dev
 	last := s.last
+	s.poolState.reading = true
 	s.mu.Unlock()
+
+	devRemoved := isDXGIDeviceLostHR(drainHR) || dev.isRemoved()
+
+	s.mu.Lock()
+	s.poolState.reading = false
+	closed := s.closed
+	if !closed && !devRemoved && drainHR == 0 {
+		s.lastGrabAt = now
+	}
+	s.mu.Unlock()
+
+	if closed {
+		return nil, true, false, nil
+	}
+	if devRemoved {
+		return nil, false, true, fmt.Errorf("WGC device removed (hr=%#x)", drainHR)
+	}
+	if drainHR != 0 {
+		return nil, true, false, nil
+	}
 	if last == nil {
 		return nil, true, false, nil
 	}
