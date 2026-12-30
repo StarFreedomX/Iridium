@@ -500,6 +500,26 @@ func (s *Server) membersGet(w http.ResponseWriter, r *http.Request) {
 
 // memberFault answers with a membership's error.
 
+// The entry node may have expanded both card pictures after checking the
+// original invitation. Apply the same limits as a linked hand with text.
+func readMember(w http.ResponseWriter, r *http.Request, linked bool, req *api.NewMember) bool {
+	if !linked {
+		return readJSON(w, r, req)
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxCardBody))
+	if err == nil {
+		if !decodeJSON(w, bytes.NewReader(body), req) {
+			return false
+		}
+		if len(body)-satori.PortraitBytes(req.Avatar, req.TemplateAvatar) <= satori.MaxBody {
+			return true
+		}
+		err = &http.MaxBytesError{Limit: satori.MaxBody}
+	}
+	refuse(w, fault.BadRequest, "bad request body: "+err.Error())
+	return false
+}
+
 // memberAdd puts an agent in the channel: a session there is (Session), or a new one started
 // for it. Whoever may use that session, or start that agent there, may add it: a person of the
 // channel, an agent that is a member of it, or one that joins any it sees (joinsAny): itself,
@@ -519,7 +539,8 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req api.NewMember
-	if !readJSON(w, r, &req) {
+	linked := s.isLinkCaller(c)
+	if !readMember(w, r, linked, &req) {
 		return
 	}
 	namedNode := req.Session != "" && (req.Node != "" || strings.Contains(req.Session, "/"))
@@ -532,7 +553,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	// puts itself in, as an agent here does (joinsItself).
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	if s.isLinkCaller(c) && namedNode {
+	if linked && namedNode {
 		if err := s.linkNamedSession(ctx, c, ch, &req); err != nil {
 			s.error(w, r, err)
 			return

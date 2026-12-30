@@ -36,16 +36,27 @@ const (
 // MaxBody limits the request before a Link expands card portraits.
 const MaxBody = 1 << 20
 
-// A Link expands card IDs into base64 images after accepting the
-// original request. Bound the transfer and keep the usual limit on the rest.
-const maxCardBody = 16 << 20
+// MaxCardBody bounds a Link transfer after card IDs expand into inline portraits.
+const MaxCardBody = 16 << 20
+
+// PortraitBytes counts only the images a Link may add to an invitation.
+// All other bytes, including glyphs, still count towards MaxBody.
+func PortraitBytes(avatar, templateAvatar string) int {
+	var n int
+	for _, image := range []string{avatar, templateAvatar} {
+		if strings.HasPrefix(image, "data:image/") {
+			n += len(image)
+		}
+	}
+	return n
+}
 
 type cardBodyKey struct{}
 
 // ReadCardBody reads a linked message.create or channel.create once. The
 // server entry needs the sender and the service needs the same checked body.
 func ReadCardBody(w http.ResponseWriter, r *http.Request, method string) (*http.Request, []byte, error) {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCardBody))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxCardBody))
 	if err != nil {
 		return r, nil, err
 	}
@@ -66,18 +77,11 @@ func ReadCardBody(w http.ResponseWriter, r *http.Request, method string) (*http.
 			return r, nil, err
 		}
 		size := len(body)
-		discount := func(p portraits) {
-			for _, image := range []string{p.Avatar, p.TemplateAvatar} {
-				if strings.HasPrefix(image, "data:image/") {
-					size -= len(image)
-				}
-			}
-		}
 		if method == "channel.create" {
-			discount(req.Data.portraits)
+			size -= PortraitBytes(req.Data.Avatar, req.Data.TemplateAvatar)
 		}
 		for _, a := range req.Data.Members.Agents {
-			discount(a)
+			size -= PortraitBytes(a.Avatar, a.TemplateAvatar)
 		}
 		if size > MaxBody {
 			return r, nil, &http.MaxBytesError{Limit: MaxBody}

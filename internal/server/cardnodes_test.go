@@ -208,6 +208,22 @@ func TestLinkedHandPortraits(t *testing.T) {
 	var tpl api.Template
 	entry.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cloud", Avatar: portrait}, &face)
 	entry.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Writer", Persona: "Draft", Avatar: portrait}, &tpl)
+	// The entry expands both pictures for one invitation, taking it over 1 MiB.
+	// The copied appearance covers the template until the agent's own face is cleared.
+	path := "/v1/internal/channels/" + url.PathEscape(node+"/"+ch) + "/members"
+	entry.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Nick: "Yui", Template: tpl.ID, Appearance: face.ID}, nil)
+	id := host.agentOf(ch)
+	checkFace := func(want api.FaceFrom) {
+		t.Helper()
+		card, err := host.s.ss.Card(t.Context(), id)
+		if err != nil || card.FaceInfo == nil || card.FaceInfo.From != want {
+			t.Fatalf("want %s, got %+v (%v)", want, card.FaceInfo, err)
+		}
+	}
+	checkFace(api.FaceFromOwn)
+	host.want(200, "web", "PATCH", "/v1/internal/members/"+url.PathEscape(host.s.self+"/agent:"+id), api.ProfilePatch{Avatar: new("")}, nil)
+	checkFace(api.FaceFromTemplate)
+
 	var hand api.ChannelSetup
 	for i, name := range []string{"Mio", "Sora", "Kaze", "Rin"} {
 		m := api.NewMember{Agent: api.AgentClaude, Nick: name}
@@ -222,7 +238,7 @@ func TestLinkedHandPortraits(t *testing.T) {
 		"channel_id": node + "/" + ch, "content": "hello", "_data": map[string]any{"members": hand},
 	}, nil)
 	ids := host.memberIDs(ch)
-	if len(ids) != len(hand.Agents) {
+	if len(ids) != len(hand.Agents)+1 {
 		t.Fatalf("agents: %v", ids)
 	}
 	for _, id := range ids {
