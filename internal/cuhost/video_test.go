@@ -696,3 +696,64 @@ func TestVideoRecoveryAfterOpenAndCaptureFailure(t *testing.T) {
 		t.Fatalf("expected DeltaErr on image-mode open failure, got %+v", imgErr)
 	}
 }
+
+func TestVideoNoAckWaitReleasesAfterOneSecond(t *testing.T) {
+	t0 := time.Unix(1700000000, 0)
+	makeKey := func(seq int64, size int) *EncodedPacket {
+		return &EncodedPacket{Seq: seq, Key: seq == 1, IsVideo: true, Wire: make([]byte, size)}
+	}
+
+	// Case 1: fast first keyframe, never any ack -> held during 1s wait, released at 1s, then sends consecutively.
+	v := newVideoSubState()
+	v.ackExpectedUntil = t0.Add(time.Second)
+	if !v.enqueueLocked(makeKey(1, 32<<10)) {
+		t.Fatal("enqueue frame 1 failed")
+	}
+	v.popLocked(t0)
+	v.markWriteStartLocked(1, t0)
+	v.reportWriteLocked(t0.Add(20*time.Millisecond), 20*time.Millisecond, 32<<10)
+
+	if res := v.evalLocked(t0.Add(999*time.Millisecond), 20<<10); res.canSend {
+		t.Fatal("expected frame 2 held before 1s ack wait expires")
+	}
+	if res := v.evalLocked(t0.Add(time.Second), 20<<10); !res.canSend {
+		t.Fatal("expected frame 2 released immediately once 1s ack wait expires")
+	}
+	if !v.ackExpectedUntil.IsZero() || len(v.ledger) != 0 {
+		t.Fatalf("expected wait deadline and ledger cleared after reset: wait=%v ledger=%d", v.ackExpectedUntil, len(v.ledger))
+	}
+	for seq := int64(2); seq <= 5; seq++ {
+		at := t0.Add(time.Second + time.Duration(seq-2)*70*time.Millisecond)
+		if !v.enqueueLocked(makeKey(seq, 24<<10)) {
+			t.Fatalf("enqueue frame %d failed", seq)
+		}
+		v.popLocked(at)
+		v.markWriteStartLocked(seq, at)
+		v.reportWriteLocked(at.Add(15*time.Millisecond), 15*time.Millisecond, 24<<10)
+		if res := v.evalLocked(at.Add(20*time.Millisecond), 24<<10); !res.canSend {
+			t.Fatalf("expected frame %d to keep sending without acks", seq+1)
+		}
+	}
+
+	// Case 2: slow first keyframe still writing past 1s must not clear ledger or wipe write-based degradation.
+	v2 := newVideoSubState()
+	v2.ackExpectedUntil = t0.Add(time.Second)
+	v2.enqueueLocked(makeKey(1, 64<<10))
+	v2.popLocked(t0)
+	v2.markWriteStartLocked(1, t0)
+	if res := v2.evalLocked(t0.Add(1100*time.Millisecond), 24<<10); res.canSend || len(v2.ledger) != 1 {
+		t.Fatalf("expected active slow write past 1s to keep ledger intact: canSend=%v ledger=%d", res.canSend, len(v2.ledger))
+	}
+	v2.reportWriteLocked(t0.Add(1500*time.Millisecond), 1500*time.Millisecond, 64<<10)
+	if v2.tier == 0 || !v2.ackExpectedUntil.IsZero() {
+		t.Fatalf("expected slow write completion to degrade tier and clear wait deadline: tier=%d wait=%v", v2.tier, v2.ackExpectedUntil)
+	}
+	tierAfter := v2.tier
+	winAfter := v2.win
+	v2.enqueueLocked(makeKey(2, 24<<10))
+	v2.popLocked(t0.Add(1600 * time.Millisecond))
+	v2.evalLocked(t0.Add(1700*time.Millisecond), 24<<10)
+	if v2.tier != tierAfter || v2.win != winAfter {
+		t.Fatalf("expected no second reset after slow write: tier %d->%d win %d->%d", tierAfter, v2.tier, winAfter, v2.win)
+	}
+}

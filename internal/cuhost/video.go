@@ -202,6 +202,7 @@ func (v *videoSubState) reportWriteLocked(now time.Time, dur time.Duration, wire
 	if wireBytes < 64 || v.ackSuppressedLocked(now) {
 		return
 	}
+	v.ackExpectedUntil = time.Time{}
 	// No HTTP acks (e.g. non-browser client or unit test): retire oldest sent frame on write completion.
 	if len(v.ledger) > 0 {
 		cut := 1
@@ -379,14 +380,16 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 	baseRTT := cmp.Or(v.minRTT, 50*time.Millisecond)
 	oldest := v.oldestLedgerAtLocked()
 
-	if v.hasAck && len(v.ledger) > 0 && !oldest.IsZero() {
+	if len(v.ledger) > 0 && !oldest.IsZero() {
 		waitingSince := oldest
 		if v.lastAckAt.After(waitingSince) {
 			waitingSince = v.lastAckAt
 		}
 		dropoutDur := max(videoAckDropoutBase, 6*baseRTT+time.Second)
 		writeFast := !v.writeActive || now.Sub(v.writeStart) <= SlowWriteDur
-		if now.Sub(waitingSince) >= dropoutDur && writeFast {
+		initTimeout := !v.hasAck && !v.ackExpectedUntil.IsZero() && !now.Before(v.ackExpectedUntil) && !v.writeActive
+		midDropout := v.hasAck && now.Sub(waitingSince) >= dropoutDur && writeFast
+		if initTimeout || midDropout {
 			v.hasAck = false
 			v.tier = 0
 			v.win = videoAckInitWin
@@ -394,7 +397,10 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 			v.lateMark = 0
 			v.confirmedSlow = false
 			v.ledger = nil
-		} else {
+			v.ackExpectedUntil = time.Time{}
+			inFlightFrames = v.inFlightFramesLocked()
+			inFlightBytes = v.inFlightBytesLocked()
+		} else if v.hasAck {
 			maxHold := max(videoAckMaxHold, 3*baseRTT+500*time.Millisecond)
 			if now.Sub(oldest) >= maxHold && !v.lastFrameWriteAt.IsZero() && now.Sub(v.lastFrameWriteAt) >= videoAckMaxHold {
 				v.tier = 3
