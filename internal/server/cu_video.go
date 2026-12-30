@@ -23,6 +23,41 @@ type byteMapEntry struct {
 	upEnd   int64
 }
 
+const (
+	cuStallAckFirst  = 400 * time.Millisecond
+	cuStallAckRepeat = time.Second
+)
+
+// startStallAckResend repeatedly triggers resend while a downstream write stays
+// blocked past cuStallAckFirst so the upstream host pauses probes instead of
+// resetting as a no-ack dropout. Fast writes cancel before the timer fires.
+func startStallAckResend(ctx context.Context, resend func() bool) func() {
+	var (
+		mu      sync.Mutex
+		stopped bool
+		timer   *time.Timer
+	)
+	var fire func()
+	fire = func() {
+		mu.Lock()
+		if stopped || ctx.Err() != nil {
+			mu.Unlock()
+			return
+		}
+		if resend() && !stopped && ctx.Err() == nil {
+			timer = time.AfterFunc(cuStallAckRepeat, fire)
+		}
+		mu.Unlock()
+	}
+	timer = time.AfterFunc(cuStallAckFirst, fire)
+	return func() {
+		mu.Lock()
+		stopped = true
+		timer.Stop()
+		mu.Unlock()
+	}
+}
+
 // serveLinkedCUVideoStream forwards a high-tier video=vp8 stream 1-to-1 over Link
 // with zero merging, zero JPEG decode, and zero silent packet drops. Browser
 // cumulative-byte acks are translated from downstream bytes to upstream bytes and
@@ -88,20 +123,26 @@ func (s *Server) serveLinkedCUVideoStream(
 		byteMap       []byteMapEntry
 		pendingUp     int64 = -1
 		sendingUp     bool
+		forceUp       bool
 		lastUpAck     int64 = -1
 		upAckDisabled bool
 	)
 
-	sendUpAck := func(upBytes int64) {
+	sendUpAck := func(upBytes int64, resend bool) {
 		if upStreamID == "" || upBytes < 0 {
 			return
 		}
 		mapMu.Lock()
-		if upAckDisabled || upBytes <= lastUpAck || upBytes <= pendingUp {
+		if upAckDisabled || upBytes < lastUpAck || (!resend && (upBytes <= lastUpAck || upBytes <= pendingUp)) {
 			mapMu.Unlock()
 			return
 		}
-		pendingUp = upBytes
+		if upBytes > pendingUp {
+			pendingUp = upBytes
+		}
+		if resend {
+			forceUp = true
+		}
 		if sendingUp {
 			mapMu.Unlock()
 			return
@@ -113,11 +154,14 @@ func (s *Server) serveLinkedCUVideoStream(
 			for {
 				mapMu.Lock()
 				next := pendingUp
-				if upAckDisabled || next <= lastUpAck {
+				doForce := forceUp
+				if upAckDisabled || ackCtx.Err() != nil || (next <= lastUpAck && !doForce) {
+					forceUp = false
 					sendingUp = false
 					mapMu.Unlock()
 					return
 				}
+				forceUp = false
 				mapMu.Unlock()
 
 				body, err := json.Marshal(api.CUStreamAck{Stream: upStreamID, Bytes: next})
@@ -168,7 +212,7 @@ func (s *Server) serveLinkedCUVideoStream(
 	if upStreamID != "" {
 		onByteAck = func(downAcked int64) {
 			if downAcked == 0 {
-				sendUpAck(0)
+				sendUpAck(0, false)
 				return
 			}
 			mapMu.Lock()
@@ -184,7 +228,7 @@ func (s *Server) serveLinkedCUVideoStream(
 			}
 			mapMu.Unlock()
 			if upAcked > 0 {
-				sendUpAck(upAcked)
+				sendUpAck(upAcked, false)
 			}
 		}
 	}
@@ -212,13 +256,23 @@ func (s *Server) serveLinkedCUVideoStream(
 		if flow != nil {
 			flow.recordSent(len(raw), isFrame, t0)
 		}
-		if _, werr := w.Write(raw); werr != nil {
-			return werr
-		}
-		if fl != nil {
+		stop := startStallAckResend(ackCtx, func() bool {
+			mapMu.Lock()
+			last := lastUpAck
+			disabled := upAckDisabled
+			mapMu.Unlock()
+			if last < 0 || disabled {
+				return false
+			}
+			sendUpAck(last, true)
+			return true
+		})
+		_, werr := w.Write(raw)
+		if werr == nil && fl != nil {
 			fl.Flush()
 		}
-		return nil
+		stop()
+		return werr
 	}
 	if flow != nil {
 		go func() {
@@ -338,6 +392,7 @@ func (s *Server) serveRemoteCUVideoStream(
 		ackMu         sync.Mutex
 		headersSentAt time.Time
 		hasAnyAck     bool
+		lastAckSeq    int64 = -1
 	)
 	defer func() {
 		cancelWatch()
@@ -356,10 +411,12 @@ func (s *Server) serveRemoteCUVideoStream(
 		flow, unreg = s.beginCUStreamWithAckCallbacks(w, c, tier, func(seq int64, _ time.Duration) {
 			ackMu.Lock()
 			hasAnyAck = true
+			lastAckSeq = max(lastAckSeq, seq)
+			cur := lastAckSeq
 			fn := sendAckFn
 			ackMu.Unlock()
 			if fn != nil {
-				fn(seq)
+				fn(cur)
 			}
 		}, nil)
 		if flow != nil {
@@ -438,10 +495,23 @@ func (s *Server) serveRemoteCUVideoStream(
 			if flow != nil {
 				flow.recordSentSeq(len(out), hdr.Seq, isFrame, t0)
 			}
+			stop := startStallAckResend(watchCtx, func() bool {
+				ackMu.Lock()
+				ok := hasAnyAck && lastAckSeq >= 0 && sendAckFn != nil
+				seq := lastAckSeq
+				fn := sendAckFn
+				ackMu.Unlock()
+				if !ok {
+					return false
+				}
+				fn(seq)
+				return true
+			})
 			_, werr = w.Write(out)
 			if werr == nil && fl != nil {
 				fl.Flush()
 			}
+			stop()
 		}
 		writeMu.Unlock()
 		if werr != nil {

@@ -30,17 +30,18 @@ const (
 	videoHighFrame    = 35 << 10
 	videoLowFrame     = 22 << 10
 
-	videoQueueCap       = 7 // maxInFlight (6) + 1; never silently drop a P-frame
-	videoAckInterval    = 200 * time.Millisecond
-	videoAckInitWin     = 84 << 10
-	videoAckMinWin      = 24 << 10
-	videoAckMaxWin      = 2 << 20
-	videoAckMaxHold     = 1100 * time.Millisecond
-	videoAckDropoutBase = 4 * time.Second
-	videoMinRTTClampLo  = time.Millisecond
-	videoMinRTTClampHi  = 2 * time.Second
-	videoPromoteStable  = 3 * time.Second
-	videoLedgerCap      = 1024
+	videoQueueCap        = 7 // maxInFlight (6) + 1; never silently drop a P-frame
+	videoAckInterval     = 200 * time.Millisecond
+	videoAckInitWin      = 84 << 10
+	videoAckMinWin       = 24 << 10
+	videoAckMaxWin       = 2 << 20
+	videoAckMaxHold      = 1100 * time.Millisecond
+	videoAckDropoutBase  = 4 * time.Second
+	videoDownBlockedHold = 1500 * time.Millisecond
+	videoMinRTTClampLo   = time.Millisecond
+	videoMinRTTClampHi   = 2 * time.Second
+	videoPromoteStable   = 3 * time.Second
+	videoLedgerCap       = 1024
 )
 
 var videoTierQFloor = [4]int{videoNormalMinQ, 68, 88, 108}
@@ -69,6 +70,7 @@ type videoSubState struct {
 	ackExpectedUntil time.Time
 	hasAck           bool
 	lastAckAt        time.Time
+	downBlockedUntil time.Time
 	lastFrameWriteAt time.Time
 	totalSent        int64
 	ledger           []videoLedgerEntry
@@ -279,12 +281,17 @@ func (v *videoSubState) reportAckLocked(seq int64, rtt time.Duration, now time.T
 		copy(v.ledger, v.ledger[cut:])
 		v.ledger = v.ledger[:len(v.ledger)-cut]
 	}
+	wasAcked := v.hasAck
 	v.lastAckAt = now
 	v.hasAck = true
 	if !hasFrame {
+		if wasAcked {
+			v.downBlockedUntil = now.Add(videoDownBlockedHold)
+		}
 		return false
 	}
-	wasHeld := v.full
+	wasHeld := v.full || !v.downBlockedUntil.IsZero()
+	v.downBlockedUntil = time.Time{}
 
 	took := rtt
 	if took <= 0 {
@@ -380,7 +387,8 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 	inFlightBytes := v.inFlightBytesLocked()
 	baseRTT := cmp.Or(v.minRTT, 50*time.Millisecond)
 	oldest := v.oldestLedgerAtLocked()
-	stalled := v.writeActive && !v.writeStart.IsZero() && now.Sub(v.writeStart) >= videoAckMaxHold
+	downBlocked := v.hasAck && !v.downBlockedUntil.IsZero() && now.Before(v.downBlockedUntil)
+	stalled := (v.writeActive && !v.writeStart.IsZero() && now.Sub(v.writeStart) >= videoAckMaxHold) || downBlocked
 
 	if len(v.ledger) > 0 && !oldest.IsZero() {
 		waitingSince := oldest
@@ -400,6 +408,7 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 			v.confirmedSlow = false
 			v.ledger = nil
 			v.ackExpectedUntil = time.Time{}
+			v.downBlockedUntil = time.Time{}
 			inFlightFrames = v.inFlightFramesLocked()
 			inFlightBytes = v.inFlightBytesLocked()
 		} else if v.hasAck {
@@ -413,7 +422,7 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 					v.lateMark = v.totalSent
 				}
 				v.cleanSince = time.Time{}
-				emptyQueue := len(v.queue) == 0
+				emptyQueue := len(v.queue) == 0 && !downBlocked
 				return videoEvalResult{
 					canSend:       emptyQueue,
 					probeNow:      emptyQueue,
@@ -437,9 +446,14 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 					inFlight:      inFlightFrames,
 					inFlightBytes: inFlightBytes,
 					win:           v.win,
+					stalled:       stalled,
 				}
 			}
 		}
+	}
+
+	if downBlocked {
+		return videoEvalResult{canSend: false, confirmedSlow: v.confirmedSlow, hasLate: v.lateMark > 0, tier: v.tier, inFlight: inFlightFrames, inFlightBytes: inFlightBytes, win: v.win, stalled: true}
 	}
 
 	if inFlightFrames == 0 && !v.lastFrameWriteAt.IsZero() && now.Sub(v.lastFrameWriteAt) >= videoAckInterval*2 {

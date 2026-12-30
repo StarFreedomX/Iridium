@@ -194,16 +194,18 @@ func (m *Machine) streamCU(ctx context.Context, windowID, displayID uint32, tier
 	var ackMu sync.Mutex
 	var ackSeq int64 = -1
 	var ackSending bool
+	var ackForce bool
 	sendAck := func(seq int64) {
 		if seq < 0 {
 			return
 		}
 		ackMu.Lock()
-		if seq <= ackSeq {
+		if seq < ackSeq {
 			ackMu.Unlock()
 			return
 		}
 		ackSeq = seq
+		ackForce = true
 		if ackSending {
 			ackMu.Unlock()
 			return
@@ -215,11 +217,14 @@ func (m *Machine) streamCU(ctx context.Context, windowID, displayID uint32, tier
 			for {
 				ackMu.Lock()
 				next := ackSeq
-				if next <= sent || ctx.Err() != nil {
+				force := ackForce
+				if ctx.Err() != nil || (next <= sent && !force) {
+					ackForce = false
 					ackSending = false
 					ackMu.Unlock()
 					return
 				}
+				ackForce = false
 				ackMu.Unlock()
 				actx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				err := c.Notify(actx, wire.EventCUStreamAck, wire.CUStreamAck{Stream: streamID, Seq: next})

@@ -195,6 +195,7 @@ func (f *cuStreamFlow) onAck(acked int64, now time.Time) {
 		f.ledger = f.ledger[:len(f.ledger)-cut]
 	}
 	got := acked - f.ackedBytes
+	wasAcked := f.hasAck
 	f.ackedBytes = acked
 	f.lastAckAt = now
 	f.hasAck = true
@@ -213,6 +214,8 @@ func (f *cuStreamFlow) onAck(acked int64, now time.Time) {
 			f.mu.Unlock()
 			if hasFrame {
 				vcb(lastFrame.seq, took)
+			} else if got == 0 && wasAcked {
+				vcb(0, 0)
 			}
 			if bcb != nil {
 				bcb(acked)

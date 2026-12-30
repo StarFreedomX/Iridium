@@ -793,3 +793,57 @@ func TestVideoProbeDoesNotBacklogQueueWhileStalled(t *testing.T) {
 		t.Fatalf("expected queue length capped at 1 while stalled, got %d", len(v.queue))
 	}
 }
+
+func TestVideoDuplicateAckPausesProbeThenExpires(t *testing.T) {
+	t0 := time.Unix(1700000000, 0)
+	v := newVideoSubState()
+	v.headersAt = t0
+	v.reportAckLocked(0, 20*time.Millisecond, t0.Add(20*time.Millisecond))
+	if !v.enqueueLocked(&EncodedPacket{Seq: 1, Key: true, IsVideo: true, Wire: make([]byte, 32<<10)}) {
+		t.Fatal("enqueue frame 1 failed")
+	}
+	v.popLocked(t0.Add(50 * time.Millisecond))
+	v.markWriteStartLocked(1, t0.Add(50*time.Millisecond))
+	v.reportWriteLocked(t0.Add(60*time.Millisecond), 10*time.Millisecond, 32<<10)
+
+	origRTT, origWin, origTier := v.minRTT, v.win, v.tier
+	dupAt := t0.Add(2500 * time.Millisecond)
+	if v.reportAckLocked(0, 5*time.Second, dupAt) {
+		t.Fatal("duplicate ack should not unblock as a newly acked frame")
+	}
+	if v.minRTT != origRTT || v.win != origWin || v.tier != origTier {
+		t.Fatalf("duplicate ack mutated state: rtt=%v->%v win=%d->%d tier=%d->%d", origRTT, v.minRTT, origWin, v.win, origTier, v.tier)
+	}
+
+	// While within the 1.5s down-blocked hold: no probe, marked stalled for the slow lane.
+	res := v.evalLocked(dupAt.Add(time.Second), 16<<10)
+	if !v.hasAck || res.canSend || res.probeNow || !res.stalled {
+		t.Fatalf("expected paused and stalled during duplicate ack hold, hasAck=%v res=%+v", v.hasAck, res)
+	}
+	// After the 1.5s hold expires (still < 4s since dupAt): probe resumes.
+	res = v.evalLocked(dupAt.Add(1600*time.Millisecond), 16<<10)
+	if !v.hasAck || !res.probeNow || !res.canSend {
+		t.Fatalf("expected probe to resume after hold expires, hasAck=%v res=%+v", v.hasAck, res)
+	}
+	// A new-frame ack clears the hold immediately and wakes the producer.
+	v.reportAckLocked(0, 0, dupAt.Add(1700*time.Millisecond))
+	if !v.reportAckLocked(1, 25*time.Millisecond, dupAt.Add(1800*time.Millisecond)) {
+		t.Fatal("expected new-frame ack to clear down-blocked hold and wake producer")
+	}
+	if !v.downBlockedUntil.IsZero() {
+		t.Fatalf("expected downBlockedUntil cleared, got %v", v.downBlockedUntil)
+	}
+	// Re-enter hold and verify 4s dropout reset still fires once duplicate acks stop.
+	if !v.enqueueLocked(&EncodedPacket{Seq: 2, IsVideo: true, Wire: make([]byte, 16<<10)}) {
+		t.Fatal("enqueue frame 2 failed")
+	}
+	v.popLocked(dupAt.Add(1850 * time.Millisecond))
+	v.markWriteStartLocked(2, dupAt.Add(1850*time.Millisecond))
+	v.reportWriteLocked(dupAt.Add(1860*time.Millisecond), 10*time.Millisecond, 16<<10)
+	lastDup := dupAt.Add(2000 * time.Millisecond)
+	v.reportAckLocked(1, 0, lastDup)
+	v.evalLocked(lastDup.Add(4100*time.Millisecond), 16<<10)
+	if v.hasAck {
+		t.Fatal("expected 4s dropout reset after duplicate acks stop")
+	}
+}
