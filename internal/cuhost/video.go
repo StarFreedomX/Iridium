@@ -372,6 +372,7 @@ type videoEvalResult struct {
 	inFlightBytes int64
 	win           int64
 	canPromote    bool
+	stalled       bool
 }
 
 func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalResult {
@@ -379,6 +380,7 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 	inFlightBytes := v.inFlightBytesLocked()
 	baseRTT := cmp.Or(v.minRTT, 50*time.Millisecond)
 	oldest := v.oldestLedgerAtLocked()
+	stalled := v.writeActive && !v.writeStart.IsZero() && now.Sub(v.writeStart) >= videoAckMaxHold
 
 	if len(v.ledger) > 0 && !oldest.IsZero() {
 		waitingSince := oldest
@@ -420,6 +422,7 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 					inFlight:      inFlightFrames,
 					inFlightBytes: inFlightBytes,
 					win:           v.win,
+					stalled:       stalled,
 				}
 			}
 			if now.Sub(oldest) > 3*baseRTT+350*time.Millisecond {
@@ -453,18 +456,18 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 			(inFlightFrames == 0 && !v.lastFrameWriteAt.IsZero() && now.Sub(v.lastFrameWriteAt) >= videoPromoteStable))
 
 	if len(v.queue) > 0 {
-		return videoEvalResult{canSend: false, confirmedSlow: v.confirmedSlow, hasLate: v.lateMark > 0, tier: v.tier, inFlight: inFlightFrames, inFlightBytes: inFlightBytes, win: v.win, canPromote: canPromote}
+		return videoEvalResult{canSend: false, confirmedSlow: v.confirmedSlow, hasLate: v.lateMark > 0, tier: v.tier, inFlight: inFlightFrames, inFlightBytes: inFlightBytes, win: v.win, canPromote: canPromote, stalled: stalled}
 	}
 	if inFlightFrames == 0 {
 		return videoEvalResult{canSend: true, confirmedSlow: v.confirmedSlow, hasLate: v.lateMark > 0, tier: v.tier, inFlight: 0, inFlightBytes: 0, win: v.win, canPromote: canPromote}
 	}
 	if len(v.ledger) > 0 && v.ledger[0].key && v.win <= videoAckInitWin {
 		v.full = true
-		return videoEvalResult{canSend: false, confirmedSlow: v.confirmedSlow, hasLate: v.lateMark > 0, tier: v.tier, inFlight: inFlightFrames, inFlightBytes: inFlightBytes, win: v.win, canPromote: canPromote}
+		return videoEvalResult{canSend: false, confirmedSlow: v.confirmedSlow, hasLate: v.lateMark > 0, tier: v.tier, inFlight: inFlightFrames, inFlightBytes: inFlightBytes, win: v.win, canPromote: canPromote, stalled: stalled}
 	}
 	if inFlightBytes+estNextBytes > v.win {
 		v.full = true
-		return videoEvalResult{canSend: false, confirmedSlow: v.confirmedSlow, tier: v.tier, inFlight: inFlightFrames, inFlightBytes: inFlightBytes, win: v.win, canPromote: canPromote}
+		return videoEvalResult{canSend: false, confirmedSlow: v.confirmedSlow, tier: v.tier, inFlight: inFlightFrames, inFlightBytes: inFlightBytes, win: v.win, canPromote: canPromote, stalled: stalled}
 	}
 	return videoEvalResult{canSend: true, confirmedSlow: v.confirmedSlow, hasLate: v.lateMark > 0, tier: v.tier, inFlight: inFlightFrames, inFlightBytes: inFlightBytes, win: v.win, canPromote: canPromote}
 }
@@ -877,15 +880,24 @@ func (h *Host) runVideoProducer(prod *streamProducer) {
 					return false, true
 				}
 				if isSlow && len(heldSubs) > 0 {
-					hasProbe := false
-					for _, sub := range deliverSubs {
-						if evals[sub].probeNow {
-							hasProbe = true
+					waitHeld := false
+					for _, sub := range heldSubs {
+						if !evals[sub].stalled {
+							waitHeld = true
 							break
 						}
 					}
-					if !hasProbe {
-						return false, true
+					if waitHeld {
+						hasProbe := false
+						for _, sub := range deliverSubs {
+							if evals[sub].probeNow {
+								hasProbe = true
+								break
+							}
+						}
+						if !hasProbe {
+							return false, true
+						}
 					}
 				}
 				markHeldWaiting := func() {
