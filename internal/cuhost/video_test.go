@@ -833,6 +833,14 @@ func TestVideoDuplicateAckPausesProbeThenExpires(t *testing.T) {
 	if !v.downBlockedUntil.IsZero() {
 		t.Fatalf("expected downBlockedUntil cleared, got %v", v.downBlockedUntil)
 	}
+	// With all frames already acked, a duplicate ack must not pause sending.
+	v.reportAckLocked(1, 0, dupAt.Add(1820*time.Millisecond))
+	if !v.downBlockedUntil.IsZero() {
+		t.Fatalf("expected no down-blocked hold with empty ledger, got %v", v.downBlockedUntil)
+	}
+	if res = v.evalLocked(dupAt.Add(1820*time.Millisecond), 16<<10); !res.canSend || res.stalled {
+		t.Fatalf("expected immediate send with empty ledger after duplicate ack, got %+v", res)
+	}
 	// Re-enter hold and verify 4s dropout reset still fires once duplicate acks stop.
 	if !v.enqueueLocked(&EncodedPacket{Seq: 2, IsVideo: true, Wire: make([]byte, 16<<10)}) {
 		t.Fatal("enqueue frame 2 failed")

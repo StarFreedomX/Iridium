@@ -285,7 +285,7 @@ func (v *videoSubState) reportAckLocked(seq int64, rtt time.Duration, now time.T
 	v.lastAckAt = now
 	v.hasAck = true
 	if !hasFrame {
-		if wasAcked {
+		if wasAcked && len(v.ledger) > 0 {
 			v.downBlockedUntil = now.Add(videoDownBlockedHold)
 		}
 		return false

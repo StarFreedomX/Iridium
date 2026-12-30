@@ -49,7 +49,9 @@ func startStallAckResend(ctx context.Context, resend func() bool) func() {
 		}
 		mu.Unlock()
 	}
+	mu.Lock()
 	timer = time.AfterFunc(cuStallAckFirst, fire)
+	mu.Unlock()
 	return func() {
 		mu.Lock()
 		stopped = true
