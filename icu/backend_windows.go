@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
+	"log"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -111,27 +113,63 @@ func (b *winBackend) Close() error {
 	return nil
 }
 
-func (b *winBackend) captureWGC(h windows.HWND) (*image.RGBA, error) {
+func (b *winBackend) captureWGC(ctx context.Context, h windows.HWND) (*image.RGBA, error) {
 	b.wgcMu.Lock()
 	defer b.wgcMu.Unlock()
-	if b.wgcSess != nil && (b.wgcSess.hwnd != h || !b.wgcSess.sameSize()) {
+
+	now := time.Now()
+	notBefore := captureNotBefore(ctx)
+
+	if b.wgcSess != nil {
+		sameTarget := b.wgcSess.hwnd == h
+		sameSize := sameTarget && b.wgcSess.sameSize()
+		img, reopen, devLost, err := b.wgcSess.tryGrabWarm(now, notBefore, sameTarget, sameSize)
+		if !reopen {
+			if err == nil {
+				return img, nil
+			}
+			dev := b.wgcSess.device()
+			b.wgcSess.Close()
+			b.wgcSess = nil
+			if !devLost {
+				return nil, err
+			}
+			invalidateSharedWGCDevice(dev)
+			freshDev, _, derr := acquireSharedWGCDevice()
+			if derr != nil {
+				return nil, err
+			}
+			sess, img2, _, oerr := openWGCWindowSession(h, freshDev)
+			releaseWGCDeviceRef(freshDev)
+			if oerr != nil {
+				return nil, oerr
+			}
+			b.wgcSess = sess
+			return img2, nil
+		}
 		b.wgcSess.Close()
 		b.wgcSess = nil
 	}
-	if b.wgcSess == nil {
-		sess, err := openWGCWindowSession(h)
+	for attempt := range 2 {
+		dev, reused, err := acquireSharedWGCDevice()
 		if err != nil {
 			return nil, err
 		}
-		b.wgcSess = sess
+		sess, img, devLost, oerr := openWGCWindowSession(h, dev)
+		releaseWGCDeviceRef(dev)
+		if oerr == nil {
+			b.wgcSess = sess
+			return img, nil
+		}
+		if !devLost || !reused || attempt == 1 {
+			if devLost {
+				invalidateSharedWGCDevice(dev)
+			}
+			return nil, oerr
+		}
+		invalidateSharedWGCDevice(dev)
 	}
-	img, err := b.wgcSess.grab()
-	if err != nil {
-		b.wgcSess.Close()
-		b.wgcSess = nil
-		return nil, err
-	}
-	return img, nil
+	return nil, fmt.Errorf("WGC open failed")
 }
 
 // NewNativeBackend creates the Windows backend: GDI capture and input posted
@@ -467,19 +505,33 @@ func (b *winBackend) CaptureWindow(ctx context.Context, w Window) (image.Image, 
 		var full winRect
 		procGetWindowRect.Call(uintptr(h), uintptr(unsafe.Pointer(&full)))
 		vis, _ := frame(h)
-		if wgcImg, werr := b.captureWGC(h); werr == nil && wgcImg != nil {
-			crop := image.Rect(int(vis.Left-full.Left), int(vis.Top-full.Top), int(vis.Right-full.Left), int(vis.Bottom-full.Top)).Intersect(wgcImg.Bounds())
+		var wgcImg *image.RGBA
+		var werr error
+		now := time.Now()
+		if globalWGCBackoff.Allow(w.ID, now) {
+			wgcImg, werr = b.captureWGC(ctx, h)
+			if werr == nil && wgcImg != nil {
+				globalWGCBackoff.RecordSuccess(w.ID)
+			} else if globalWGCBackoff.RecordFailure(w.ID, now) {
+				log.Printf("icu: windows fast capture failed on window %#x, using PrintWindow for 30s: %v", uintptr(h), werr)
+			}
+		}
+		cloned := false
+		if wgcImg != nil {
+			crop := winWGCCropRect(wgcImg.Bounds().Dx(), wgcImg.Bounds().Dy(), full.Left, full.Top, full.Right, full.Bottom, vis.Left, vis.Top, vis.Right, vis.Bottom)
 			if !crop.Empty() && crop != wgcImg.Bounds() {
 				img = image.NewRGBA(image.Rect(0, 0, crop.Dx(), crop.Dy()))
 				draw.Draw(img, img.Bounds(), wgcImg, crop.Min, draw.Src)
+				cloned = true
 			} else {
-				img = CropImage(wgcImg, wgcImg.Bounds()) // its own copy: menus are drawn on it below
+				img = wgcImg // cloned lazily only if an overlapping popup is drawn below
 			}
 		} else {
 			img, vis, err = captureHWNDPrintWindow(h)
 			if err != nil {
 				return
 			}
+			cloned = true
 		}
 
 		winRectPx := image.Rect(int(vis.Left), int(vis.Top), int(vis.Left)+img.Bounds().Dx(), int(vis.Top)+img.Bounds().Dy())
@@ -492,6 +544,10 @@ func (b *winBackend) CaptureWindow(ctx context.Context, w Window) (image.Image, 
 				continue
 			}
 			if pImg, pVis, perr := captureHWNDPrintWindow(p.hwnd); perr == nil && pImg != nil {
+				if !cloned {
+					img = CropImage(img, img.Bounds())
+					cloned = true
+				}
 				compositePopupImage(img, int(vis.Left), int(vis.Top), pImg, int(pVis.Left), int(pVis.Top))
 			}
 		}

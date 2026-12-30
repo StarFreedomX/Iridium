@@ -68,7 +68,7 @@ function setMemberOn(qc: QueryClient, channel: string, member: string, on: Trigg
 function At({ anchor, open, onOpenChange, children, className }: { anchor: RefObject<HTMLElement | null>; open: boolean; onOpenChange: (o: boolean) => void; children: ReactNode; className?: string }) {
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
-      <PopSurface anchor={anchor.current} still className={className}>
+      <PopSurface anchor={anchor.current} still fit className={className}>
         {children}
       </PopSurface>
     </Popover.Root>

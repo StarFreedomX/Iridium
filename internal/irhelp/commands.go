@@ -154,7 +154,7 @@ examples:
   Script, one command a line (no wait/sleep; actions wait to settle):
     shot, zoom <A..F|C4|U3|x,y,w,h> [--size N], ui,
     tap <target> [--double], hold <target> [--ms N], swipe <from> <to> [--ms N],
-    scroll <target> <steps> (negative scrolls down to see more), type <ASCII text>,
+    scroll <target> <steps> (negative scrolls down to see more), type [--paste] <text>,
     back, home, recents, key <name>, wake, apps [filter], open <package>.
 `,
 	"icu": `usage: ir icu [host@<node>|<name>@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']

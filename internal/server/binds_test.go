@@ -268,8 +268,9 @@ func TestBindGrants(t *testing.T) {
 	}
 }
 
-// Binding a local Master or Member to a peer login must NOT leak local folder groups (All/Guilds)
-// or Harness onto the Link: which folders and Harnesses cross a Link come strictly from link:<id>.
+// Binding a local Master or Member to a peer login must inherit their personal host Harness while
+// NEVER leaking local folder groups (All/Guilds) onto the Link: which folders cross a Link come
+// strictly from link:<id>.
 func TestBindDoesNotLeakLocalGroupsOverLink(t *testing.T) {
 	a, b := start(t), start(t)
 	pairBoth(t, a, b)
@@ -300,12 +301,12 @@ func TestBindDoesNotLeakLocalGroupsOverLink(t *testing.T) {
 	if err := a.s.st.ChangeAccess("link:"+lid, bMaster, "", &store.Access{Admin: true, Bash: true, Guilds: []int64{shared}, Harness: []string{"claude"}}); err != nil {
 		t.Fatal(err)
 	}
-	// Bind local Master to bMaster (explicit row with only [shared]) and local Member to bUnlisted (no Link row).
+	// Bind local Master to bMaster (explicit row with only [shared] and [claude]) and local Member to bUnlisted (no Link row).
 	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(a.s.meID()), Peer: b.s.self, There: bMaster, State: store.BindBound}); err != nil {
 		t.Fatal(err)
 	}
 	member := a.addGuest("Member")
-	if err := a.s.setHostAccess(member, store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}); err != nil {
+	if err := a.s.setHostAccess(member, store.Access{Admin: true, Bash: true, All: true, Harness: []string{"claude", "pi"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(member), Peer: b.s.self, There: bUnlisted, State: store.BindBound}); err != nil {
@@ -313,14 +314,14 @@ func TestBindDoesNotLeakLocalGroupsOverLink(t *testing.T) {
 	}
 
 	l, _ := a.s.links.Get(lid)
-	// Explicit bound Master keeps Admin+Bash, stays strictly within [shared] and [claude].
+	// Explicit bound Master inherits every host Harness (*), keeps Admin+Bash, and stays strictly within [shared] folders.
 	gotMaster := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: b.s.meID()}, true)
-	if !gotMaster.Admin || !gotMaster.Bash || gotMaster.All || !slices.Equal(gotMaster.Guilds, []int64{shared}) || !slices.Equal(gotMaster.Harness, []string{"claude"}) {
+	if !gotMaster.Admin || !gotMaster.Bash || gotMaster.All || !slices.Equal(gotMaster.Guilds, []int64{shared}) || !slices.Equal(gotMaster.Harness, []string{api.AllHarness}) {
 		t.Fatalf("bound Master explicit Link row: %+v", gotMaster)
 	}
-	// Unlisted bound Member gets Admin+Bash, leaks ZERO folders and ZERO harnesses.
+	// Unlisted bound Member inherits its host Harness ([claude, pi]) and Admin+Bash, while leaking ZERO folders.
 	gotUnlisted := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "unlisted"}, true)
-	if !gotUnlisted.Admin || !gotUnlisted.Bash || gotUnlisted.All || len(gotUnlisted.Guilds) != 0 || len(gotUnlisted.Harness) != 0 {
+	if !gotUnlisted.Admin || !gotUnlisted.Bash || gotUnlisted.All || len(gotUnlisted.Guilds) != 0 || !slices.Equal(gotUnlisted.Harness, []string{"claude", "pi"}) {
 		t.Fatalf("bound Member with no Link row: %+v", gotUnlisted)
 	}
 	// linkAccess & linkHasGroup must expose ONLY [shared], never [own] or All.
@@ -331,12 +332,33 @@ func TestBindDoesNotLeakLocalGroupsOverLink(t *testing.T) {
 	if snap.All || !slices.Equal(snap.Groups, []int64{shared}) || a.s.linkHasGroup(l, own) || !a.s.linkHasGroup(l, shared) {
 		t.Fatalf("linkAccess leaked local folders: all=%v groups=%v own=%v shared=%v", snap.All, snap.Groups, a.s.linkHasGroup(l, own), a.s.linkHasGroup(l, shared))
 	}
-	// On the receiver side, receivedGrant must NOT inflate the bound unlisted Admin row to All=true.
+	// On the receiver side, receivedGrant must deliver the bound Member's inherited Harness without inflating folders to All=true,
+	// while an unbound peer login still gets neither Harness nor folders.
 	b.s.receivedAccess.Store(a.s.self, snap)
 	rg, ok := b.s.receivedGrant(caller{Identity: b.s.webWho("unlisted", "Unlisted")}, a.s.self)
-	if !ok || rg.All || len(rg.Guilds) != 0 {
-		t.Fatalf("receiver inflated bound unlisted admin grant: ok=%v grant=%+v", ok, rg)
+	if !ok || rg.All || len(rg.Guilds) != 0 || !slices.Equal(rg.Harness, []string{"claude", "pi"}) {
+		t.Fatalf("receiver bound unlisted admin grant: ok=%v grant=%+v", ok, rg)
 	}
+	if other, ok := b.s.receivedGrant(caller{Identity: b.s.webWho("stranger", "Stranger")}, a.s.self); !ok || other.Admin || other.All || len(other.Guilds) != 0 || len(other.Harness) != 0 {
+		t.Fatalf("unbound peer login must not inherit bound harness: ok=%v grant=%+v", ok, other)
+	}
+	// A local login with no explicit host row (hostDefault: every Harness, no groups) also passes its personal Harness to its bound peer login without leaking groups.
+	plain := a.addPanel("Plain")
+	// Clear any explicit row addPanel might write so plain relies on hostDefault.
+	if err := a.s.st.ChangeAccess(store.Host, a.s.personID(plain), "", nil); err != nil {
+		t.Fatal(err)
+	}
+	bPlain := b.s.personID("plain")
+	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(plain), Peer: b.s.self, There: bPlain, State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	gotPlain := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "plain"}, true)
+	if gotPlain.Admin || gotPlain.Bash || gotPlain.All || len(gotPlain.Guilds) != 0 || !slices.Equal(gotPlain.Harness, []string{api.AllHarness}) {
+		t.Fatalf("bound hostDefault login grant: %+v", gotPlain)
+	}
+	// Bound Master managing node A's settings over Link (nodes/{node}/settings/machines/link:<lid>/access/<who>) may edit their own Link row.
+	b.want(200, "web", "PUT", "/v1/internal/nodes/"+a.s.self+"/settings/machines/link:"+lid+"/access/"+url.QueryEscape(bMaster),
+		api.MachineGrant{Admin: false, Guilds: []int64{shared}, Harness: []string{"claude", "pi"}}, nil)
 }
 
 // Unbinding never waits for the other node: ended here at once, told there as it is next reached.

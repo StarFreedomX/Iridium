@@ -21,11 +21,18 @@
   - **长图**（`icu/pages.go`，2026-12-29）：`scroll E --all`，或一次滚 8 格以上且经过的内容超过两屏时，另回一张图，把滚过的内容拼起来分栏排好，标记为 `S1`、`S2`……；`--all` 看完后回到原来的位置。点 `S40` 时 ICU 自己分几步滚过去，按画面找到并核对那一行的内容再点；内容换了就不点，报错。最多看 16 屏或 25 秒、出 3 张图，没看完会写明。固定的表头和侧栏不进长图。
   - **变化框**（`icu/changed.go`）：和模型上次看到的图相比，变了的部分用红色粗角框出，画在区域外侧，不盖内容；最多 3 处，变化超过画面四成时不框。
   - 键入、勾选、下拉之后附一句控件自己的状态（`field=`、`check=`、`choice=`），只在无障碍支持时有。键入后读回与所打不符，或字进了别的框，会写明。
-  - 返回 `changed`、`settled_reason`、`input_method` 和明确失败原因。窗口不在屏幕上（别的 Space、最小化、隐藏）时返回 `onscreen=false`，被别的窗口完全盖住时返回 `covered=true`：画面都可能是旧的，此时 `changed=false` 不等于操作没有生效。
+  - 返回 `changed`、`settled_reason`、`input_method` 和明确失败原因；操作触发同进程新弹窗/独立窗口时在 `note` 中直接给出新窗口 `id`、标题与尺寸。窗口不在屏幕上（别的 Space、最小化、隐藏）时返回 `onscreen=false`，被别的窗口完全盖住时返回 `covered=true`：画面都可能是旧的，此时 `changed=false` 不等于操作没有生效。
 - **不做**：
   - 不向模型倾倒全量 AX / UIA / AT-SPI / DOM 节点树（无障碍树仅在后端按坐标反查使用）。
   - 不依赖外部视觉检测/OCR 模型（YOLO / OmniParser / PaddleOCR）。
   - 不向模型回传视频流或同一画面的连续多帧（录屏只交文件；没有变化的一步不出图）；不为了看清而把后台窗口拉到前台。
+
+### 实时画面预览
+- **刷新节奏与低占用**：高帧档（`high`）从取图开始计时，活跃间隔 105 ms（实际约 8–10 fps），连续静止 4 次后每 220 ms 轮询且不发静态图像字节；复用缩小缓冲并跳过未变化的原图，静止 `2560×1600` 画面 CPU 占单核不超过 10%。中档（`large`）与小窗档（`mini`）间隔不变。
+- **跨节点中转与轻量 Bash 慢网适配**：两条路径共用同一套惰性合成缓冲。所有观看者都跟得上时只原样转发、不做 JPEG 解码与重编码；连续小增量超过 32 个或 1 MB 时在内存折叠而不重连上游，中途加入的首次补发不计入拥堵判断。慢网观看者按写出耗时独立降画质（44 / 26）并覆盖未取走的旧帧，不拖慢快网观看者；停下或恢复畅通约 0.5–1 秒后补发清晰完整帧，轻量 Bash 不再静默丢弃变化块（无残留旧块），并按观看者身份分别登记。
+- **页面收帧回执**：电脑画面的高帧档与中档在响应头返回随机流标识 `X-Iridium-Stream`（小窗与手机画面不返回，数据包格式不变）；浏览器拿到响应头即发 `bytes: 0` 探针，之后按累计处理字节数（含保活包）经 `POST /v1/internal/cu/stream/ack` 回执（同时最多一个在途、间隔至少 200 ms、停下补尾数；遇任意 `4xx` 即停发，`5xx` 或网络错误按指数退避并在同一字节数连续失败 3 次后暂歇直至有新数据）。离页面最近的节点限制未确认在途字节窗口（初始 160 KB、范围 48 KB–2 MB，无在途帧时总允许发出一帧，静止 ≥1 秒且无在途帧时上限回落至 160 KB 以匹配 TCP 慢启动），仅按回执扣除最短往返时间与 200 ms 间隔后的迟到量伸缩窗口与画质（首次迟到只暂缓不降画质，该水位之后新发出的帧再次迟到才减半上限并降画质，约 1.1 秒无回执仍试发 1 帧最低画质），数据少（如打字）与画面静止时间均不计入慢网或断流超时，中转与轻量 Bash 暂缓时逐包保留尾部变化块以免停手丢字；无回执时退回写出耗时与 32 KB 低水位判断，在途帧确实断回执时仍按最早未确认帧起算放行并回退。
+- **高帧视频传输（VP8）**：电脑画面展开且开启「高帧」或处于操控（`high` 档）时，若浏览器支持 `VideoDecoder` 解码 `vp8` 则优先请求 `video=vp8`（使用纯 Go 帧间编码，窗口切换直接发关键帧，停下约 0.4–1 秒后补清低画质块，单画面最多两路编码并共用递增帧序号；中转 1 对 1 转发、轻量 Bash 走 `cu.stream.ack` 序号回执）。小窗、关掉高帧、手机默认、不支持解码、任一端旧版或可见状态下解码出错时均自动回退图片模式且与手机视频失败记录分开；后台标签页解码器被回收时不算失败，切回后重连以新关键帧恢复视频。
+- **「高帧」开关**：按浏览器记住；桌面展开默认开启（并加宽画面），手机竖屏布局只显示图标并默认关闭；切换频道、收起再展开或改看手机画面时不重置。三档（`high`、`large`、`mini`）切走频道后均保持 60 秒并保留最后一帧画面（返回无空白闪烁）；隐藏浏览器标签页后 3 秒断开。
 
 ### 点击与操作方式
 - **只做**：
@@ -55,7 +62,7 @@
 | 语义无障碍点击 | `AXPress`（先 `AXScrollToVisible`，同时唤醒 `AXManualAccessibility` + `AXEnhancedUserInterface`） | **原生 UIA3（`IUIAutomation`）优先**（`Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse` + `ScrollIntoView`，遮挡时自动回退 `ElementFromHandle` 子树几何命中，`WM_GETOBJECT` 唤醒树），MSAA 兜底 | **AT-SPI2 over D-Bus**（`Action.DoAction`，X11 与 Wayland 共用，自动唤醒树） |
 | 右键菜单 | 前台应用支持 `AXShowMenu` 时走 `ax_menu`；后台窗口跳过 `AXShowMenu`（防原生模态 `NSMenu` 抢夺 `keyThief` 焦点并触发 `SETFRONT` 抬窗），改走定向窗口 `CGEvent` | 后台右键 `PostMessage` | X11 未遮挡走免 root MPX，遮挡走 `XSendEvent`；Wayland wlroots 走独立 Seat |
 | 后台输入文本 | 后台窗口点击可编辑控件走 `AXFocused`（`ax_focus`），占位文字盖在输入框上时聚焦其下的输入框（Gecko 例外，见第三节），非控件元素先聚焦再 `AXPress`；系统 WebKit 网页中 200 字以内的单行文本以按键事件送达（`cg_event`，完全被盖住也有效），其余写 `AXValue`；其他应用应用报告选区时写 `AXSelectedText`，不报告时把新文本接在末尾、整段写 `AXValue`，写后读回（`ax_value`；读回未变为 `ax_unverified`，如只读控件）；回退 `CGEvent` 时携带真实 ANSI `CGKeyCode` + Unicode（修复 Gecko 忽略 `keycode=0` 全打成 `a`） | 现代框架（Chromium/Electron/UWP/WinUI3/WPF）走 **UIA3 `ValuePattern`**（`uia_value`，写后读回，未变为 `uia_unverified`；`ctrl+a` 之后整段替换）；经典 Win32 走 `WM_CHAR` / `WM_PASTE` | 优先 **AT-SPI2 `EditableText`**（`atspi_text`，解决 GTK/Wayland 打字；写后读回，没写进去就改用按键）；否则 X11 键盘事件 |
-| 后台鼠标/拖动/滚轮 | `CGEventPostToPid` + AppKit `subtype 1/2` 激活（不抬窗；只对 Gecko 加窗口外的预点击，见第三节），`CGEventSetWindowLocation` 一律写窗口内坐标（写屏幕坐标时，macOS 26.5 与 27.2 都偏移一个窗口原点，实测 2026-12-23）；悬停与按住 `_pointer` 浮标的画面取自 `CGWindowListCreateImage`（`OnScreenBelowWindow` + `IncludingWindow`） | 所有 Chromium 窗口（含 Edge、VS Code 等 Electron 程序与 WebView2）的滚轮和捏合缩放都走窗口消息（保留 JS `wheel` 与 `Ctrl+wheel`），仅目标点被挡住时才用 1×1 瞬时小窗；UWP / WinUI3 / WPF 仍可走 UIA3 `ScrollPattern`；其余走 `PostMessage`（遇 UAC/UIPI 直接报错）；悬停浮标的局部画面取自 `PrintWindow`，按住的整屏画面为 DWM 缩略图（`DwmRegisterThumbnail`） | X11 未遮挡走 **免 root MPX + `XTestFakeDevice*`**（`mpx_xtest`，不碰主光标），遮挡走 `XSendEvent`；悬停与按住浮标的画面由 `XCompositeNameWindowPixmap` + XRender 合成（需合成器，无合成器时只有 24-bit 浮标）；Wayland wlroots 走 **`ext-transient-seat-v1` + `zwlr_virtual_pointer_v1`**（`wayland_seat`） |
+| 后台鼠标/拖动/滚轮 | `CGEventPostToPid` + AppKit `subtype 1/2` 激活（不抬窗；Gecko 送窗外预点击，其余后台窗口送 1px 左下边框预点击使窗口在进程内成为 key window，修复 `WKWebView`/Qt/`NSOutlineView` 吞首击），`CGEventSetWindowLocation` 一律写窗口内坐标（写屏幕坐标时，macOS 26.5 与 27.2 都偏移一个窗口原点，实测 2026-12-23）；大步长滚轮自动拆分为连续多帧滚轮事件；悬停与按住 `_pointer` 浮标的画面取自 `CGWindowListCreateImage`（`OnScreenBelowWindow` + `IncludingWindow`） | 所有 Chromium 窗口（含 Edge、VS Code 等 Electron 程序与 WebView2）的滚轮和捏合缩放都走窗口消息（保留 JS `wheel` 与 `Ctrl+wheel`），仅目标点被挡住时才用 1×1 瞬时小窗；UWP / WinUI3 / WPF 仍可走 UIA3 `ScrollPattern`；其余走 `PostMessage`（遇 UAC/UIPI 直接报错）；悬停浮标的局部画面取自 `PrintWindow`，按住的整屏画面为 DWM 缩略图（`DwmRegisterThumbnail`） | X11 未遮挡走 **免 root MPX + `XTestFakeDevice*`**（`mpx_xtest`，不碰主光标），遮挡走 `XSendEvent`；悬停与按住浮标的画面由 `XCompositeNameWindowPixmap` + XRender 合成（需合成器，无合成器时只有 24-bit 浮标）；Wayland wlroots 走 **`ext-transient-seat-v1` + `zwlr_virtual_pointer_v1`**（`wayland_seat`） |
 | 快捷键 | 后台可编辑控件 `cmd+v` / `cmd+a` 优先直走无障碍 `AXSelectedText` / `AXValue` / `AXSelectedTextRange`（`ax_value`；读不回选区的全选由会话记住，下一次输入、粘贴或退格按全选处理）；其余走 `subtype 1/2` + 定向窗口 `CGEventPostToPid` | `PostMessage`；带修饰键时临时接入目标线程的输入队列（`AttachThreadInput` + `SetKeyboardState`），等它取走按键再放开（读实时 `GetAsyncKeyState` 的程序受限） | X11 键盘事件；Wayland Hyprland 走 `hyprctl dispatch sendshortcut`（`hyprland_shortcut`） |
 | 虚拟屏（`display up`） | `CGVirtualDisplay`（右下对角 1px 顶点拼接防真鼠标误滑入；未传宽高默认匹配主屏模式与 HiDPI）+ 无边框圆角可缩放非抢焦 PiP 浮窗（`IRCuNonKeyPanel` 零 `keyThief` 抢焦点、拖拽边缘/滚轮捏合/双击三档缩放、内存直出渲染） | 无 | 无 |
 | 跨平台浏览器特化（可选） | 目标进程自带 `--remote-debugging-port` 或显式设置 `ICU_CDP_PORT`/`ICU_CDP_URL`（仅限回环）时，透明走 **CDP**（支持后台 CSS `:hover`、自定义 DOM 菜单、遮挡截屏与快捷键） | 同左 | 同左 |
@@ -109,7 +116,7 @@ ICU 只操作给它的屏幕，不负责造隔离环境（2026-12-22）。
 ## 五、模块结构与独立复用
 
 - `icu/`：核心纯 Go 引擎与三端原生后端，单测 `TestModuleIsolation` 强制保证零依赖 `internal/*`。
-- `internal/cuhost/`：按需加载与自动休眠宿主（`Server` 与轻量执行器 `CapCU` 共用；10 分钟无调用自动释放 128 MB 帧缓存，支持仅开启 `Computer Use` 的零 SQLite 轻量连接 `<name>@<node>`；提供 `mini`/`large`/`high` 脏块增量预览流与绕过视觉打标的低延迟真人直控/剪贴板快车道 `Host.Input`）。
+- `internal/cuhost/`：按需加载与自动休眠宿主（`Server` 与轻量执行器 `CapCU` 共用；10 分钟无调用自动释放 128 MB 帧缓存，支持仅开启 `Computer Use` 的零 SQLite 轻量连接 `<name>@<node>`；提供 `mini`/`large`/`high` 脏块增量预览流与绕过视觉打标的低延迟真人直控/剪贴板快车道 `Host.Input`；在 Windows 上复用 WGC 的 D3D11 设备直至空闲休眠，并在存在 `high` 档预览观看者期间临时关闭进程后台降速 `ProcessPowerThrottling`，最后一个 `high` 观看者离开即恢复系统默认）。
 - `icu/prompt.go`：工具说明的唯一文本，独立 MCP 与 Iridium 的 `icu` 工具共用；完整命令表在 `icu/cli` 的 `usage`（脚本里写 `help` 或 `ir cu --help`）。
 - `icu/uimark/`：纯 Go 视觉色标检测库，可单独引用。标记以可点的东西为单位：框内的标签页、菜单行、按钮、文字中的链接各有标记；无边框的表格每行标首格及行内的图标、链接。
 - `icu/webm/`：纯 Go 的 VP8/WebM 编码器，为屏幕画面而写：没变的 16×16 块直接沿用上一帧。

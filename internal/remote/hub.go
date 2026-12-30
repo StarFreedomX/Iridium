@@ -353,11 +353,11 @@ type Machine struct {
 	name    string
 	conn    *wire.Conn
 	hello   *wire.Hello
-	relays  map[string]*relay      // by unit
-	runs    map[string]*Run        // command lines running there (run), by ID
-	terms   map[string]TermSink    // who hears of each terminal there, by its ID
-	cuSinks map[string]chan []byte // live preview frame streams (cu.frame), by stream ID
-	change  chan struct{}          // closed and replaced when the connection comes or goes
+	relays  map[string]*relay   // by unit
+	runs    map[string]*Run     // command lines running there (run), by ID
+	terms   map[string]TermSink // who hears of each terminal there, by its ID
+	cuSinks map[string]*cuSink  // live preview frame streams (cu.frame), by stream ID
+	change  chan struct{}       // closed and replaced when the connection comes or goes
 	// local: it is on this computer (ServeLocal); localExec: connected via
 	// the local loopback credential file; hostAgents: its agents then.
 	local      bool

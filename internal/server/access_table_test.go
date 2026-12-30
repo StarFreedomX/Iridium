@@ -127,6 +127,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/channels/{id}/avatar":              {who: "HMSGALKU"},
 	"DELETE internal/channels/{id}/avatar":           {who: "HMSGALKU"},
 	"GET internal/channels/{id}/reads":               {who: "HMSGAPLKRVU"},
+	"GET internal/channels/{id}/work":                {who: "HMSGAPLKRVU"},
 	"POST internal/channels/{id}/read":               {who: "HMSGPLKR", body: `{"seq":1}`},
 	"POST internal/channels/{id}/continue":           {who: "HMSGPLK", body: `{"seq":1}`},
 	"GET internal/ats":                               {who: "HMSGNAPLKRVU"},
@@ -145,10 +146,10 @@ var accessTable = map[string]accessRow{
 	"GET internal/agents/managed":                    {who: "HMSGNA"},
 	"POST internal/agents/archive":                   {who: "HMSGNA"},
 	"POST internal/channels/archive":                 {who: "HMS"},
-	"GET internal/agents/{agent}/choices":            {who: "HMSGNALKU"},
-	"GET internal/agents/{agent}/avatar":             {who: "HMSGNALKU", nf: true},
-	"PUT internal/agents/{agent}/avatar":             {who: "HMSL"},
-	"DELETE internal/agents/{agent}/avatar":          {who: "HMSL"},
+	"GET internal/agents/{agent}/choices":            {who: "HMSGNALKVU"},
+	"GET internal/agents/{agent}/avatar":             {who: "HMSGNALKVU", nf: true},
+	"PUT internal/agents/{agent}/avatar":             {who: "HMSLV"},
+	"DELETE internal/agents/{agent}/avatar":          {who: "HMSLV"},
 	"GET internal/agents":                            {who: "HMSGNAPLKRVU"},
 	"GET internal/members/{who}":                     {who: "HMSGAPLKRU"},
 	"PATCH internal/members/{who}":                   {who: "HMSALV", body: `{"intro":"x"}`}, // an agent: itself; another Iridium's person: an agent of a channel shared with it
@@ -165,21 +166,21 @@ var accessTable = map[string]accessRow{
 	"GET internal/packs/{node}/{id}/{file}":          {who: "HMSGNAPLKRVU", nf: true},
 	"PUT internal/packs/{id}":                        {who: "HMSGNA"},           // any person here: past the guard, not a zip
 	"DELETE internal/packs/{id}":                     {who: "HMSGNA", nf: true}, // whose it is: TestPacks
-	"GET internal/name-preview":                      {who: "HMSGNALKU"},
-	"GET internal/color-preview":                     {who: "HMSGNALKU"},
-	"GET internal/model-uses":                        {who: "HMSGNALKU"},
+	"GET internal/name-preview":                      {who: "HMSGNALKVU"},
+	"GET internal/color-preview":                     {who: "HMSGNALKVU"},
+	"GET internal/model-uses":                        {who: "HMSGNALKVU"},
 	"DELETE internal/model-uses":                     {who: "HMS"},
-	"GET internal/templates":                         {who: "HMSGNALKU"},
+	"GET internal/templates":                         {who: "HMSGNALKVU"},
 	"POST internal/templates":                        {who: "HMSLV"},
 	"PATCH internal/templates/{id}":                  {who: "HMSLV", nf: true},
 	"DELETE internal/templates/{id}":                 {who: "HMSLV", nf: true},
 	"GET internal/templates/{id}/avatar":             {who: "HMSGNAPLKRVU", nf: true},
-	"GET internal/appearances":                       {who: "HMSGNALKU"},
+	"GET internal/appearances":                       {who: "HMSGNALKVU"},
 	"POST internal/appearances":                      {who: "HMSLV"},
 	"PATCH internal/appearances/{id}":                {who: "HMSLV", nf: true},
 	"DELETE internal/appearances/{id}":               {who: "HMSLV", nf: true},
 	"GET internal/appearances/{id}/avatar":           {who: "HMSGNAPLKRVU", nf: true},
-	"GET internal/personas":                          {who: "HMSGNALKU"},
+	"GET internal/personas":                          {who: "HMSGNALKVU"},
 	"POST internal/guilds":                           {who: "HMS", skip: true},      // not there without folder discovery (tests): TestCreateGuild
 	"GET internal/guilds/{id}/avatar":                {who: "HMSGAPLK", skip: true}, // requires discovery; TestLogicalGuild
 	"PUT internal/guilds/{id}/avatar":                {who: "HMS", skip: true},
@@ -252,6 +253,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/cu/cap":                 {who: "HMSALVU"},
 	"GET internal/cu/hosts":               {who: "HMSALVU"},
 	"GET internal/cu/stream":              {who: "HMSLV", skip: true}, // Long-lived binary stream; tested in routes_cu_test.go.
+	"POST internal/cu/stream/ack":         {who: "HMSLKR", body: `{"stream":"cus_missing","bytes":0}`, nf: true},
 	"POST internal/cu/input":              {who: "HMSLV"},
 	"POST internal/cu/run":                {who: "HMSLV"}, // Empty script reaches validation only with host Bash.
 	"POST internal/sessions/inject-image": {who: "AVU", body: `{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo="}]}`},
@@ -376,7 +378,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/harness":                             {who: "HMS"},
 	"GET internal/settings":                             {who: "HMS"},
 	"PUT internal/settings":                             {who: "HMS", skip: true},
-	"GET internal/utils/names":                          {who: "HMSLKU"}, // K can start an offered agent and see occupied names.
+	"GET internal/utils/names":                          {who: "HMSLKVU"}, // K can start an offered agent and see occupied names.
 	"POST internal/utils/names":                         {who: "HMSLV", body: `{"names":["TestPoolName"]}`},
 	"DELETE internal/utils/names":                       {who: "HMSLV", body: `{"names":["TestPoolName"]}`},
 	"GET internal/public":                               {who: "HMS"},                                                     // the host's Master and Member, from anywhere

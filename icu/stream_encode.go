@@ -35,10 +35,10 @@ type DeltaFrame struct {
 	TotalBytes int
 }
 
-// EncodePreviewRGBA scales src down to maxWidth using fast bilinear filtering
-// for low-latency live preview streaming.
-func EncodePreviewRGBA(src image.Image, maxWidth int) *image.RGBA {
-	return ResizeMaxWidthFast(src, maxWidth)
+// EncodePreviewRGBAInto scales src down to maxWidth using fast bilinear
+// filtering, reusing dst's backing buffer when its dimensions already match.
+func EncodePreviewRGBAInto(dst *image.RGBA, src image.Image, maxWidth int) *image.RGBA {
+	return ResizeMaxWidthFastInto(dst, src, maxWidth)
 }
 
 // EncodeDeltaFrame compares curr against prev (both already scaled to preview

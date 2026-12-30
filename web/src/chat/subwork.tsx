@@ -100,7 +100,7 @@ export function SubFaceKey({ sub, size = 28 }: { sub: Sub; size?: number }) {
           </button>
         }
       />
-      <PopSurface anchor={key.current} still className={CARD_POP}>
+      <PopSurface anchor={key.current} still fit className={CARD_POP}>
         <SubCard sub={sub} by={by} done={() => setOpen(false)} />
       </PopSurface>
     </Popover.Root>

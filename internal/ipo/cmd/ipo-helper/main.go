@@ -95,6 +95,7 @@ func main() {
 	q := flag.Int("q", 80, "jpeg quality")
 	settle := flag.Bool("settle", false, "wait until two consecutive captures settle")
 	waitMs := flag.Int("wait-ms", 2500, "max settle wait in milliseconds")
+	skipBlank := flag.Bool("skip-blank", false, "keep waiting while frame is a uniform cold-start splash")
 	noMarks := flag.Bool("no-marks", false, "skip UI mark detection")
 	delayMs := flag.Int("delay-ms", 0, "sleep before first capture")
 	checkHex := flag.String("check-patch", "", "512-char hex 16x16 luma grid")
@@ -205,7 +206,7 @@ func main() {
 				break
 			}
 			captures++
-			if imgutil.FramesAlike(img, next) {
+			if imgutil.FramesAlike(img, next) && (!*skipBlank || !imgutil.IsBlankFrame(next)) {
 				img = next
 				settled = true
 				break

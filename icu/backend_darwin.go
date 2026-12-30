@@ -362,9 +362,11 @@ type darwinInput struct {
 	dragging   bool
 	flutter    bool     // see flutterApp
 	gecko      bool     // see geckoApp
-	opened     bool     // openGecko's click is out
+	opened     bool     // key-window primer click is out
 	raises     int      // how often KeepOrder had to
 	above      []Window // in front of the window as the action began, front first
+	pressedCmd bool     // PressKey sent a Command shortcut on this gesture
+	clickedTop bool     // MouseButton clicked inside the top titlebar band
 
 	allSelected  bool // the session's last action selected all, unread (SelectAllKeeper)
 	leftSelected bool // this one did
@@ -440,16 +442,20 @@ func (b *darwinInput) Done() {
 			// It hands each key to Dart and back; one still on its way as the app is
 			// deactivated is lost.
 			time.Sleep(100 * time.Millisecond)
+		} else {
+			// Let multi-process web views (WKWebView / CEF / Electron) and Qt finish
+			// synthesizing click/shortcut responses before applicationDidResignActive.
+			time.Sleep(60 * time.Millisecond)
 		}
 		b.postActivation(false)
 	}
+	b.KeepOrder()
 	restoreFrontIfStolen(b.origFront, b.window.PID)
 	frontKept(b.window.PID)
 }
 
-// prime readies a background window for its first press: it becomes key
-// inside its own app, unraised. No activation primer click but openGecko's: one
-// at (-1,-1) raised the window over the person's (Maps, measured on the Mac).
+// prime readies a background window for its first press: its app becomes active
+// inside AppKit without raising.
 func (b *darwinInput) prime() {
 	if b.primed {
 		return
@@ -458,24 +464,51 @@ func (b *darwinInput) prime() {
 	b.keyed = b.keyWithoutRaise()
 }
 
-// openGecko makes a Gecko window in the background take the press that follows. Gecko keeps
-// the first press in a window that is not the front one to itself (click-through), and to it
-// every press of ours is that first one: of 14 none came through. One outside the window uses
-// it up; it moved no window (Zen 1.28b on macOS 26.5: 8 of 8 came through, 2026-12-29).
-func (b *darwinInput) openGecko() {
-	if !b.gecko || !b.keyed || b.opened {
+// openWindow makes a background window key inside its own app so views with
+// acceptsFirstMouse == false (WKWebView, NSOutlineView/NSTableView, Qt QNSView, CEF)
+// and first-responder menu shortcuts do not swallow the real press just to become key.
+// Gecko takes an outside (-1,-1) click; standard AppKit windows take a 1px bottom-left
+// frame-edge click (1, H-1) intercepted by NSThemeFrame without reaching contentView.
+func (b *darwinInput) openWindow() {
+	if !b.keyed || b.opened {
+		return
+	}
+	if b.gecko {
+		b.opened = true
+		for _, kind := range []uint32{cgEventLeftMouseDown, cgEventLeftMouseUp} {
+			ev := b.cg.eventCreateMouseEvent(0, kind, cgPoint{X: -1, Y: -1}, cgMouseButtonLeft)
+			if ev == 0 {
+				return
+			}
+			b.cg.eventSetIntField(ev, cgMouseEventClickState, 1)
+			b.cg.eventSetIntField(ev, 0, 3)
+			b.cg.eventSetIntField(ev, 7, 3)
+			b.cg.setWindowLocation(ev, -1-b.window.OriginX, -1-b.window.OriginY)
+			for _, field := range []uint32{51, 91, 92} {
+				b.cg.eventSetIntField(ev, field, int64(b.window.ID))
+			}
+			b.cg.eventSetIntField(ev, 58, b.group)
+			b.post(ev)
+			b.cg.cfRelease(ev)
+		}
+		time.Sleep(100 * time.Millisecond)
+		return
+	}
+	if b.window.LogicalW <= 8 || b.window.LogicalH <= 8 {
 		return
 	}
 	b.opened = true
+	px := b.window.OriginX + 1
+	py := b.window.OriginY + b.window.LogicalH - 1
 	for _, kind := range []uint32{cgEventLeftMouseDown, cgEventLeftMouseUp} {
-		ev := b.cg.eventCreateMouseEvent(0, kind, cgPoint{X: -1, Y: -1}, cgMouseButtonLeft)
+		ev := b.cg.eventCreateMouseEvent(0, kind, cgPoint{X: px, Y: py}, cgMouseButtonLeft)
 		if ev == 0 {
 			return
 		}
 		b.cg.eventSetIntField(ev, cgMouseEventClickState, 1)
 		b.cg.eventSetIntField(ev, 0, 3)
 		b.cg.eventSetIntField(ev, 7, 3)
-		b.cg.setWindowLocation(ev, -1-b.window.OriginX, -1-b.window.OriginY)
+		b.cg.setWindowLocation(ev, 1, b.window.LogicalH-1)
 		for _, field := range []uint32{51, 91, 92} {
 			b.cg.eventSetIntField(ev, field, int64(b.window.ID))
 		}
@@ -483,29 +516,61 @@ func (b *darwinInput) openGecko() {
 		b.post(ev)
 		b.cg.cfRelease(ev)
 	}
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(35 * time.Millisecond)
 }
 
 // Keyboard events are delivered by PID. Do not send a shortcut to a different
-// window of the same app, even when the app itself is in the background.
+// interactive window of the same app, while ignoring non-key toast/notification strips.
 func (b *darwinInput) checkKeyboard() error {
 	wins, err := b.Windows()
 	if err != nil {
 		return err
 	}
+	onscreen := false
 	for _, w := range wins {
-		if w.PID == b.window.PID {
-			if sameFrame(w, b.window) {
-				return nil
-			}
-			title := w.Title
-			if title == "" {
-				title = "no title"
-			}
-			return fmt.Errorf("keys go to the app's first window, which is %d (%s, %.0fx%.0f) and not %d; shot --window %d shows it: a dialog or popup there has to be answered or closed (key esc) first", w.ID, title, w.LogicalW, w.LogicalH, b.window.ID, w.ID)
+		if w.PID == b.window.PID && sameFrame(w, b.window) {
+			onscreen = true
+			break
 		}
 	}
-	return fmt.Errorf("window %d shows on no screen now: keyboard input withheld; take a fresh shot --window %d", b.window.ID, b.window.ID)
+	if !onscreen {
+		return fmt.Errorf("window %d shows on no screen now: keyboard input withheld; take a fresh shot --window %d", b.window.ID, b.window.ID)
+	}
+	focusedID, standard := b.axKeyboardWindows()
+	if focusedID == b.window.ID {
+		return nil
+	}
+	for _, w := range wins {
+		if w.PID != b.window.PID {
+			continue
+		}
+		if sameFrame(w, b.window) {
+			return nil
+		}
+		if isTransientToastWindow(w) && w.ID != focusedID {
+			continue
+		}
+		if len(standard) > 0 && !standard[w.ID] {
+			continue
+		}
+		title := w.Title
+		if title == "" {
+			title = "no title"
+		}
+		return fmt.Errorf("keys go to the app's first window, which is %d (%s, %.0fx%.0f) and not %d; shot --window %d shows it: a dialog or popup there has to be answered or closed (key esc) first", w.ID, title, w.LogicalW, w.LogicalH, b.window.ID, w.ID)
+	}
+	return nil
+}
+
+// Unheard explains why a background shortcut or titlebar popover trigger may produce no change.
+func (b *darwinInput) Unheard() string {
+	if frontPID() == b.window.PID {
+		return ""
+	}
+	if b.pressedCmd || b.clickedTop {
+		return "note: window is in the background; global search or transient popovers that dismiss when an app is inactive cannot stay open in background mode"
+	}
+	return ""
 }
 
 // WindowServer needs both the global event location and a separate location
@@ -614,8 +679,17 @@ func (b *darwinInput) MouseButton(pt FloatPoint, btn Button, down bool, clickSta
 		kind, button = cgEventOtherMouseDown, cgMouseButtonCenter
 	}
 	if down {
+		if pt.Y >= b.window.OriginY && pt.Y <= b.window.OriginY+52 {
+			b.clickedTop = true
+		}
+		wasOpened := b.opened
 		b.prime()
-		b.openGecko()
+		b.openWindow()
+		if !wasOpened && b.opened {
+			// Restore hover over pt now that the window is key (primer moved the pointer away).
+			_ = b.mouse(pt, cgEventMouseMoved, cgMouseButtonLeft, 0)
+			time.Sleep(15 * time.Millisecond)
+		}
 	} else {
 		kind++ // Each CG mouse-up code follows its down code.
 	}
@@ -623,12 +697,33 @@ func (b *darwinInput) MouseButton(pt FloatPoint, btn Button, down bool, clickSta
 }
 
 func (b *darwinInput) Scroll(pt FloatPoint, dx, dy int) error {
-	ev := b.cg.eventCreateScrollWheel2(0, cgScrollEventUnitLine, 2, int32(dy*3), int32(dx*3), 0)
-	if ev == 0 {
-		return fmt.Errorf("CGEventCreateScrollWheelEvent2 failed")
+	if b.flutter {
+		b.prime()
 	}
-	defer b.cg.cfRelease(ev)
-	return b.pointer(ev, pt)
+	remX, remY := dx, dy
+	const maxStep = 5
+	for step := 0; remX != 0 || remY != 0; step++ {
+		if step > 0 {
+			time.Sleep(12 * time.Millisecond)
+		}
+		sx := max(-maxStep, min(maxStep, remX))
+		sy := max(-maxStep, min(maxStep, remY))
+		if step == 23 {
+			sx, sy = remX, remY
+		}
+		remX -= sx
+		remY -= sy
+		ev := b.cg.eventCreateScrollWheel2(0, cgScrollEventUnitLine, 2, int32(sy*3), int32(sx*3), 0)
+		if ev == 0 {
+			return fmt.Errorf("CGEventCreateScrollWheelEvent2 failed")
+		}
+		err := b.pointer(ev, pt)
+		b.cg.cfRelease(ev)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (b *darwinInput) PinchZoom(_ FloatPoint, delta int) error {
@@ -782,7 +877,13 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 		return fmt.Errorf("unsupported macOS key %q", key)
 	}
 	b.lastMethod = "cg_event"
+	for _, m := range mods {
+		if m == ModMeta {
+			b.pressedCmd = true
+		}
+	}
 	b.prime()
+	b.openWindow()
 	flags := modifierFlags(mods)
 
 	// Send modifier keys before the primary key (required by WKWebView/Electron shortcuts like Cmd+V)

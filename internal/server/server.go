@@ -125,9 +125,13 @@ type Server struct {
 	overdraftMu sync.Mutex
 	overdrafts  map[string]sessionOverdraft
 	// watching: the open streams' WATCH by whose trust filters them, begun again as it changes.
-	watching     watching
-	handed       handed       // the input each agent was last handed, its turn going on (guest.go)
-	terminalsSeq atomic.Int64 // the "terminals" state's count (terminalsChanged)
+	watching       watching
+	handed         handed       // the input each agent was last handed, its turn going on (guest.go)
+	terminalsSeq   atomic.Int64 // the "terminals" state's count (terminalsChanged)
+	terminalsDelay time.Duration
+	termMu         sync.Mutex
+	termLast       time.Time
+	termTimer      *time.Timer
 	// terms: the terminals (terms.go); termsSeq, the "terms" state's count; termsMu, one
 	// machine's terminals brought in line at a time (termsSync).
 	terms     *term.Registry
@@ -576,6 +580,12 @@ func (s *Server) Close() {
 		s.listTimer = nil
 	}
 	s.listMu.Unlock()
+	s.termMu.Lock()
+	if s.termTimer != nil {
+		s.termTimer.Stop()
+		s.termTimer = nil
+	}
+	s.termMu.Unlock()
 	s.remotes.close()
 	s.links.Close()
 	s.relay.Close()

@@ -581,7 +581,7 @@ export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; p
       const name = l?.name || login;
       const cap = !u.admin && !u.bash && !u.all && u.guilds?.length ? groupNames(u.guilds) || tierCaps(u, true) : tierCaps(u, true);
       const bind = u.who.startsWith(node + "/") ? bindTo(u.who, name, l?.avatar) : undefined;
-      return { who: u.who, name, avatar: l?.avatar, login, line: line(u.who, l, cap), grant: u, editable: canEditAccess(me, u.who, u), ...(bind ? { bind } : {}) };
+      return { who: u.who, name, avatar: l?.avatar, login, line: line(u.who, l, cap), grant: u, editable: canEditAccess(me, u.who, u, true), ...(bind ? { bind } : {}) };
     });
   const following: Member[] = people
     .filter((l) => !users.some((u) => u.who === full(l)))

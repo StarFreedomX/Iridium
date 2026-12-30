@@ -506,6 +506,7 @@ export function PopSurface({
   finalFocus,
   anchor,
   still,
+  fit,
   style,
 }: {
   children: ReactNode;
@@ -525,6 +526,8 @@ export function PopSurface({
    *  a frame behind each push, and flipped over the face as that neared an edge (kumo,
    *  2026-11-17). Needs anchor. */
   still?: boolean;
+  /** A still card, whole as it opens: its side by its height then (cardSide). */
+  fit?: boolean;
   style?: CSSProperties;
 }) {
   const surface = cn("g-unfold glass thick float rounded-lg text-ink outline-none", still && "no-bar overscroll-contain", className);
@@ -537,34 +540,53 @@ export function PopSurface({
   );
   return (
     <PopoverPortal>
-      <Placed side={side} align={align} sideOffset={sideOffset} anchor={anchor} still={still} className={positionerClassName}>
+      <Placed side={side} align={align} sideOffset={sideOffset} anchor={anchor} still={still} fit={fit} className={positionerClassName}>
         {/* A still one never turns over: taller than its side's room, it scrolls inside the window
             rather than going off it (kumo, 2026-12-02: cut off under a face at the phone's bottom). */}
-        <Popover.Popup initialFocus={initialFocus ?? ((type) => type === "keyboard")} finalFocus={finalFocus} style={still ? { maxHeight: "var(--available-height)", overflowY: "auto", ...style } : style} className={surface}>
-          {children}
-        </Popover.Popup>
+        {(measure) => (
+          <Popover.Popup ref={measure} initialFocus={initialFocus ?? ((type) => type === "keyboard")} finalFocus={finalFocus} style={still ? { maxHeight: "var(--available-height)", overflowY: "auto", ...style } : style} className={surface}>
+            {children}
+          </Popover.Popup>
+        )}
       </Placed>
     </PopoverPortal>
   );
 }
 
+/** Where a card h tall opens by what is at box: below where it fits, above where it fits only
+ *  there, else toward the larger room (kumo, 2026-12-30). 8: the positioner's collisionPadding. */
+function cardSide(h: number, box: DOMRect, gap: number): "top" | "bottom" {
+  const below = window.innerHeight - box.bottom - gap - 8;
+  const above = box.top - gap - 8;
+  return h <= below || (h > above && below >= above) ? "bottom" : "top";
+}
+
 /** PopSurface's place; drawn only while it is open, so a still one's anchor is where it was as
  *  it opened: its box then, not the element, which moves. */
-function Placed({ children, side, align, sideOffset, anchor, still, className }: { children: ReactNode; side?: "top" | "bottom" | "left" | "right"; align: "start" | "center" | "end"; sideOffset: number; anchor?: Element | { getBoundingClientRect: () => DOMRect } | null; still?: boolean; className?: string }) {
+function Placed({ children, side, align, sideOffset, anchor, still, fit, className }: { children: (measure?: (el: HTMLElement | null) => void) => ReactNode; side?: "top" | "bottom" | "left" | "right"; align: "start" | "center" | "end"; sideOffset: number; anchor?: Element | { getBoundingClientRect: () => DOMRect } | null; still?: boolean; fit?: boolean; className?: string }) {
   const [box] = useState(() => (still && anchor ? anchor.getBoundingClientRect() : null));
   const at = useMemo(() => (box ? { getBoundingClientRect: () => box } : undefined), [box]);
   // A still one's side is chosen once, as it opens: honoring an explicit side (e.g. phone step
   // cards measured against the top bar and composer), or else toward the side with more room, its
   // anchor's middle against the window's (kumo, 2026-11-27). Not turned over after: what it holds
   // grows and shrinks as it is read (a step's card), and it went under, over, under (kumo, 2026-11-25).
-  const [sure] = useState<"top" | "bottom" | "left" | "right">(() => {
+  const [sure, setSure] = useState<"top" | "bottom" | "left" | "right">(() => {
     if (side) return side;
     if (!box || typeof window === "undefined") return "bottom";
     return box.top + box.height / 2 > window.innerHeight / 2 ? "top" : "bottom";
   });
+  // A fit one's: by its height, as it is first in the page, before it is painted; one with nothing
+  // in it yet keeps the side above.
+  const measure = useCallback(
+    (el: HTMLElement | null) => {
+      const h = el?.scrollHeight;
+      if (h && box) setSure(cardSide(h, box, sideOffset));
+    },
+    [box, sideOffset],
+  );
   return (
     <Popover.Positioner side={box ? sure : (side ?? "bottom")} align={align} sideOffset={sideOffset} collisionPadding={8} collisionAvoidance={box ? { side: "none", align: "shift" } : undefined} anchor={at ?? anchor ?? undefined} className={cn("z-50", className)}>
-      {children}
+      {children(fit && !side ? measure : undefined)}
     </Popover.Positioner>
   );
 }

@@ -55,6 +55,8 @@ import {
   takeCUScreenTarget,
   useCUDismissedSeq,
   useCUScreenTarget,
+  setCUHighFps,
+  useCUHighFps,
   useCUScreenAuto,
   useCUScreenMode,
 } from "./custream";
@@ -153,6 +155,7 @@ interface StreamSlot {
   videoDecoder?: VideoDecoder | null;
   videoCfg?: string;
   videoFallback?: boolean;
+  hiddenDuringVideo?: boolean;
   lastVideoBytes: number;
   lastStatsAt: number;
   frameTimes: number[];
@@ -160,6 +163,95 @@ interface StreamSlot {
 }
 
 const slotPool = new Map<string, StreamSlot>();
+
+// Computer VP8 capability probe and failure tracking stay strictly separate from phoneVideoFailed.
+let vp8Supported: boolean | null = null;
+let vp8Probe: Promise<boolean> | null = null;
+let vp8VisBound = false;
+const vp8Listeners = new Set<() => void>();
+const computerVideoFailed = new Set<string>();
+
+function isComputerVideoFailed(host: string): boolean {
+  return host !== "" && computerVideoFailed.has(host);
+}
+
+function setComputerVideoFailed(host: string, failed: boolean) {
+  if (!host) return;
+  if (failed) computerVideoFailed.add(host);
+  else computerVideoFailed.delete(host);
+}
+
+function streamComputerKey(url: string): string {
+  try {
+    return new URL(url, "http://localhost").searchParams.get("computer") || "__local__";
+  } catch {
+    return "__local__";
+  }
+}
+
+function bindVP8VisibilityListener() {
+  if (vp8VisBound || typeof document === "undefined") return;
+  vp8VisBound = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      slotPool.forEach((slot) => {
+        if (slot.videoDecoder || /[?&]video=vp8(&|$)/.test(slot.runningUrl)) {
+          slot.hiddenDuringVideo = true;
+        }
+      });
+    } else if (document.visibilityState === "visible") {
+      slotPool.forEach((slot) => {
+        if (slot.hiddenDuringVideo && /[?&]video=vp8(&|$)/.test(slot.runningUrl) && (!slot.videoDecoder || slot.videoDecoder.state === "closed")) {
+          slot.hiddenDuringVideo = false;
+          startSlotStream(slot, slot.runningUrl);
+        }
+      });
+    }
+  });
+}
+
+function ensureVP8Probe() {
+  bindVP8VisibilityListener();
+  if (vp8Supported !== null || vp8Probe) return;
+  if (typeof VideoDecoder !== "function" || typeof VideoDecoder.isConfigSupported !== "function") {
+    vp8Supported = false;
+    return;
+  }
+  vp8Probe = VideoDecoder.isConfigSupported({ codec: "vp8" })
+    .then((res) => {
+      vp8Supported = res?.supported === true;
+      return vp8Supported;
+    })
+    .catch(() => {
+      vp8Supported = false;
+      return false;
+    })
+    .finally(() => {
+      vp8Probe = null;
+      vp8Listeners.forEach((fn) => fn());
+    });
+}
+
+function stripVideoParam(url: string): string {
+  const idx = url.indexOf("?");
+  if (idx < 0) return url;
+  const path = url.slice(0, idx);
+  const p = new URLSearchParams(url.slice(idx + 1));
+  p.delete("video");
+  const rest = p.toString();
+  return rest ? `${path}?${rest}` : path;
+}
+
+export function resetComputerVP8ForTest() {
+  vp8Supported = null;
+  vp8Probe = null;
+  computerVideoFailed.clear();
+  vp8Listeners.clear();
+  slotPool.forEach((slot) => {
+    slot.hiddenDuringVideo = false;
+    slot.videoFallback = false;
+  });
+}
 
 function makeSlotKey(opts: { channel?: string; computer?: string }): string {
   return `${opts.channel ?? ""}\0${opts.computer ?? ""}`;
@@ -371,6 +463,7 @@ function startSlotStream(slot: StreamSlot, url: string) {
 
   const connect = async () => {
     if (isStale()) return;
+    closeSlotVideo(slot);
     const ac = new AbortController();
     slot.ac = ac;
     // Keep any cached frame & non-connecting status up while reconnecting in the background.
@@ -417,123 +510,241 @@ function startSlotStream(slot: StreamSlot, url: string) {
       if (!res.body) throw new Error("empty stream body");
 
       retryMs = 1000;
-      const decoder = new CUFrameDecoder();
-      const reader = res.body.getReader();
-      while (!isStale()) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (!value || value.byteLength === 0) continue;
-        const packets = decoder.push(value);
-        for (const pkt of packets) {
-          if (isStale()) break;
-          const h = pkt.header;
-          if (h.kind === "keepalive") continue;
-          if (h.os === "android") slot.isPhone = true;
-          if (h.kind === "error") {
-            closeSlotVideo(slot);
-            const clearFrame = !!h.clear || slot.isPhone || slot.stats.os === "android" || h.os === "android";
-            if (clearFrame) clearTargetFrames(slot);
-            publishSlotStats(slot, {
-              ...slot.stats,
-              status: "error",
-              error: h.errorCode ? phoneErrorText(h.errorCode, h.error) : h.error || t("cu.offline"),
-              errorCode: h.errorCode || "",
-              fps: 0,
-              ...(clearFrame ? { hasFrame: false, frameW: 0, frameH: 0 } : {}),
-              ...(h.os ? { os: h.os } : {}),
-              revoked: false,
-            });
-            continue;
+      const streamId = res.headers?.get("X-Iridium-Stream")?.trim() || "";
+      let processedBytes = 0;
+      let sentAckBytes = -1;
+      let ackInFlight = false;
+      let ackDisabled = !streamId;
+      let ackIntervalMs = 200;
+      let lastFailedBytes = -1;
+      let failCount = 0;
+      let lastAckAt = -1;
+      let ackTimer: ReturnType<typeof setTimeout> | undefined;
+      const clearAck = () => {
+        if (ackTimer !== undefined) {
+          clearTimeout(ackTimer);
+          ackTimer = undefined;
+        }
+      };
+      const onAckFail = (bytes: number) => {
+        if (isStale() || ac.signal.aborted) return;
+        ackIntervalMs = Math.min(ackIntervalMs * 2, 8000);
+        if (lastFailedBytes === bytes) {
+          failCount++;
+        } else {
+          lastFailedBytes = bytes;
+          failCount = 1;
+        }
+      };
+      const sendAck = () => {
+        if (ackDisabled || ackInFlight || isStale() || ac.signal.aborted) return;
+        if (processedBytes <= sentAckBytes) return;
+        if (processedBytes === lastFailedBytes && failCount >= 3) return;
+        const wait = lastAckAt < 0 ? 0 : Math.max(0, ackIntervalMs - (performance.now() - lastAckAt));
+        if (wait > 0) {
+          if (ackTimer === undefined) {
+            ackTimer = setTimeout(() => {
+              ackTimer = undefined;
+              sendAck();
+            }, wait);
           }
-          if (h.kind === "video") {
-            const data = pkt.slices[0];
-            if (!data || typeof VideoDecoder !== "function") continue;
-            const fallback = () => {
-              if (isStale()) return;
-              closeSlotVideo(slot);
-              slot.videoFallback = true;
-              setPhoneVideoFailed(slot.stats.host || slot.targetKey.split("\0")[0] || "", true);
-              startSlotStream(slot, url.replace(/[?&]video=1(&|$)/, "$1").replace(/[?&]$/, ""));
-            };
-            const cfg = `${h.mime || slot.videoCfg?.split(":")[0] || "avc1.420029"}:${h.w || 0}x${h.h || 0}`;
-            if (!slot.videoDecoder || slot.videoCfg !== cfg) {
-              if (!h.key) continue;
-              closeSlotVideo(slot);
-              try {
-                const dec = new VideoDecoder({
-                  output: (frame) => {
-                    try {
-                      if (isStale() || slot.videoDecoder !== dec) return;
-                      const dw = frame.displayWidth || frame.codedWidth;
-                      const dh = frame.displayHeight || frame.codedHeight;
-                      if (dw > 0 && dh > 0) {
-                        if (slot.buffer.width !== dw || slot.buffer.height !== dh) {
-                          slot.buffer.width = dw;
-                          slot.buffer.height = dh;
-                        }
-                        slot.buffer.getContext("2d")?.drawImage(frame, 0, 0, dw, dh);
-                        slot.subs.forEach((sub) => { const dst = sub.getCanvas(); if (dst) blitCanvas(slot.buffer, dst); });
-                        setPhoneVideoFailed(slot.stats.host || slot.targetKey.split("\0")[0] || "", false);
-                        const now = performance.now();
-                        slot.frameTimes.push(now);
-                        while (slot.frameTimes.length && now - slot.frameTimes[0]! > 1000) slot.frameTimes.shift();
-                        resetIdle(1600);
-                        if (!slot.stats.hasFrame || slot.stats.status !== "live" || slot.stats.frameW !== dw || slot.stats.frameH !== dh || now - slot.lastStatsAt >= 250) {
-                          slot.lastStatsAt = now;
-                          publishSlotStats(slot, {
-                            status: "live", fps: slot.frameTimes.length, lastBytes: slot.lastVideoBytes || slot.stats.lastBytes,
-                            target: h.target || slot.stats.target, host: h.host || slot.stats.host, os: h.os || slot.stats.os,
-                            error: "", errorCode: "", hasFrame: true, frameW: dw, frameH: dh,
-                          });
-                        }
-                      }
-                    } finally {
-                      frame.close();
-                    }
-                  },
-                  error: fallback,
-                });
-                dec.configure({ codec: h.mime || "avc1.420029", optimizeForLatency: true });
-                slot.videoDecoder = dec;
-                slot.videoCfg = cfg;
-              } catch {
-                fallback();
-                return;
-              }
-            }
-            slot.lastVideoBytes = h.bytes ?? pkt.wireBytes;
-            try {
-              slot.videoDecoder.decode(new EncodedVideoChunk({ type: h.key ? "key" : "delta", timestamp: h.seq * 16667, data }));
-            } catch {
-              fallback();
+          return;
+        }
+        const bytes = processedBytes;
+        ackInFlight = true;
+        lastAckAt = performance.now();
+        void fetch("/v1/internal/cu/stream/ack", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stream: streamId, bytes }),
+          signal: ac.signal,
+        })
+          .then((ackRes) => {
+            if (ackRes.status >= 400 && ackRes.status < 500) {
+              ackDisabled = true;
+              clearAck();
               return;
             }
-            continue;
-          }
+            if (ackRes.ok) {
+              sentAckBytes = Math.max(sentAckBytes, bytes);
+              ackIntervalMs = 200;
+              lastFailedBytes = -1;
+              failCount = 0;
+            } else {
+              onAckFail(bytes);
+            }
+          })
+          .catch(() => onAckFail(bytes))
+          .finally(() => {
+            ackInFlight = false;
+            if (!ackDisabled && !isStale() && !ac.signal.aborted && processedBytes > sentAckBytes && !(processedBytes === lastFailedBytes && failCount >= 3)) {
+              sendAck();
+            }
+          });
+      };
+      const handlePacket = async (pkt: ReturnType<CUFrameDecoder["push"]>[number]): Promise<"ok" | "abort"> => {
+        const h = pkt.header;
+        if (h.kind === "keepalive") return "ok";
+        if (h.os === "android") slot.isPhone = true;
+        if (h.kind === "error") {
           closeSlotVideo(slot);
-          const painted = await paintCUPacket(slot.buffer, pkt, isStale);
-          if (painted && !isStale()) {
-            resetIdle();
-            slot.subs.forEach((sub) => {
-              const dst = sub.getCanvas();
-              if (dst) blitCanvas(slot.buffer, dst);
-            });
-            const nextStats: StreamStats = {
-              status: "live",
-              fps: h.fps ?? slot.stats.fps,
-              lastBytes: h.bytes ?? pkt.wireBytes,
-              target: h.target || slot.stats.target,
-              host: h.host || slot.stats.host,
-              os: h.os || slot.stats.os,
-              error: "",
-              errorCode: "",
-              hasFrame: true,
-              frameW: h.w && h.w > 0 ? h.w : slot.buffer.width || slot.stats.frameW,
-              frameH: h.h && h.h > 0 ? h.h : slot.buffer.height || slot.stats.frameH,
-            };
-            publishSlotStats(slot, nextStats);
+          const clearFrame = !!h.clear || slot.isPhone || slot.stats.os === "android" || h.os === "android";
+          if (clearFrame) clearTargetFrames(slot);
+          publishSlotStats(slot, {
+            ...slot.stats,
+            status: "error",
+            error: h.errorCode ? phoneErrorText(h.errorCode, h.error) : h.error || t("cu.offline"),
+            errorCode: h.errorCode || "",
+            fps: 0,
+            ...(clearFrame ? { hasFrame: false, frameW: 0, frameH: 0 } : {}),
+            ...(h.os ? { os: h.os } : {}),
+            revoked: false,
+          });
+          return "ok";
+        }
+        if (h.kind === "video") {
+          const data = pkt.slices[0];
+          if (!data || typeof VideoDecoder !== "function") return "ok";
+          const isComputerVP8 = !slot.isPhone && (h.mime === "vp8" || /[?&]video=vp8(&|$)/.test(url));
+          const hostKey = h.host || slot.stats.host || slot.targetKey.split("\0")[0] || "";
+          const paramKey = streamComputerKey(url);
+          const fallback = () => {
+            if (isStale()) return;
+            const hiddenNow = typeof document !== "undefined" && document.visibilityState === "hidden";
+            if (isComputerVP8 && (hiddenNow || slot.hiddenDuringVideo)) {
+              // Background tab decoder reclamation is not a codec failure; keep video=vp8 for keyframe recovery.
+              closeSlotVideo(slot);
+              if (hiddenNow) {
+                slot.ac?.abort();
+                slot.ac = null;
+                slot.runningUrl = "";
+              } else {
+                slot.hiddenDuringVideo = false;
+                startSlotStream(slot, url);
+              }
+              return;
+            }
+            closeSlotVideo(slot);
+            slot.videoFallback = true;
+            if (isComputerVP8) {
+              setComputerVideoFailed(paramKey, true);
+              setComputerVideoFailed(hostKey, true);
+            }
+            else setPhoneVideoFailed(hostKey, true);
+            startSlotStream(slot, stripVideoParam(url));
+          };
+          const cfg = `${h.mime || slot.videoCfg?.split(":")[0] || "avc1.420029"}:${h.w || 0}x${h.h || 0}`;
+          if (!slot.videoDecoder || slot.videoDecoder.state === "closed" || slot.videoCfg !== cfg) {
+            if (!h.key) {
+              if (slot.videoDecoder?.state === "closed" && isComputerVP8 && slot.hiddenDuringVideo) {
+                fallback();
+                return "abort";
+              }
+              return "ok";
+            }
+            closeSlotVideo(slot);
+            try {
+              const dec = new VideoDecoder({
+                output: (frame) => {
+                  try {
+                    if (isStale() || slot.videoDecoder !== dec) return;
+                    const dw = frame.displayWidth || frame.codedWidth;
+                    const dh = frame.displayHeight || frame.codedHeight;
+                    if (dw > 0 && dh > 0) {
+                      if (slot.buffer.width !== dw || slot.buffer.height !== dh) {
+                        slot.buffer.width = dw;
+                        slot.buffer.height = dh;
+                      }
+                      slot.buffer.getContext("2d")?.drawImage(frame, 0, 0, dw, dh);
+                      slot.subs.forEach((sub) => { const dst = sub.getCanvas(); if (dst) blitCanvas(slot.buffer, dst); });
+                      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+                        slot.hiddenDuringVideo = false;
+                      }
+                      if (isComputerVP8) setComputerVideoFailed(hostKey, false);
+                      else setPhoneVideoFailed(hostKey, false);
+                      const now = performance.now();
+                      slot.frameTimes.push(now);
+                      while (slot.frameTimes.length && now - slot.frameTimes[0]! > 1000) slot.frameTimes.shift();
+                      resetIdle(1600);
+                      if (!slot.stats.hasFrame || slot.stats.status !== "live" || slot.stats.frameW !== dw || slot.stats.frameH !== dh || now - slot.lastStatsAt >= 250) {
+                        slot.lastStatsAt = now;
+                        publishSlotStats(slot, {
+                          status: "live", fps: slot.frameTimes.length, lastBytes: slot.lastVideoBytes || slot.stats.lastBytes,
+                          target: h.target || slot.stats.target, host: h.host || slot.stats.host, os: h.os || slot.stats.os,
+                          error: "", errorCode: "", hasFrame: true, frameW: dw, frameH: dh,
+                        });
+                      }
+                    }
+                  } finally {
+                    frame.close();
+                  }
+                },
+                error: fallback,
+              });
+              dec.configure({ codec: h.mime || "avc1.420029", optimizeForLatency: true });
+              slot.videoDecoder = dec;
+              slot.videoCfg = cfg;
+            } catch {
+              fallback();
+              return "abort";
+            }
+          }
+          slot.lastVideoBytes = h.bytes ?? pkt.wireBytes;
+          try {
+            slot.videoDecoder.decode(new EncodedVideoChunk({ type: h.key ? "key" : "delta", timestamp: h.seq * 16667, data }));
+          } catch {
+            fallback();
+            return "abort";
+          }
+          return "ok";
+        }
+        closeSlotVideo(slot);
+        const painted = await paintCUPacket(slot.buffer, pkt, isStale);
+        if (painted && !isStale()) {
+          resetIdle();
+          slot.subs.forEach((sub) => {
+            const dst = sub.getCanvas();
+            if (dst) blitCanvas(slot.buffer, dst);
+          });
+          const nextStats: StreamStats = {
+            status: "live",
+            fps: h.fps ?? slot.stats.fps,
+            lastBytes: h.bytes ?? pkt.wireBytes,
+            target: h.target || slot.stats.target,
+            host: h.host || slot.stats.host,
+            os: h.os || slot.stats.os,
+            error: "",
+            errorCode: "",
+            hasFrame: true,
+            frameW: h.w && h.w > 0 ? h.w : slot.buffer.width || slot.stats.frameW,
+            frameH: h.h && h.h > 0 ? h.h : slot.buffer.height || slot.stats.frameH,
+          };
+          publishSlotStats(slot, nextStats);
+        }
+        return "ok";
+      };
+      if (streamId) {
+        // Send bytes: 0 immediately on response headers so the server measures clean propagation minRTT.
+        sendAck();
+      }
+      const decoder = new CUFrameDecoder();
+      const reader = res.body.getReader();
+      try {
+        while (!isStale()) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          const packets = decoder.push(value);
+          for (const pkt of packets) {
+            if (isStale()) break;
+            if ((await handlePacket(pkt)) === "abort") return;
+            processedBytes += pkt.wireBytes;
+            sendAck();
           }
         }
+      } finally {
+        clearAck();
       }
     } catch {
       if (isStale() || ac.signal.aborted) return;
@@ -580,6 +791,16 @@ function useCUStream(
   };
 
   const [boundKey, setBoundKey] = useState(slotKey);
+  const [, setVP8Tick] = useState(0);
+  useEffect(() => {
+    if (opts.usePhoneStream || opts.isPhone || opts.tier !== "high" || vp8Supported !== null) return;
+    ensureVP8Probe();
+    const onDone = () => setVP8Tick((n) => n + 1);
+    vp8Listeners.add(onDone);
+    return () => {
+      vp8Listeners.delete(onDone);
+    };
+  }, [opts.usePhoneStream, opts.isPhone, opts.tier]);
   const [stats, setStats] = useState<StreamStats>(computeInitialStats);
 
   // Synchronously adopt cached slot stats during render on session/host switches so "连接中" never flashes.
@@ -647,9 +868,16 @@ function useCUStream(
     };
     slot.subs.add(sub);
 
-    const video = opts.isPhone && typeof VideoDecoder === "function" && !slot.videoFallback;
+    const paramKey = opts.computer || "__local__";
+    const wantComputerVP8 = !opts.usePhoneStream && !opts.isPhone && opts.tier === "high" && !slot.videoFallback && !isComputerVideoFailed(paramKey) && !isComputerVideoFailed(slot.stats.host);
+    if (wantComputerVP8) ensureVP8Probe();
+    const video: boolean | "vp8" = opts.usePhoneStream
+      ? !!opts.isPhone && typeof VideoDecoder === "function" && !slot.videoFallback
+      : wantComputerVP8 && vp8Supported === true
+        ? "vp8"
+        : false;
     const wantUrl = opts.usePhoneStream && opts.computer
-      ? api.phoneStreamURL({ phone: opts.computer, video })
+      ? api.phoneStreamURL({ phone: opts.computer, video: video === true })
       : api.cuStreamURL({ computer: opts.computer, channel: opts.channel, window: opts.windowId, display: opts.displayId, tier: opts.tier, video });
 
     if (slot.runningUrl !== wantUrl || (slot.ac === null && slot.retryTimer === undefined)) {
@@ -675,7 +903,7 @@ function useCUStream(
         }
       }
     };
-  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.isPhone, opts.usePhoneStream, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
+  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.isPhone, opts.usePhoneStream, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef, vp8Supported]);
 
   return stats;
 }
@@ -898,7 +1126,7 @@ export function CUScreenOverlay({
     [controlledExpanded, innerExpanded, onExpandedChange],
   );
   const [paused, setPaused] = useState(false);
-  const [highFps, setHighFps] = useState(false);
+  const highFps = useCUHighFps(phone);
   const [controlling, setControlling] = useState(false);
   const [touchMode, setTouchMode] = useState<PhoneTouchMode>("trackpad");
   const [zoom2x, setZoom2x] = useState(false);
@@ -914,7 +1142,6 @@ export function CUScreenOverlay({
     setForId(id);
     if (expanded) setExpanded(false);
     if (paused) setPaused(false);
-    if (highFps) setHighFps(false);
     if (controlling) setControlling(false);
     if (zoom2x) setZoom2x(false);
     if (rightArmed) setRightArmed(false);
@@ -1073,7 +1300,7 @@ export function CUScreenOverlay({
 
   const selectedInfo = allHosts.find((h) => h.host === effectiveHost);
   const knownPhone = selectedInfo?.kind === "phone" || (followChannelTarget && live?.kind === "phone");
-  const tier: StreamTier = !expanded ? "mini" : (controlling && !knownPhone) || (highFps && !knownPhone) ? "high" : "large";
+  const tier: StreamTier = !expanded ? "mini" : !knownPhone && (controlling || highFps) ? "high" : "large";
   const stats = useCUStream(canvasRef, {
     visible,
     paused,
@@ -1089,8 +1316,7 @@ export function CUScreenOverlay({
   const activeControl = controlling && !isPhone;
   useEffect(() => {
     if (isPhone && controlling) setControlling(false);
-    if (isPhone && highFps) setHighFps(false);
-  }, [isPhone, controlling, highFps]);
+  }, [isPhone, controlling]);
 
   const [phoneInputRevoked, setPhoneInputRevoked] = useState(false);
   const [phoneWaking, setPhoneWaking] = useState(false);
@@ -1840,20 +2066,24 @@ export function CUScreenOverlay({
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          {expanded && !phone && !isPhone && !activeControl && (
+          {expanded && !isPhone && !activeControl && (
             <Tip label={t("cu.highFps")} side="bottom">
               <button
                 type="button"
                 aria-label={t("cu.highFps")}
                 aria-pressed={highFps}
-                onClick={() => setHighFps((v) => !v)}
-                className={cn(
-                  "g-press flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ink-2 hover:g-picked hover:text-ink",
-                  highFps && "g-picked font-medium text-ink",
-                )}
+                onClick={() => setCUHighFps(!highFps)}
+                className={
+                  phone
+                    ? cn(KEY_BAR, highFps && "g-picked text-ink")
+                    : cn(
+                        "g-press flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-ink-2 hover:g-picked hover:text-ink",
+                        highFps && "g-picked font-medium text-ink",
+                      )
+                }
               >
                 <Gauge size={12} />
-                <span>{t("cu.highFps")}</span>
+                {!phone && <span>{t("cu.highFps")}</span>}
               </button>
             </Tip>
           )}

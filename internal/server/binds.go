@@ -553,7 +553,18 @@ func (s *Server) hostGrantOf(who string) (bool, store.Access) {
 	if err != nil {
 		return false, store.Access{}
 	}
-	return m.Master != "" && who == m.Master, m.Users[who]
+	if m.Master != "" && who == m.Master {
+		return true, fullAccess
+	}
+	if a, ok := m.Users[who]; ok {
+		return false, a
+	}
+	if node, login, ok := ident.Login(who); ok && node == s.self && ident.IsPerson(who) && s.gate() != nil {
+		if e, ok := s.gate().Find(login); ok && e.Kind == gate.KindPanel {
+			return false, hostDefault
+		}
+	}
+	return false, store.Access{}
 }
 
 // linkRow is what link l's roster gives who by itself (its row, else its node's 默认权限 wildcard row

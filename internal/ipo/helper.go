@@ -193,7 +193,7 @@ func helperRunShell(hash16, fullHash string, width, quality int, settle, noMarks
 	dest := helperDir + "/" + helperPrefix + hash16
 	flags := fmt.Sprintf("-w %d -q %d", width, quality)
 	if settle {
-		flags += " -settle -wait-ms 2500"
+		flags += " -settle -wait-ms 2800 -skip-blank"
 	}
 	if noMarks {
 		flags += " -no-marks"
@@ -472,7 +472,7 @@ func (e *Engine) captureFallback(ctx context.Context, t Target, r Runner, width 
 	}
 	captures, settled := 1, true
 	if settle {
-		deadline, ok := time.Now().Add(2500*time.Millisecond), false
+		deadline, ok := time.Now().Add(2800*time.Millisecond), false
 		for {
 			stepStart := time.Now()
 			next, m2, err2 := capturePNGViaShell(ctx, t, r)
@@ -484,7 +484,7 @@ func (e *Engine) captureFallback(ctx context.Context, t Target, r Runner, width 
 				break
 			}
 			meta, captures = m2, captures+1
-			if imgutil.FramesAlike(img, next) {
+			if imgutil.FramesAlike(img, next) && !imgutil.IsBlankFrame(next) {
 				img, ok = next, true
 				break
 			}
@@ -579,12 +579,15 @@ func buildActionShell(c command, x1, y1, x2, y2 int) string {
 	case cmdSwipe, cmdScroll:
 		return fmt.Sprintf("input swipe %d %d %d %d %d", x1, y1, x2, y2, c.ms)
 	case cmdType:
-		parts := splitPercentS(c.text)
-		lines := make([]string, len(parts))
-		for i, ch := range parts {
-			lines[i] = fmt.Sprintf("CHUNK=$(printf '%%s' '%s' | base64 -d); input text \"$CHUNK\"", base64.StdEncoding.EncodeToString([]byte(ch)))
+		if isASCIIPrintable(c.text) && !c.paste {
+			parts := splitPercentS(c.text)
+			lines := make([]string, len(parts))
+			for i, ch := range parts {
+				lines[i] = fmt.Sprintf("CHUNK=$(printf '%%s' '%s' | base64 -d); input text \"$CHUNK\"", base64.StdEncoding.EncodeToString([]byte(ch)))
+			}
+			return strings.Join(lines, "\n")
 		}
-		return strings.Join(lines, "\n")
+		return buildPasteShell(c.text)
 	case cmdBack:
 		return "input keyevent 4"
 	case cmdHome:
@@ -671,6 +674,10 @@ fi`
 			preChecks += "\n[ \"$CHKHDR\" = \"IPO_CHECK_MISMATCH:patch\" ] && emit_mis patch"
 		}
 	}
+	postWaitMs := 2800
+	if sp.isOpen {
+		postWaitMs = 5000
+	}
 	return fmt.Sprintf(`H=%s
 if [ ! -x "$H" ] || [ "$(sha256sum "$H" 2>/dev/null | cut -d' ' -f1)" != "%s" ]; then echo IPO_NEED_HELPER; exit 0; fi
 SFILE=%s/.iridium-ipo-st.$$; EFILE=%s/.iridium-ipo-err.$$; CFILE=%s/.iridium-ipo-chk.$$
@@ -691,7 +698,7 @@ touch_hit && { echo IPO_PRE:human_touch; exit 0; }
 echo IPO_ACTED
 (sleep %s; %s) > "$SFILE" &
 PSPID=$!
-OUT=$("$H" -w 1080 -q 80 -delay-ms %d -settle -wait-ms 2000 2>"$EFILE"); RC=$?
+OUT=$("$H" -w 1080 -q 80 -delay-ms %d -settle -wait-ms %d -skip-blank 2>"$EFILE"); RC=$?
 wait "$PSPID"
 PST=$(cat "$SFILE" 2>/dev/null)
 touch_hit && echo IPO_TOUCH_AFTER
@@ -706,7 +713,46 @@ fi
 		touchTrapPrelude(`"$SFILE" "$EFILE" "$CFILE"`),
 		imgutil.ScreenCheckBody, preStart, preWait,
 		stateGateShell(sp, `[ -n "$ST" ] && printf '%s\n' "$ST"; echo IPO_MISMATCH_IMG; "$H" -w 1080 -q 80 2>/dev/null;`),
-		preChecks, openCheckShell(sp), sp.actionShell, preWakeSleepOf(sp.delayMs), imgutil.ScreenCheckBody, sp.delayMs)
+		preChecks, openCheckShell(sp), sp.actionShell, preWakeSleepOf(sp.delayMs), imgutil.ScreenCheckBody, sp.delayMs, postWaitMs)
+}
+
+func buildPasteShell(text string) string {
+	txtB64 := base64.StdEncoding.EncodeToString([]byte(text))
+	jar, fullHash, hash16, hasJar := EmbeddedClipJar()
+	jarBlock := ""
+	if hasJar {
+		jarB64 := base64.StdEncoding.EncodeToString(jar)
+		cjar := fmt.Sprintf("%s/%sclip-%s.jar", helperDir, helperTempPre, hash16)
+		jarBlock = fmt.Sprintf(`
+if [ "$_ipo_pasted" = "0" ] && command -v app_process >/dev/null 2>&1; then
+  CJAR=%s
+  if [ ! -f "$CJAR" ] || [ "$(sha256sum "$CJAR" 2>/dev/null | cut -d' ' -f1)" != "%s" ]; then
+    CTMP="$CJAR.tmp.$$"
+    printf '%%s' '%s' | base64 -d > "$CTMP" 2>/dev/null || true
+    if [ "$(sha256sum "$CTMP" 2>/dev/null | cut -d' ' -f1)" = "%s" ]; then
+      chmod 0644 "$CTMP" 2>/dev/null || true
+      mv -f "$CTMP" "$CJAR" 2>/dev/null || rm -f "$CTMP"
+    else
+      rm -f "$CTMP"
+    fi
+  fi
+  if [ -f "$CJAR" ] && [ "$(sha256sum "$CJAR" 2>/dev/null | cut -d' ' -f1)" = "%s" ]; then
+    COUT=$(CLASSPATH="$CJAR" app_process / IpoClip '%s' 2>/dev/null || true)
+    case "$COUT" in *IPO_CLIP_OK*) _ipo_pasted=1; input keyevent 279 ;; esac
+  fi
+fi`, cjar, fullHash, jarB64, fullHash, fullHash, txtB64)
+	}
+	return fmt.Sprintf(`_ipo_pasted=0
+if command -v cmd >/dev/null 2>&1; then
+  if printf '%%s' '%s' | base64 -d | cmd clipboard set-text >/dev/null 2>&1; then
+    _ipo_pasted=1
+    input keyevent 279
+  fi
+fi%s
+if [ "$_ipo_pasted" = "0" ]; then
+  echo "IPO_PRE:paste_unavailable"
+  exit 0
+fi`, txtB64, jarBlock)
 }
 
 func sleepSecOf(delayMs int) string {

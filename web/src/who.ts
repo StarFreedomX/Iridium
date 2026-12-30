@@ -75,7 +75,7 @@ export const otherOf = (id: string): string | undefined => othersOf(id)[0];
 /** The ID the person id is one by here: a bound set's login here, else id itself. */
 export const oneID = (id: string) => pairs.get(id)?.here ?? id;
 /** The carried pairs (bound ones, and one's own asked one), drawn again as they change. */
-export const useBinds = () => useCarried<Binds>("binds")?.binds ?? NO_BINDS;
+export const useBinds = () => useCarried<Binds>("binds", true)?.binds ?? NO_BINDS;
 const NO_BINDS: Bind[] = [];
 
 /** Who x is: an id, or a row with its id (a Satori user, a channel's member). A login of a bound

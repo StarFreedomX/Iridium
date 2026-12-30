@@ -692,6 +692,9 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 				return out
 			}
 		}
+		if sub == "work" {
+			return rewriteWorkSessions(raw, n.app, s.self)
+		}
 		raw = nodeJSON(n, raw)
 		// Its profile: its id as here; no session of that one's named as if here.
 		var p map[string]any
@@ -1322,4 +1325,35 @@ func (b satoriBackend) ServeNodeFile(w http.ResponseWriter, r *http.Request, _ s
 	r.SetPathValue("id", id)
 	r.SetPathValue("ref", ref)
 	return b.s.nodeFile(w, r, "")
+}
+
+// rewriteWorkSessions rewrites firstWork session IDs from peer app's perspective into viewer self's
+// perspective (bare -> peer/sess, self/sess -> bare, third/sess -> unchanged).
+func rewriteWorkSessions(raw []byte, peer, self string) []byte {
+	var out struct {
+		Work []firstWork `json:"work"`
+	}
+	if json.Unmarshal(raw, &out) != nil {
+		return raw
+	}
+	selfPrefix := self + "/"
+	for i := range out.Work {
+		sess := out.Work[i].Session
+		if sess == "" {
+			continue
+		}
+		if strings.HasPrefix(sess, selfPrefix) {
+			out.Work[i].Session = strings.TrimPrefix(sess, selfPrefix)
+		} else if !strings.Contains(sess, "/") {
+			out.Work[i].Session = peer + "/" + sess
+		}
+	}
+	if out.Work == nil {
+		out.Work = []firstWork{}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return raw
+	}
+	return b
 }

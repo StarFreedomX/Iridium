@@ -886,3 +886,41 @@ func TestScriptMarksKeepTheirMeaning(t *testing.T) {
 		t.Fatal("the next script is not bound to the last picture")
 	}
 }
+
+func TestSiblingWindowOpenedNoteAndToastFilter(t *testing.T) {
+	mainWin := Window{ID: 100, PID: 42, App: "DingTalk", Title: "钉钉", LogicalW: 1200, LogicalH: 800}
+	frame := makeUIImage(1200, 800, color.RGBA{245, 245, 248, 255}, []image.Rectangle{
+		image.Rect(100, 100, 220, 140),
+	})
+	fb := &fakeWindowBackend{
+		fakeBackend: fakeBackend{
+			frames:  []image.Image{frame},
+			display: Display{Main: true, LogicalW: 1440, LogicalH: 900, PixelW: 1440, PixelH: 900, Scale: 1},
+		},
+		wins: []Window{mainWin},
+	}
+	eng, err := NewEngine(fb, Options{Memory: &MemorySession{}, Format: "jpg", MaxWidth: 1600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.now = true
+	ctx := context.Background()
+	if _, err := eng.ShotWindow(ctx, "100"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate clicking a contact that spawns both an interactive profile popup (776x642)
+	// and a small untitled toast banner (380x70). Only the interactive popup should be reported.
+	fb.wins = []Window{
+		{ID: 102, PID: 42, App: "DingTalk", Title: "", LogicalW: 380, LogicalH: 70},
+		{ID: 101, PID: 42, App: "DingTalk", Title: "Form", LogicalW: 776, LogicalH: 642},
+		mainWin,
+	}
+	res, err := eng.Click(ctx, "%150,150", Press{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Note != "note: opened window 101 (Form, 776x642); shot --window 101 shows it" {
+		t.Fatalf("unexpected note: %q", res.Note)
+	}
+}

@@ -1,8 +1,7 @@
 // The card a face or an @name opens (docs/channels.md "资料"; the user, 2026-11-16): one
-// for people, agents and apps. A banner (its face, large and out of focus: no background of its
-// own, kumo 2026-11-25), the face on
-// the banner's lower edge, then what it is called, what it runs as and its state, its intro (a
-// person's signature), its keys.
+// for people, agents and apps. A low banner (its face's colours: no background of its own, kumo
+// 2026-11-25), the face on the banner's lower edge, beside it what it is called, what it runs as
+// and its state; under them its intro (a person's signature), its keys.
 import { Camera, ChevronLeft, PencilLine } from "lucide-react";
 import { FaceGlow } from "../../glow";
 import { api, ApiError } from "../../api/client";
@@ -162,9 +161,13 @@ export function InlineName({
 export function ProfileCard({ who, node, channel, face, faceEdit, glow = true, name, title, color, sub, state, note, keys, more, after, back }: { who?: string; node?: NodeInfo; channel?: boolean; face: ReactNode; faceEdit?: FaceEdit; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode; back?: () => void }) {
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
+  // Ringed in the card's ground, on the banner's lower edge; the words beside it, not under it
+  // (kumo, 2026-12-30: the head had taken 158px of the card).
+  const ring = "relative -mt-7 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]";
   return (
     <div data-glow="" className={cn("flex flex-col", channel && "face-c")}>
-      <div className="relative h-19 shrink-0 overflow-hidden border-b border-edge">
+      {/* With a back key, tall enough for the key to clear the face. */}
+      <div className={cn("relative shrink-0 overflow-hidden border-b border-edge", back ? "h-19" : "h-11")}>
         <FaceGlow seed={name} color={color} who={who} />
         {back && (
           <IconKey label={t("nav.back")} onClick={back} tipSide="bottom" className="absolute top-2 left-2 z-10 size-7 pointer-coarse:size-9">
@@ -173,14 +176,13 @@ export function ProfileCard({ who, node, channel, face, faceEdit, glow = true, n
         )}
       </div>
       <div className="flex flex-col px-3.5 pb-3.5">
-        {/* On the banner's lower edge, ringed in the card's ground. The words under it set in as far as the rows below (ROW's px-2; kumo, 2026-12-08). */}
-        {faceEdit ? (
-          <div className="relative -mt-8 flex items-end justify-between gap-2">
+        <div className="flex items-start gap-1">
+          {faceEdit ? (
             <Tip label={faceEdit.label}>
               <CardAvatar
                 aria-label={faceEdit.label}
                 onClick={faceEdit.onClick}
-                className="g-press relative grid size-15.5 shrink-0 cursor-pointer place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
+                className={cn(ring, "g-press cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ink/25")}
               >
                 <span data-glow-face={glow ? "" : undefined} className="relative grid size-14 place-items-center rounded-face">
                   {face}
@@ -195,22 +197,24 @@ export function ProfileCard({ who, node, channel, face, faceEdit, glow = true, n
                 )}
               </CardAvatar>
             </Tip>
-            {faceEdit.extra}
+          ) : (
+            <span data-glow-face={glow ? "" : undefined} className={ring}>{face}</span>
+          )}
+          <div className="flex min-w-0 flex-1 flex-col pt-1.5">
+            <span className="flex min-w-0 items-center gap-2.5 px-2 text-md leading-6 font-semibold">
+              {title ?? <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>}
+              <NodeChip node={node} />
+            </span>
+            {(sub || state || node?.old) && (
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 px-2 text-xs leading-5 text-ink-3">
+                {sub && <span className="min-w-0 truncate">{sub}</span>}
+                {state && <span className="flex max-w-full shrink-0 flex-wrap items-center gap-x-1.5">{state}</span>}
+                {node?.old && <span className="text-err">{oldText(node.old)}</span>}
+              </span>
+            )}
+            {faceEdit?.extra && <div className="flex px-0.5">{faceEdit.extra}</div>}
           </div>
-        ) : (
-          <span data-glow-face={glow ? "" : undefined} className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
-        )}
-        <span className="mt-2 flex min-w-0 items-center gap-2.5 px-2 text-md leading-6 font-semibold">
-          {title ?? <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>}
-          <NodeChip node={node} />
-        </span>
-        {(sub || state || node?.old) && (
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 px-2 text-xs leading-5 text-ink-3">
-            {sub && <span className="min-w-0 truncate">{sub}</span>}
-            {state && <span className="flex shrink-0 items-center gap-1.5">{state}</span>}
-            {node?.old && <span className="text-err">{oldText(node.old)}</span>}
-          </span>
-        )}
+        </div>
         {/* What comes after the card is shown (a person's signature) slides open, pushing nothing at once. */}
         <div className="g-reveal" data-open={note ? "" : undefined}>
           <div className="min-h-0 overflow-hidden">

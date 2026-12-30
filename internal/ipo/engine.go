@@ -347,7 +347,7 @@ func resolvePoint(st *sessionState, ref targetRef) (origX, origY, outX, outY int
 		if !ok {
 			return 0, 0, 0, 0, image.Rectangle{}, fmt.Errorf("找不到色标 %s（请先执行 shot 或 zoom）", ref.label)
 		}
-		return fromOut((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, image.Rectangle{})
+		return fromOut((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2, r)
 	case zoomLabel:
 		if r, ok := st.uiOrig[ref.label]; ok && sameOrientation(st.uiOrigW, st.uiOrigH, origW, origH) {
 			ox, oy := clampCoord((r.Min.X+r.Max.X)/2, origW), clampCoord((r.Min.Y+r.Max.Y)/2, origH)
@@ -571,6 +571,8 @@ func preReasonText(code string, c command) string {
 		return fmt.Sprintf("第 %d 行（%s）未执行：手机上未找到该应用包名", c.lineNo, c.raw)
 	case "check_failed":
 		return fmt.Sprintf("第 %d 行（%s）未执行：防点错检查失败，未确认屏幕状态", c.lineNo, c.raw)
+	case "paste_unavailable":
+		return fmt.Sprintf("第 %d 行（%s）未执行：该手机限制了后台剪贴板写入，无法自动粘贴中文或非 ASCII 文字", c.lineNo, c.raw)
 	}
 	return fmt.Sprintf("第 %d 行（%s）未执行：%s", c.lineNo, c.raw, code)
 }

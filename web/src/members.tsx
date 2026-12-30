@@ -60,13 +60,18 @@ export function BindTag({ who }: { who: string }) {
   const i = sets.findIndex((s) => s.includes(who));
   if (i < 0) return null;
   const set = sets[i]!;
-  const next = set[(set.indexOf(who) + 1) % set.length]!;
+  const at = set.indexOf(who);
   return (
     <BoundTag
       n={set.length}
       hue={i}
       onClick={() => {
-        const el = document.querySelector<HTMLElement>(`[data-member="${CSS.escape(next)}"]`);
+        let el: HTMLElement | null = null;
+        for (let step = 1; step < set.length; step++) {
+          const next = set[(at + step) % set.length]!;
+          el = document.querySelector<HTMLElement>(`[data-member="${CSS.escape(next)}"]`);
+          if (el) break;
+        }
         if (!el) return;
         el.scrollIntoView({ block: "nearest", behavior: "smooth" });
         el.style.setProperty("--flash", HUES[i % HUES.length]!);
@@ -199,7 +204,7 @@ function useRows(machine: string) {
     }
     const seq = ++editSeq;
     map.set(who, { seq, member });
-    void qc.cancelQueries({ queryKey: key }, { revert: false, silent: true });
+    void qc.cancelQueries({ queryKey: key }, { revert: true });
     qc.setQueryData<MachineAccess>(key, (old) => applyPending(old, map!));
     bump((n) => n + 1);
     save.mutate(op, {
@@ -247,12 +252,12 @@ function useRows(machine: string) {
   };
 }
 
-/** Who may change rows here: the Master and 管理员, never their own. */
-function useEditor() {
+/** Who may change rows here: the Master and 管理员; on host, never their own. */
+function useEditor(link = false) {
   const me = useMe().data;
   const may = isMaster(me) || !!me?.admin;
   const self = me?.id ?? "";
-  return (who: string, master?: boolean) => may && !master && who !== self;
+  return (who: string, master?: boolean) => may && !master && (link || who !== self);
 }
 
 /** 本机: pure human members of this node, collapsed by default, with inline removal (kumo #971, #994, #995).
@@ -369,7 +374,7 @@ export function LinkMembers({
 }) {
   const meNode = useMe().data?.node ?? "";
   const allGroups = useShownGroups();
-  const may = useEditor();
+  const may = useEditor(true);
   const peerNode = l.app ?? "";
   const { people, byWho, rows } = useLinkPeople(l, peerLogins);
   const [adding, setAdding] = useState(false);
@@ -425,7 +430,7 @@ export function LinkMembers({
       )}
       {manage && peerNode && (
         <>
-          <AddItemRow id={`link-member-add:${l.id}`} label={t("machines.addUser")} onClick={() => setAdding((v) => !v)} />
+          <AddItemRow id={`link-member-add:${l.id}`} label={t("machines.addUser")} compact onClick={() => setAdding((v) => !v)} />
           <Unfold open={adding}>
             <div className="flex items-center gap-2 px-2 py-1">
               <input

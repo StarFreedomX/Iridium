@@ -342,14 +342,43 @@ func (s *Server) newWeb(enabled bool, origin string) (*webapp.Web, error) {
 	})
 }
 
+const defaultTerminalsDelay = 2 * time.Second
+
 // terminalsChanged tells the pages the apps changed (an app's avatar came, a login renamed, its
 // computer connected): they fetch GET /v1/internal/apps again. The key "terminals" carries a count,
-// nothing of them.
+// nothing of them. The first change pushes immediately; follow-up changes within the window
+// coalesce into one trailing push so bursts do not flood pages with refetches.
 func (s *Server) terminalsChanged() {
-	s.hub.Set("terminals", s.terminalsSeq.Add(1))
 	if s.linkc != nil {
 		s.publishNodeRows()
 	}
+	s.termMu.Lock()
+	defer s.termMu.Unlock()
+	if s.closed.Load() {
+		return
+	}
+	d := cmp.Or(s.terminalsDelay, defaultTerminalsDelay)
+	now := time.Now()
+	if s.termTimer == nil && (s.termLast.IsZero() || now.Sub(s.termLast) >= d) {
+		s.termLast = now
+		s.hub.Set("terminals", s.terminalsSeq.Add(1))
+		return
+	}
+	if s.termTimer == nil {
+		wait := max(d-now.Sub(s.termLast), time.Millisecond)
+		s.termTimer = time.AfterFunc(wait, s.flushTerminals)
+	}
+}
+
+func (s *Server) flushTerminals() {
+	s.termMu.Lock()
+	defer s.termMu.Unlock()
+	if s.closed.Load() || s.termTimer == nil {
+		return
+	}
+	s.termTimer = nil
+	s.termLast = time.Now()
+	s.hub.Set("terminals", s.terminalsSeq.Add(1))
 }
 
 // revoked forgets a revoked app's or login's web sessions and its machine. An executor's

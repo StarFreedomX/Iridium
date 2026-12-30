@@ -277,3 +277,37 @@ func TestCheckboxOfARow(t *testing.T) {
 		}
 	}
 }
+
+func TestPriceUnitAndAppIconCaptionCoalescing(t *testing.T) {
+	m := image.NewRGBA(image.Rect(0, 0, 500, 260))
+	paint(m, m.Bounds(), color.White)
+	ink := color.RGBA{25, 28, 35, 255}
+
+	// 1) Mixed-size price "35.70元": tall "35" (y=30..58), baseline dot "." (y=54..58),
+	// smaller decimals "70" (y=40..58), and unit "元" (y=41..58). Must merge into 1 mark.
+	paint(m, image.Rect(40, 30, 50, 58), ink)
+	paint(m, image.Rect(54, 30, 64, 58), ink)
+	paint(m, image.Rect(68, 54, 72, 58), ink)
+	paint(m, image.Rect(76, 40, 84, 58), ink)
+	paint(m, image.Rect(88, 40, 96, 58), ink)
+	paint(m, image.Rect(102, 41, 116, 58), ink)
+
+	// 2) Two workbench/app-grid tiles: 40x40 square icon + centered 48x10 caption 6px below.
+	// Each tile should coalesce into 1 mark (2 tiles total, not 4).
+	for i, x := range []int{60, 180} {
+		col := color.RGBA{30, 120, 230, 255}
+		if i == 1 {
+			col = color.RGBA{240, 130, 40, 255}
+		}
+		paint(m, image.Rect(x, 120, x+40, 160), col)
+		words(m, image.Pt(x-2, 166), 6, ink)
+	}
+
+	marks := Detect(m, 100)
+	if len(marks) != 3 {
+		t.Fatalf("expected 3 marks (1 price + 2 app tiles), got %d: %v", len(marks), marks)
+	}
+	if !image.Pt(78, 46).In(marks[0]) || marks[0].Dx() < 70 {
+		t.Fatalf("price mark did not span full amount+unit: %v", marks[0])
+	}
+}

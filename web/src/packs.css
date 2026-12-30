@@ -30,7 +30,7 @@
 .pack-scene { inset: 0; z-index: -1; background-position: 100% 0; background-size: 640px auto; }
 .pack-scene[data-at="channel"] { background-size: cover; opacity: 0.4; mask: linear-gradient(#000 45%, transparent 78%); }
 .pack-scene[data-at="side"] { top: auto; height: min(400px, 75%); background-position: 0 100%; opacity: 0.5; mask: linear-gradient(transparent, #000 45%); }
-.pack-scene[data-at="brow"] { z-index: auto; mask: linear-gradient(to left, #000 340px, transparent 620px); }
+.pack-scene[data-at="brow"] { z-index: auto; background-position: 100% -16px; mask: linear-gradient(to left, #000 340px, transparent 620px); }
 /* Under the page's bar. */
 .pack-scene[data-at="settings"] { top: 48px; bottom: auto; height: 100px; opacity: 0.55; mask: linear-gradient(to left, #000 340px, transparent 620px), linear-gradient(#000 50%, transparent); mask-composite: intersect; }
 

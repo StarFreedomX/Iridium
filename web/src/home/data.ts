@@ -2,7 +2,7 @@
 // card and its panel (panel.tsx) say the same.
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useQuery } from "../api/query";
+import { refreshQuery, useQuery } from "../api/query";
 import { api } from "../api/client";
 import type { Home, Need, Release, Session } from "../api/types.gen";
 import { adminBash, keptQuery, useApps, useMachines, useMe, useUpdate, versionShown } from "../data";
@@ -43,7 +43,7 @@ export function useHomeSums(): Home | undefined {
     if (changed === undefined || changed === homeSeen) return;
     const first = homeSeen === undefined;
     homeSeen = changed;
-    if (!first) void qc.invalidateQueries({ queryKey: homeQ.queryKey });
+    if (!first) void refreshQuery(qc, homeQ.queryKey);
   }, [changed, qc]);
   return useQuery({ ...homeQ, enabled: !!me, refetchInterval: visible ? 20_000 : false }).data ?? undefined;
 }

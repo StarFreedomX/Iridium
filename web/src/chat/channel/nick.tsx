@@ -172,7 +172,7 @@ function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
           </button>
         }
       />
-      <PopSurface anchor={key.current} still className={CARD_POP}>{ch.card(m, () => setOpen(false))}</PopSurface>
+      <PopSurface anchor={key.current} still fit className={CARD_POP}>{ch.card(m, () => setOpen(false))}</PopSurface>
     </Popover.Root>
   );
 }

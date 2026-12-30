@@ -301,7 +301,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
           </button>
           {pop.cardEver && (
             <Popover.Root open={pop.card !== null} onOpenChange={pop.cardChange}>
-              <PopSurface anchor={pop.face.current} still align={left ? "start" : "end"} className={CARD_POP}>
+              <PopSurface anchor={pop.face.current} still fit align={left ? "start" : "end"} className={CARD_POP}>
                 {card}
               </PopSurface>
             </Popover.Root>

@@ -58,14 +58,21 @@ func FrameRuler(src *image.RGBA) *image.RGBA {
 	drawRulerText(dst, (padX-7*scale)/2, (padY-11*scale)/2, "%", rulerMid, scale)
 
 	// Horizontal ticks & labels (top and bottom strips).
+	dstW, dstH := w+2*padX, h+2*padY
 	xLabelStep, xTickStep := rulerSteps(w, 46*scale)
-	for v := 0; v <= 1000; v += xTickStep {
+	xStep := xTickStep
+	if xLabelStep == 100 && w >= 640*scale {
+		xStep = 25
+	}
+	for v := 0; v <= 1000; v += xStep {
 		px := padX + rulerCoord(v, w)
 		major := v%xLabelStep == 0
-		tickLen := 3 * scale
+		tickLen := 2 * scale
 		col := rulerTick
 		if major {
 			tickLen = 5 * scale
+		} else if v%xTickStep == 0 {
+			tickLen = 3 * scale
 		}
 		if v == 500 {
 			col = rulerMid
@@ -78,8 +85,7 @@ func FrameRuler(src *image.RGBA) *image.RGBA {
 		if major {
 			lbl := fmt.Sprintf("%d", v)
 			lw := len(lbl) * 7 * scale
-			tx := px - lw/2
-			tx = max(padX, min(padX+w-lw, tx))
+			tx := max(scale, min(dstW-lw-scale, px-lw/2))
 			tc := rulerText
 			if v == 500 {
 				tc = rulerMid
@@ -91,13 +97,19 @@ func FrameRuler(src *image.RGBA) *image.RGBA {
 
 	// Vertical ticks & labels (left and right strips).
 	yLabelStep, yTickStep := rulerSteps(h, 28*scale)
-	for v := 0; v <= 1000; v += yTickStep {
+	yStep := yTickStep
+	if yLabelStep == 100 && h >= 640*scale {
+		yStep = 25
+	}
+	for v := 0; v <= 1000; v += yStep {
 		py := padY + rulerCoord(v, h)
 		major := v%yLabelStep == 0
-		tickLen := 3 * scale
+		tickLen := 2 * scale
 		col := rulerTick
 		if major {
 			tickLen = 5 * scale
+		} else if v%yTickStep == 0 {
+			tickLen = 3 * scale
 		}
 		if v == 500 {
 			col = rulerMid
@@ -111,8 +123,7 @@ func FrameRuler(src *image.RGBA) *image.RGBA {
 			lbl := fmt.Sprintf("%d", v)
 			lw := len(lbl) * 7 * scale
 			lh := 11 * scale
-			ty := py - lh/2
-			ty = max(padY, min(padY+h-lh, ty))
+			ty := max(scale, min(dstH-lh-scale, py-lh/2))
 			tc := rulerText
 			if v == 500 {
 				tc = rulerMid

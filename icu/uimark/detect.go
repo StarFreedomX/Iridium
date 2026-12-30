@@ -37,7 +37,8 @@ func Detect(src image.Image, limit int) []image.Rectangle {
 		return true
 	})
 	links := inline(parts, func(r image.Rectangle) bool { return tinted(src, inSrc(r)) })
-	texts := group(parts, edges)
+	rawTexts := group(parts, edges)
+	framed, texts := coalesceAppTiles(framed, rawTexts)
 	in := innards{frames: rects(framed), texts: rects(texts), tinted: func(r image.Rectangle) bool { return tinted(src, inSrc(r)) }}
 	boxes := append(framed, compactRows(texts, in, edges)...)
 	slices.SortStableFunc(boxes, func(a, b candidate) int { return cmp.Compare(b.score, a.score) })
@@ -276,7 +277,7 @@ type candidate struct {
 
 // Join close strokes on a common baseline. Only recent components
 // within the maximum horizontal gap can extend a group.
-const maxGap = 6
+const maxGap = 10
 
 func group(parts []part, m mask) []candidate {
 	slices.SortStableFunc(parts, func(a, b part) int { return cmp.Compare(a.Min.X, b.Min.X) })
@@ -343,21 +344,121 @@ func adjacent(a, b image.Rectangle) bool {
 	dx := max(a.Min.X, b.Min.X) - min(a.Max.X, b.Max.X)
 	dy := max(a.Min.Y, b.Min.Y) - min(a.Max.Y, b.Max.Y)
 	h := min(a.Dy(), b.Dy())
+	maxH := max(a.Dy(), b.Dy())
 	if dx < 0 && (-dy*2 >= h || dy <= 3 && h <= 5) {
 		return true
-	}
-	if max(a.Dy(), b.Dy()) > max(19, 2*h) && dx > 1 {
-		return false
 	}
 	// Separate neighboring toolbar icons, even when as close as two words.
 	square := func(r image.Rectangle) bool { return abs(r.Dx()-r.Dy())*4 <= r.Dy() }
 	if h >= 10 && dx >= 4 && square(a) && square(b) {
 		return false
 	}
-	if h > 25 && dx >= 3 || dx > 0 && max(a.Dy(), b.Dy()) > 30 {
+	// Keep inline decimals, punctuation, currency signs, and smaller units (e.g. "¥35.70元")
+	// attached to larger numbers on the same line instead of splitting into 4 micro-marks.
+	tall, short := a, b
+	if b.Dy() > a.Dy() {
+		tall, short = b, a
+	}
+	if h >= 2 && maxH <= 56 && short.Min.Y >= tall.Min.Y-2 && short.Max.Y <= tall.Max.Y+3 &&
+		!(short.Dx() >= 10 && short.Dy() >= 10 && square(short) && square(tall)) {
+		// Baseline-aligned or mid-aligned inline glyphs/punctuation/units.
+		baseAligned := abs(tall.Max.Y-short.Max.Y) <= max(4, maxH/4)
+		dotLike := short.Dx() <= 6 && short.Dy() <= 7 && short.Min.Y >= tall.Min.Y+tall.Dy()/3
+		if (baseAligned || dotLike) && dx <= min(8, max(4, maxH/4)) {
+			return true
+		}
+	}
+	if maxH > max(19, 2*h) && dx > 1 {
 		return false
 	}
-	return -dy*2 >= h && dx <= min(maxGap, max(4, (h+2)*2/3))
+	if maxH > 48 && dx > 0 || h > 25 && dx > min(8, maxH/4) {
+		return false
+	}
+	gapLim := 6
+	if h >= 18 {
+		gapLim = min(maxGap, h/3+1)
+	}
+	return -dy*2 >= h && dx <= min(gapLim, max(4, (h+2)*2/3))
+}
+
+// coalesceAppTiles merges square workbench/home-screen app icons (framed or unframed)
+// with their short centered caption directly below so dense app grids produce one mark
+// framing [icon + label] instead of two stacked marks.
+func coalesceAppTiles(framed, texts []candidate) ([]candidate, []candidate) {
+	if len(texts) == 0 {
+		return framed, texts
+	}
+	isSquareIcon := func(r image.Rectangle) bool {
+		w, h := r.Dx(), r.Dy()
+		return w >= 18 && w <= 64 && h >= 18 && h <= 64 && abs(w-h)*3 <= max(w, h)
+	}
+	usedText := make([]bool, len(texts))
+	findCaption := func(ic image.Rectangle, skipTextIdx int) int {
+		icMidX := ic.Min.X + ic.Dx()/2
+		bestJ, bestGap := -1, 999
+		for j, capBox := range texts {
+			if j == skipTextIdx || usedText[j] {
+				continue
+			}
+			cw, ch := capBox.Dx(), capBox.Dy()
+			if ch < 4 || ch > 18 || cw > max(ic.Dx()*2+24, 88) || isSquareIcon(capBox.Rectangle) {
+				continue
+			}
+			gapY := capBox.Min.Y - ic.Max.Y
+			if gapY < 1 || gapY > 14 {
+				continue
+			}
+			capMidX := capBox.Min.X + cw/2
+			if abs(icMidX-capMidX) > max(10, ic.Dx()/3) {
+				continue
+			}
+			if gapY < bestGap {
+				bestGap, bestJ = gapY, j
+			}
+		}
+		return bestJ
+	}
+
+	outFramed := slices.Clone(framed)
+	for i, f := range outFramed {
+		if !isSquareIcon(f.Rectangle) {
+			continue
+		}
+		// Skip container frames that already enclose multiple distinct text items.
+		inside := 0
+		for _, t := range texts {
+			if t.In(f.Inset(-2)) {
+				inside++
+			}
+		}
+		if inside > 1 {
+			continue
+		}
+		if j := findCaption(f.Rectangle, -1); j >= 0 {
+			usedText[j] = true
+			outFramed[i] = candidate{f.Rectangle.Union(texts[j].Rectangle), max(f.score, texts[j].score)}
+		}
+	}
+
+	outTexts := make([]candidate, 0, len(texts))
+	for i, ic := range texts {
+		if usedText[i] || !isSquareIcon(ic.Rectangle) {
+			continue
+		}
+		if slices.ContainsFunc(outFramed, func(f candidate) bool { return ic.In(f.Inset(-2)) }) {
+			continue
+		}
+		if j := findCaption(ic.Rectangle, i); j >= 0 {
+			usedText[i], usedText[j] = true, true
+			outTexts = append(outTexts, candidate{ic.Rectangle.Union(texts[j].Rectangle), max(ic.score, texts[j].score)})
+		}
+	}
+	for i, c := range texts {
+		if !usedText[i] {
+			outTexts = append(outTexts, c)
+		}
+	}
+	return outFramed, outTexts
 }
 
 func area(r image.Rectangle) int { return r.Dx() * r.Dy() }

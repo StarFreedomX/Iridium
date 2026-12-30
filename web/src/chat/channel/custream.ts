@@ -133,6 +133,7 @@ export type CUScreenMode = "auto" | "open" | "hidden";
 
 const AUTO_KEY = "cu-screen-auto";
 const HIDDEN_KEY = "cu-screen-hidden";
+const HIGH_FPS_KEY = "cu-screen-high-fps";
 const MAX_HIDDEN_CHANNELS = 200;
 
 export const CU_HOME = "__home__";
@@ -196,6 +197,28 @@ export const useCUScreenAuto = () =>
     (f) => (subs.add(f), () => void subs.delete(f)),
     cuScreenAutoOn,
     () => true,
+  );
+
+/** Saved "High frame rate" preference for this browser, or null if not yet set. */
+export function cuHighFpsPref(): boolean | null {
+  const v = kept(HIGH_FPS_KEY);
+  if (v === "1") return true;
+  if (v === "0") return false;
+  return null;
+}
+
+/** Persists the "High frame rate" preference for this browser. */
+export function setCUHighFps(on: boolean) {
+  keep(HIGH_FPS_KEY, on ? "1" : "0");
+  notify();
+}
+
+/** Returns the active "High frame rate" setting (desktop defaults on, phone layout defaults off). */
+export const useCUHighFps = (phoneLayout: boolean): boolean =>
+  useSyncExternalStore(
+    (f) => (subs.add(f), () => void subs.delete(f)),
+    () => cuHighFpsPref() ?? !phoneLayout,
+    () => !phoneLayout,
   );
 
 export function setCUScreenMode(channel: string, mode: CUScreenMode) {

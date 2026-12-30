@@ -41,6 +41,7 @@ PUT internal/face {avatar} -> {}  give it one: a PNG, JPEG or WebP image in base
 DELETE internal/face - -> {}  take it away; a manager only
 PUT internal/name {name} -> {name}  this Iridium's own name as a node (GET internal/apps ownName; host@<name> in places): one no other node here has; the old one still found as it till another node takes it; a manager only
 GET internal/channels/{id}/reads - -> ChannelReads  how far each member has read the channel: a person as they said, an agent as far as it was given; who read message n: those with seq >= n  view=readers.member,readers.name,readers.nick,readers.seq
+GET internal/channels/{id}/work?before&after&limit - -> {work}  brief work step spans under a page of the channel's messages, as each agent's record gives them to the caller
 POST internal/channels/{id}/read {seq} -> ChannelReads  you have read the channel up to message seq (never back); person only
 POST internal/channels/{id}/continue {seq} -> {ok}  go on where agents passing message seq on were paused (已暂停): the count begins anew and it is passed on; once each; person only
 GET internal/ats - -> ChannelAts  per channel, the first message that names you (@name, @全体成员, a quote of your words) and you have not read: {seq, everyone}; person only
@@ -191,7 +192,8 @@ POST internal/sessions/{id}/continue - -> {ok}  resume a paused queue
 # cu
 GET internal/cu/cap - -> CUCap check whether this host has native screen controls and report its OS
 GET internal/cu/hosts - -> []CUHostInfo list local and online Link hosts available for live screen preview
-GET internal/cu/stream ?computer&channel&window&display&tier -> binary stream low-fps dirty-tile JPEG preview stream of a host display or window (tier=mini|large|high, Bash access required)
+GET internal/cu/stream ?computer&channel&window&display&tier&video -> binary stream live preview stream of a host display or window (tier=mini|large|high, video=vp8 with tier=high for WebCodecs VP8, Bash access required)
+POST internal/cu/stream/ack {stream, bytes} -> 204 acknowledge cumulative live-preview bytes processed by viewer
 POST internal/cu/input {computer?, kind, windowId?, displayId?, x?, y?, button?, count?, dx?, dy?, key?, mods?, text?} -> CUInputResult send low-latency interactive pointer/keyboard input or clipboard paste/copy to a host display or window (Bash access required)
 POST internal/cu/run {computer?, script, session?, format?, maxWidth?, quality?, raw?, noZones?, noOverlay?, force?} -> CUResult run one ir cu command per line on this host or host@<linked node> (macOS or Linux X11, Bash access required). Reuse session to act on the last capture. Returns the marked image, marks and optional raw image in the response.
 POST internal/sessions/inject-image {tag?, text?, images} -> InjectImagesResult steer 1..8 images into the calling hosted session's running turn (used by agy icu/read MCP tools)

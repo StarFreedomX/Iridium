@@ -2,13 +2,13 @@
 // 跑的一点进去高度重新计算): what is said there put in as it comes, and the steps of its agents'
 // lines read, so that going back to one draws it at its full height at once. A channel on screen
 // hears its own (page.tsx) and its lines read theirs (work.tsx).
-import { ApiError, queryClient, type ChannelMessage } from "../../api/client";
+import { api, ApiError, queryClient, type ChannelMessage } from "../../api/client";
 import type { Me } from "../../api/types.gen";
 import { mayWarm } from "../../chats";
 import { canUseHost } from "../../data";
 import { events } from "../../stream";
 import { recordID } from "../../who";
-import { readSteps, spanKey, spanWhole } from "../spans";
+import { readSteps, seedSpans, spanBlocks, spanKey, spanWhole, stepsOf } from "../spans";
 import type { Msg } from "./lib";
 import { heldLog, onChannelLog, type Told } from "./log";
 import { doneBefore, wordsBefore, workRuns } from "./rows";
@@ -102,11 +102,16 @@ async function read() {
       due.delete(id);
       const log = heldLog(id);
       if (!log || log.shown) continue;
-      for (const s of lineSpans(log.msgs).reverse()) {
+      const need = lineSpans(log.msgs).reverse().filter((s) => !spanWhole(s.session, s.from, s.to) && (notBefore.get(waitKey(s)) ?? 0) <= Date.now());
+      if (!need.length) continue;
+      for (const s of need) if (s.to === undefined) notBefore.set(waitKey(s), Date.now() + AGAIN);
+      const work = await api.channelWork(id, { limit: LAST }, { priority: "low" } as RequestInit).catch(() => undefined);
+      if (Array.isArray(work) && work.length) seedSpans(work);
+      for (const s of need) {
         const key = waitKey(s);
-        if (spanWhole(s.session, s.from, s.to) || (notBefore.get(key) ?? 0) > Date.now()) continue;
-        if (s.to === undefined) notBefore.set(key, Date.now() + AGAIN);
-        await readSteps(s.session, s.from, s.to, s.steps).catch((e: unknown) => void notBefore.set(key, e instanceof ApiError ? Infinity : Date.now() + AGAIN));
+        const satisfied = s.to !== undefined ? spanWhole(s.session, s.from, s.to) : stepsOf(spanBlocks(s.session, s.from) ?? [], false).length >= (s.steps ?? 0);
+        if (satisfied) continue;
+        await readSteps(s.session, s.from, s.to, s.steps, { low: true }).catch((e: unknown) => void notBefore.set(key, e instanceof ApiError ? Infinity : Date.now() + AGAIN));
       }
     }
   } finally {
