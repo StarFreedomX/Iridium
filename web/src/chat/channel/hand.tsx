@@ -1414,7 +1414,7 @@ function Table({ channel, bottom }: { channel: string; bottom: number }) {
                               <Check size={small ? 10 : 12} strokeWidth={3} />
                             </span>
 
-                            <span className="relative shrink-0">
+                            <span className="relative shrink-0 self-start">
                               <span className={cn(FACE_RING, faceClass)}>
                                 {item.avatar ? (
                                   <img alt="" draggable={false} className="size-full object-cover" src={item.avatar} />
