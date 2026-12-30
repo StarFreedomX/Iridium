@@ -411,9 +411,10 @@ func (v *videoSubState) evalLocked(now time.Time, estNextBytes int64) videoEvalR
 					v.lateMark = v.totalSent
 				}
 				v.cleanSince = time.Time{}
+				emptyQueue := len(v.queue) == 0
 				return videoEvalResult{
-					canSend:       len(v.queue) < videoQueueCap,
-					probeNow:      true,
+					canSend:       emptyQueue,
+					probeNow:      emptyQueue,
 					confirmedSlow: true,
 					tier:          v.tier,
 					inFlight:      inFlightFrames,

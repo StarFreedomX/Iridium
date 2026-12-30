@@ -757,3 +757,39 @@ func TestVideoNoAckWaitReleasesAfterOneSecond(t *testing.T) {
 		t.Fatalf("expected no second reset after slow write: tier %d->%d win %d->%d", tierAfter, v2.tier, winAfter, v2.win)
 	}
 }
+
+func TestVideoProbeDoesNotBacklogQueueWhileStalled(t *testing.T) {
+	t0 := time.Unix(1700000000, 0)
+	v := newVideoSubState()
+	v.headersAt = t0
+	v.reportAckLocked(0, 20*time.Millisecond, t0.Add(20*time.Millisecond))
+	// Send initial keyframe and stall past maxHold without any further acks.
+	p1 := &EncodedPacket{Seq: 1, Key: true, IsVideo: true, Wire: make([]byte, 32<<10)}
+	if !v.enqueueLocked(p1) {
+		t.Fatal("enqueue frame 1 failed")
+	}
+	v.popLocked(t0.Add(50 * time.Millisecond))
+	v.markWriteStartLocked(1, t0.Add(50*time.Millisecond))
+
+	// First tick past 1.1s emits at most 1 probe frame into the empty queue.
+	now := t0.Add(1500 * time.Millisecond)
+	res1 := v.evalLocked(now, 24<<10)
+	if !res1.probeNow || !res1.canSend {
+		t.Fatalf("expected initial probe when queue is empty, got %+v", res1)
+	}
+	if !v.enqueueLocked(&EncodedPacket{Seq: 2, IsVideo: true, Wire: make([]byte, 16<<10)}) {
+		t.Fatal("enqueue probe frame failed")
+	}
+
+	// Subsequent ticks while still stalled must not queue more frames (no backlog past 1).
+	for i := 3; i <= 15; i++ {
+		now = t0.Add(time.Duration(1500+i*100) * time.Millisecond)
+		res := v.evalLocked(now, 24<<10)
+		if res.canSend || res.probeNow {
+			t.Fatalf("tick %d allowed backlog while stalled (queue=%d): %+v", i, len(v.queue), res)
+		}
+	}
+	if len(v.queue) != 1 {
+		t.Fatalf("expected queue length capped at 1 while stalled, got %d", len(v.queue))
+	}
+}
