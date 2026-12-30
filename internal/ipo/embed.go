@@ -26,7 +26,27 @@ type helperMetaCache struct {
 var (
 	helperCacheMu sync.Mutex
 	helperCache   = map[string]helperMetaCache{}
+
+	clipJarOnce   sync.Once
+	clipJarBytes  []byte
+	clipJarFull   string
+	clipJarHash16 string
 )
+
+// EmbeddedClipJar returns the precompiled ipo-clip.jar (app_process clipboard helper) and its SHA-256.
+func EmbeddedClipJar() (jar []byte, fullHash, hash16 string, ok bool) {
+	clipJarOnce.Do(func() {
+		data, err := helperAssets.ReadFile("assets/ipo-clip.jar")
+		if err != nil || len(data) == 0 {
+			return
+		}
+		sum := sha256.Sum256(data)
+		clipJarBytes = data
+		clipJarFull = hex.EncodeToString(sum[:])
+		clipJarHash16 = clipJarFull[:16]
+	})
+	return clipJarBytes, clipJarFull, clipJarHash16, len(clipJarBytes) > 0
+}
 
 // HelperABI maps an Android ro.product.cpu.abi value to an embedded helper arch ("arm64" or "amd64").
 // When unsupported, arch is "" and code is a language-neutral api.PhoneFallback* constant.

@@ -244,7 +244,7 @@ func (e *Engine) Click(ctx context.Context, target string, p Press) (StepResult,
 	in.Done()
 	e.showPointer(res.Screen, false)
 	out, err := e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb, roi: roi, at: &res.PixelPt}, act, method)
-	if err == nil && out.Changed != nil && !*out.Changed {
+	if err == nil && out.Changed != nil && !*out.Changed && out.Note == "" {
 		if d, ok := in.(Doubter); ok {
 			out.Note = d.Unheard()
 		}

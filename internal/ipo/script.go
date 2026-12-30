@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kumoSleeping/iridium/icu"
 )
@@ -53,7 +55,7 @@ type command struct {
 	rx, ry, rw, rh int
 	size           int
 	target, to     targetRef
-	double         bool
+	double, paste  bool
 	ms, amount     int
 	text           string
 	keyName        string
@@ -238,23 +240,34 @@ func parseTargetRef(lineNo int, tok string) (targetRef, error) {
 
 func parseType(c command, rest string) (command, error) {
 	c.kind = cmdType
-	if rest == "" {
+	s := strings.TrimSpace(rest)
+	if s == "--paste" {
 		return c, fmt.Errorf("第 %d 行：type 缺少文字", c.lineNo)
 	}
-	val := rest
-	switch rest[0] {
+	if strings.HasPrefix(s, "--paste ") || strings.HasPrefix(s, "--paste\t") {
+		c.paste = true
+		s = strings.TrimSpace(s[len("--paste"):])
+	}
+	if s == "" {
+		return c, fmt.Errorf("第 %d 行：type 缺少文字", c.lineNo)
+	}
+	val := s
+	switch s[0] {
 	case '"':
 		var b strings.Builder
 		closed := false
-		for i := 1; i < len(rest); i++ {
-			ch := rest[i]
-			if ch == '\\' && i+1 < len(rest) && (rest[i+1] == '"' || rest[i+1] == '\\') {
-				b.WriteByte(rest[i+1])
+		for i := 1; i < len(s); i++ {
+			ch := s[i]
+			if ch == '\\' && i+1 < len(s) && (s[i+1] == '"' || s[i+1] == '\\') {
+				b.WriteByte(s[i+1])
 				i++
 				continue
 			}
 			if ch == '"' {
-				if strings.TrimSpace(rest[i+1:]) != "" {
+				tail := strings.TrimSpace(s[i+1:])
+				if tail == "--paste" {
+					c.paste = true
+				} else if tail != "" {
 					return c, fmt.Errorf("第 %d 行：type 双引号闭合后有多余内容", c.lineNo)
 				}
 				closed = true
@@ -267,22 +280,45 @@ func parseType(c command, rest string) (command, error) {
 		}
 		val = b.String()
 	case '\'':
-		end := strings.IndexByte(rest[1:], '\'')
-		if end < 0 || strings.TrimSpace(rest[end+2:]) != "" {
+		end := strings.IndexByte(s[1:], '\'')
+		if end < 0 {
 			return c, fmt.Errorf("第 %d 行：type 单引号未闭合或后面有多余内容", c.lineNo)
 		}
-		val = rest[1 : end+1]
+		tail := strings.TrimSpace(s[end+2:])
+		if tail == "--paste" {
+			c.paste = true
+		} else if tail != "" {
+			return c, fmt.Errorf("第 %d 行：type 单引号未闭合或后面有多余内容", c.lineNo)
+		}
+		val = s[1 : end+1]
+	default:
+		if strings.HasSuffix(s, " --paste") || strings.HasSuffix(s, "\t--paste") {
+			c.paste = true
+			val = strings.TrimSpace(s[:len(s)-len("--paste")])
+		}
 	}
 	if val == "" {
 		return c, fmt.Errorf("第 %d 行：type 内容为空", c.lineNo)
 	}
+	if !utf8.ValidString(val) {
+		return c, fmt.Errorf("第 %d 行：type 包含无效 UTF-8 字符（整段脚本未执行）", c.lineNo)
+	}
 	for _, r := range val {
-		if r < 0x20 || r > 0x7E {
-			return c, fmt.Errorf("第 %d 行：type 只支持英文、数字和常用 ASCII 符号，包含不支持的字符（整段脚本未执行）", c.lineNo)
+		if r < 0x20 || r == 0x7F || unicode.IsControl(r) {
+			return c, fmt.Errorf("第 %d 行：type 不支持换行或控制字符，请改用 key enter / key tab（整段脚本未执行）", c.lineNo)
 		}
 	}
 	c.text = val
 	return c, nil
+}
+
+func isASCIIPrintable(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7E {
+			return false
+		}
+	}
+	return true
 }
 
 func parseZoom(c command, args []string) (command, error) {

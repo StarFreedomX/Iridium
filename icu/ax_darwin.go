@@ -864,3 +864,42 @@ func (b *darwinInput) axCan(ax *darwinAXAPI, wapi *darwinWinAPI, el uintptr, act
 	}
 	return false
 }
+
+// axKeyboardWindows reports the app's focused window ID (if known) and the set of standard
+// or dialog windows in AXWindows that can actually receive keyboard events, distinguishing
+// real popups/dialogs from non-key floating toast/notification overlays.
+func (b *darwinInput) axKeyboardWindows() (focusedID uint32, standard map[uint32]bool) {
+	s := b.openAXSession()
+	if s == nil {
+		return 0, nil
+	}
+	defer s.close()
+	standard = map[uint32]bool{}
+	if w := s.attr(s.app, "AXFocusedWindow"); w != 0 {
+		var id uint32
+		if s.vapi.axGetWindow(w, &id) == 0 && id != 0 {
+			focusedID = id
+			standard[id] = true
+		}
+	}
+	if w := s.attr(s.app, "AXMainWindow"); w != 0 {
+		var id uint32
+		if s.vapi.axGetWindow(w, &id) == 0 && id != 0 {
+			standard[id] = true
+		}
+	}
+	if wins := s.attr(s.app, "AXWindows"); wins != 0 {
+		for i := range s.wapi.cfArrayGetCount(wins) {
+			w := s.wapi.cfArrayGetValueAtIndex(wins, i)
+			var id uint32
+			if w == 0 || s.vapi.axGetWindow(w, &id) != 0 || id == 0 {
+				continue
+			}
+			switch s.subrole(w) {
+			case "", "AXStandardWindow", "AXDialog", "AXSystemDialog":
+				standard[id] = true
+			}
+		}
+	}
+	return focusedID, standard
+}

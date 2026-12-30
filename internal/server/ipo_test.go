@@ -268,7 +268,7 @@ func setupControlWorld(t *testing.T, serial, name string, postHelperFail bool) (
 	if postHelperFail {
 		failCheck = `if [ "$delay" -gt 0 ]; then exit 1; fi`
 	}
-	helperBin := []byte("#!/bin/sh\ndelay=0; chk=\"\"\nwhile [ $# -gt 0 ]; do case \"$1\" in -delay-ms) delay=\"$2\"; shift 2 ;; -check-patch) chk=1; shift 2 ;; -expect-w|-expect-h|-px|-py|-pw|-ph|-w|-q|-wait-ms) shift 2 ;; *) shift ;; esac; done\nif [ -n \"$chk\" ]; then echo IPO_CHECK_OK; exit 0; fi\n" + failCheck + "\necho '{\"origW\":1080,\"origH\":2400,\"outW\":1080,\"outH\":2400,\"captures\":1,\"settled\":true}'\nbase64 < " + shQuote(jpegFile) + " | tr -d '\\n'\necho\n")
+	helperBin := []byte("#!/bin/sh\ndelay=0; chk=\"\"\nwhile [ $# -gt 0 ]; do case \"$1\" in -delay-ms) delay=\"$2\"; shift 2 ;; -check-patch|-expect-w) chk=1; shift 2 ;; -expect-h|-px|-py|-pw|-ph|-w|-q|-wait-ms) shift 2 ;; *) shift ;; esac; done\nif [ -n \"$chk\" ]; then echo IPO_CHECK_OK; exit 0; fi\n" + failCheck + "\necho '{\"origW\":1080,\"origH\":2400,\"outW\":1080,\"outH\":2400,\"captures\":1,\"settled\":true}'\nbase64 < " + shQuote(jpegFile) + " | tr -d '\\n'\necho\n")
 	w.l.s.ipo.SetHelperForTest("amd64", gzipBytes(t, helperBin))
 	binDir := t.TempDir()
 	const tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="
@@ -281,6 +281,7 @@ func setupControlWorld(t *testing.T, serial, name string, postHelperFail bool) (
 	ws("dumpsys", "#!/bin/sh\n[ \"$1\" = power ] && echo mWakefulness=Awake\n[ \"$1\" = window ] && [ \"$2\" = windows ] && { p=$(cat "+shQuote(pkgFile)+"); echo \"  mFocusedApp=ActivityRecord{1 u0 ${p}/.Main t1}\"; echo \"  mCurrentFocus=Window{a1 u0 ${p}/.Main}\"; }\n[ \"$1\" = window ] && [ \"$2\" = displays ] && echo '  cur=1080x2400'\nexit 0\n")
 	ws("screencap", "#!/bin/sh\necho '"+tinyPNG+"' | base64 -d\n")
 	ws("input", "#!/bin/sh\necho \"$*\" >> "+shQuote(tapFile)+"\n")
+	ws("app_process", "#!/bin/sh\nprintf 'clip:%s\\n' \"$3\" >> "+shQuote(tapFile)+"\necho IPO_CLIP_OK\n")
 	ws("sleep", "#!/bin/sh\nexit 0\n")
 	fakeADB := filepath.Join(binDir, "fake-adb")
 	ws("fake-adb", "#!/bin/sh\necho x >> "+shQuote(shellLog)+"\nFT="+shQuote(fakeTmp)+"\nexport PATH="+shQuote(binDir)+":\"$PATH\"\nif [ \"$1\" = -s ] && [ \"$3\" = push ]; then d=$(printf '%s' \"$5\" | sed \"s|/data/local/tmp|$FT|g\"); mkdir -p \"$(dirname \"$d\")\"; cp \"$4\" \"$d\"; exit 0; fi\nif [ \"$1\" = -s ] && [ \"$3\" = shell ]; then case \"$4\" in \"getprop ro.product.cpu.abi\") echo x86_64; exit 0 ;; \"echo \"*\" | base64 -d | sh\") b=$(printf '%s' \"$4\" | sed 's/^echo //; s/ | base64 -d | sh$//'); printf '%s' \"$b\" | base64 -d | sed \"s|/data/local/tmp|$FT|g\" | /bin/sh; exit $? ;; esac; fi\n")
@@ -307,11 +308,35 @@ func TestIPOFrontAppChangedBlocksEvenWithForce(t *testing.T) {
 	}
 }
 
-func TestIPONonASCIIWholeScriptZeroCommand(t *testing.T) {
-	w, ref, _, _, shellLog := setupControlWorld(t, "ctl-2", "Ctl2", false)
-	body, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "tap 100,100\ntype \"你好\""})
-	if code, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", body, "application/json"); code != http.StatusBadRequest || ipoCountLines(t, shellLog) != 0 {
-		t.Fatalf("expected 400 and 0 adb calls, got %d calls=%d %s", code, ipoCountLines(t, shellLog), raw)
+func TestIPONonASCIIPasteAndControlCharZeroCommand(t *testing.T) {
+	w, ref, _, tapFile, shellLog := setupControlWorld(t, "ctl-2", "Ctl2", false)
+	// Control characters / embedded newlines reject the whole script with 0 adb commands.
+	badBody, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "tap 100,100\ntype \"bad\x07text\""})
+	if code, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", badBody, "application/json"); code != http.StatusBadRequest || ipoCountLines(t, shellLog) != 0 {
+		t.Fatalf("expected 400 and 0 adb calls on control char, got %d calls=%d %s", code, ipoCountLines(t, shellLog), raw)
+	}
+
+	// Chinese text inputs via verified ipo-clip.jar + KEYCODE_PASTE (279).
+	shotBody, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "shot"})
+	if code, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", shotBody, "application/json"); code != http.StatusOK {
+		t.Fatalf("shot failed: %d %s", code, raw)
+	}
+	wantText := "浙江某某科技有限公司"
+	cnBody, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: `type "` + wantText + `"`})
+	code, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", cnBody, "application/json")
+	var res api.CUResult
+	_ = json.Unmarshal([]byte(raw), &res)
+	if code != http.StatusOK || !res.OK {
+		t.Fatalf("Chinese type failed: code=%d ok=%v raw=%s", code, res.OK, raw)
+	}
+	logBytes, err := os.ReadFile(tapFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantB64 := base64.StdEncoding.EncodeToString([]byte(wantText))
+	logStr := string(logBytes)
+	if !strings.Contains(logStr, "clip:"+wantB64) || !strings.Contains(logStr, "keyevent 279") {
+		t.Fatalf("expected app_process clip:%s and keyevent 279, got:\n%s", wantB64, logStr)
 	}
 }
 

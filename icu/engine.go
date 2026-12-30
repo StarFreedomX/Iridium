@@ -955,6 +955,11 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, keys []keyPres
 	typed := act.Text // saving the frame drops it
 	out, err := e.waitAndCommit(ctx, disp, win, win != nil, st, before{img: baseImg, thumb: baseThumb, typed: true}, act, method)
 	if err == nil {
+		if out.Changed != nil && !*out.Changed && out.Note == "" {
+			if d, ok := in.(Doubter); ok {
+				out.Note = d.Unheard()
+			}
+		}
 		if typed != "" {
 			readState(in, &out, pt, typed)
 		}
@@ -1184,7 +1189,8 @@ func (e *Engine) resolveContextSpace(ctx context.Context, st *FrameState) (Displ
 				continue
 			}
 			if w.LogicalW != st.Window.LogicalW || w.LogicalH != st.Window.LogicalH {
-				return Display{}, nil, fmt.Errorf("window %d resized; take a fresh shot --window %d", w.ID, w.ID)
+				return Display{}, nil, fmt.Errorf("window %d resized (%.0fx%.0f -> %.0fx%.0f); take a fresh shot --window %d",
+					w.ID, st.Window.LogicalW, st.Window.LogicalH, w.LogicalW, w.LogicalH, w.ID)
 			}
 			if waited, err := e.turn(ctx, w); err != nil {
 				return Display{}, nil, err
@@ -1571,9 +1577,41 @@ func (e *Engine) commitFrame(
 		SettledReason:   settledReason,
 		Interrupted:     interrupted,
 		InterruptReason: interruptReason,
+		Note:            newSiblingWindowsNote(prev, st.WindowsSnap, winCopy, act),
 		ElapsedMS:       elapsedMS,
 		DetectMS:        detectMS,
 	}, nil
+}
+
+// isTransientToastWindow identifies small untitled notification/toast strips that should neither
+// be reported as interactive popup dialogs nor block background keyboard delivery.
+func isTransientToastWindow(w Window) bool {
+	return strings.TrimSpace(w.Title) == "" && (w.LogicalH <= 110 || w.LogicalW <= 160)
+}
+
+func newSiblingWindowsNote(prev *FrameState, live []Window, bound *Window, act *ActionRecord) string {
+	if act == nil || act.Op == "zoom" || bound == nil || bound.PID <= 0 || prev == nil || len(prev.WindowsSnap) == 0 || len(live) == 0 {
+		return ""
+	}
+	seen := make(map[uint32]bool, len(prev.WindowsSnap))
+	for _, w := range prev.WindowsSnap {
+		if w.PID == bound.PID {
+			seen[w.ID] = true
+		}
+	}
+	var notes []string
+	for _, w := range live {
+		if w.PID != bound.PID || w.ID == bound.ID || w.Offscreen || seen[w.ID] || isTransientToastWindow(w) {
+			continue
+		}
+		title := strings.TrimSpace(w.Title)
+		if title == "" {
+			title = "no title"
+		}
+		notes = append(notes, fmt.Sprintf("note: opened window %d (%s, %.0fx%.0f); shot --window %d shows it",
+			w.ID, title, w.LogicalW, w.LogicalH, w.ID))
+	}
+	return strings.Join(notes, "\n")
 }
 
 func (e *Engine) saveFrame(st *FrameState, full image.Image, raw, marked *image.RGBA, fullView bool) error {

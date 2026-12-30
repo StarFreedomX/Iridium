@@ -83,7 +83,7 @@ Clicking, Scrolling & Input Guide:
     minimized or hidden.
   - Clicks:
       ir cu click E12                     Left-click center of E12
-      ir cu click E12 --double            Double-click (open file / select word)
+      ir cu click E12 --double            Double-click (open file / select word; zooms window on a macOS titlebar)
       ir cu click E12 --right             Right-click (context menu)
       ir cu click E12 --mods cmd          Cmd-click (shift, ctrl, alt, cmd, mod; join with +)
       ir cu click E12 --hold 1            Long press: the button stays down 1 s
@@ -117,7 +117,7 @@ Clicking, Scrolling & Input Guide:
                                           8 ticks and more show what passed the same way
       ir cu scroll E --to "Billing"       Bring that text into view
       ir cu scroll %650,500 --dy -6       Scroll specific pane (use zone letter or %x,y, not drifting marks)
-      ir cu scroll E --dx -4              Horizontal scroll
+      ir cu scroll E --dx -4              Horizontal scroll (negative = right, positive = left)
       ir cu key pgdn / ir cu key pgup     Fast full-page jump after focusing a pane
   - Typing & Shortcuts:
       ir cu click E5 && ir cu type "hello"  Focus field then type (--paste replaces the X11 clipboard)
