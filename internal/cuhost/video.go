@@ -40,6 +40,7 @@ const (
 	videoMinRTTClampLo  = time.Millisecond
 	videoMinRTTClampHi  = 2 * time.Second
 	videoPromoteStable  = 3 * time.Second
+	videoLedgerCap      = 1024
 )
 
 var videoTierQFloor = [4]int{videoNormalMinQ, 68, 88, 108}
@@ -170,6 +171,10 @@ func (v *videoSubState) popLocked(now time.Time) *EncodedPacket {
 	}
 	v.totalSent += int64(len(pkt.Wire))
 	v.lastFrameWriteAt = now
+	if len(v.ledger) >= videoLedgerCap {
+		copy(v.ledger, v.ledger[1:])
+		v.ledger = v.ledger[:videoLedgerCap-1]
+	}
 	v.ledger = append(v.ledger, videoLedgerEntry{
 		seq:      pkt.Seq,
 		endBytes: v.totalSent,

@@ -117,9 +117,9 @@ function releaseCanvas(canvas: HTMLCanvasElement) {
   canvas.height = 0;
 }
 
-function warmKeepMs(docVisible?: boolean, highTier?: boolean): number {
+function warmKeepMs(docVisible?: boolean): number {
   const visible = docVisible ?? (typeof document === "undefined" || document.visibilityState !== "hidden");
-  return !visible || highTier ? CU_STREAM_HIDDEN_WARM_MS : CU_STREAM_KEEP_WARM_MS;
+  return visible ? CU_STREAM_KEEP_WARM_MS : CU_STREAM_HIDDEN_WARM_MS;
 }
 
 interface StreamOpts {
@@ -143,7 +143,6 @@ interface StreamSlot {
   key: string;
   targetKey: string;
   isPhone: boolean;
-  highTier: boolean;
   buffer: HTMLCanvasElement;
   stats: StreamStats;
   runningUrl: string;
@@ -406,7 +405,6 @@ function getOrCreateSlot(key: string, opts: StreamOpts, active: boolean, hasTarg
       key,
       targetKey: tKey,
       isPhone: !!opts.isPhone,
-      highTier: opts.tier === "high",
       buffer: buf,
       stats: {
         ...EMPTY_STATS,
@@ -450,7 +448,6 @@ function startSlotStream(slot: StreamSlot, url: string) {
   stopSlotStream(slot);
   const myGen = ++slot.gen;
   slot.runningUrl = url;
-  slot.highTier = /[?&]tier=high(?:&|$)/.test(url);
   let retryMs = 1000;
 
   const isStale = () => slot.gen !== myGen;
@@ -851,7 +848,7 @@ function useCUStream(
           stopSlotStream(slot, "idle");
         } else if (!slot.warmTimer) {
           slot.lastDetachedAt = Date.now();
-          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(docVisible, slot.highTier));
+          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(docVisible));
           trimSlotCaches();
         }
       }
@@ -901,7 +898,7 @@ function useCUStream(
           stopSlotStream(slot, "idle");
         } else {
           slot.lastDetachedAt = Date.now();
-          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(undefined, slot.highTier));
+          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs());
           trimSlotCaches();
         }
       }

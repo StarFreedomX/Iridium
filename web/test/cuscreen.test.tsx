@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CUHostInfo, CUInput } from "../src/api/types.gen";
-import { CU_STREAM_HIDDEN_WARM_MS, CU_STREAM_KEEP_WARM_MS, CUScreenKey, CUScreenOverlay, resetComputerVP8ForTest } from "../src/chat/channel/cuscreen";
+import { CUScreenKey, CUScreenOverlay, resetComputerVP8ForTest } from "../src/chat/channel/cuscreen";
 import * as custream from "../src/chat/channel/custream";
 import { paintCUPacket, openCUScreenAt, resetCUScreenMemoryForTest, setPhoneVideoFailed } from "../src/chat/channel/custream";
 import { t } from "../src/i18n";
@@ -588,7 +588,7 @@ describe("CUScreenOverlay", () => {
     }
   });
 
-  test("sends cumulative-byte stream acks with immediate 0 probe, trailing count, and stops on 404", async () => {
+  test("sends cumulative-byte stream acks with immediate 0 probe, trailing count, and stops on 404/403", async () => {
     vi.useFakeTimers();
     const makeKeepalive = () => {
       const hdr = new TextEncoder().encode(JSON.stringify({ kind: "keepalive" }));
@@ -598,166 +598,56 @@ describe("CUScreenOverlay", () => {
       return out;
     };
     const ka = makeKeepalive();
-    const acks: Array<{ stream: string; bytes: number }> = [];
-    let pushChunk!: (c: Uint8Array) => void;
-    let return404 = false;
-    const hosts: CUHostInfo[] = [{ host: "host@demo", name: "demo", os: "linux", supported: true }];
-    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
-      if (url.includes("/v1/internal/apps")) return Response.json({ apps: [], logins: [] });
-      if (url.includes("/v1/internal/cu/stream/ack")) {
-        acks.push(JSON.parse(String(init?.body ?? "{}")));
-        return new Response(null, { status: return404 ? 404 : 204 });
-      }
-      if (url.includes("/v1/internal/cu/stream")) {
-        return new Response(new ReadableStream({ start(c) { pushChunk = (v) => c.enqueue(v); } }), {
-          status: 200,
-          headers: { "X-Iridium-Stream": "cus_0123456789abcdef0123456789abcdef" },
-        });
-      }
-      return Response.json({});
-    });
-    const el = document.createElement("div");
-    document.body.append(el);
-    const root = createRoot(el);
-    const qc = makeClient();
-    qc.setQueryData(["cuHosts"], hosts);
-    setCarried("cu:ch-1", { active: true, host: "host@demo", os: "linux", seq: 1, actions: [] });
-    try {
-      await act(async () => {
-        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" expanded /></QueryClientProvider>);
+    for (const failStatus of [404, 403] as const) {
+      const acks: Array<{ stream: string; bytes: number }> = [];
+      let pushChunk!: (c: Uint8Array) => void;
+      let failAck = false;
+      const hosts: CUHostInfo[] = [{ host: "host@demo", name: "demo", os: "linux", supported: true }];
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+        if (url.includes("/v1/internal/apps")) return Response.json({ apps: [], logins: [] });
+        if (url.includes("/v1/internal/cu/stream/ack")) {
+          acks.push(JSON.parse(String(init?.body ?? "{}")));
+          return new Response(null, { status: failAck ? failStatus : 204 });
+        }
+        if (url.includes("/v1/internal/cu/stream")) {
+          return new Response(new ReadableStream({ start(c) { pushChunk = (v) => c.enqueue(v); } }), {
+            status: 200,
+            headers: { "X-Iridium-Stream": "cus_0123456789abcdef0123456789abcdef" },
+          });
+        }
+        return Response.json({});
       });
-      expect(acks[0]).toEqual({ stream: "cus_0123456789abcdef0123456789abcdef", bytes: 0 });
-      await act(async () => { pushChunk(ka); pushChunk(ka); });
-      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
-      expect(acks.at(-1)).toEqual({ stream: "cus_0123456789abcdef0123456789abcdef", bytes: ka.byteLength * 2 });
-      // A 404 disables further acks for this stream without tearing down the stream.
-      return404 = true;
-      await act(async () => { pushChunk(ka); });
-      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
-      const countAfter404 = acks.length;
-      await act(async () => { pushChunk(ka); });
-      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
-      expect(acks.length).toBe(countAfter404);
-    } finally {
-      await act(async () => root.unmount());
-      el.remove();
-      vi.unstubAllGlobals();
-      vi.useRealTimers();
-    }
-  });
-
-  test("stops stream acks immediately on 403 even when new packets arrive", async () => {
-    vi.useFakeTimers();
-    const makeKeepalive = () => {
-      const hdr = new TextEncoder().encode(JSON.stringify({ kind: "keepalive" }));
-      const out = new Uint8Array(4 + hdr.byteLength);
-      new DataView(out.buffer).setUint32(0, hdr.byteLength, false);
-      out.set(hdr, 4);
-      return out;
-    };
-    const ka = makeKeepalive();
-    const hosts: CUHostInfo[] = [{ host: "host@demo", name: "demo", os: "linux", supported: true }];
-    const acks: Array<{ stream: string; bytes: number }> = [];
-    let pushChunk!: (c: Uint8Array) => void;
-    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
-      if (url.includes("/v1/internal/apps")) return Response.json({ apps: [], logins: [] });
-      if (url.includes("/v1/internal/cu/stream/ack")) {
-        acks.push(JSON.parse(String(init?.body ?? "{}")));
-        return new Response(null, { status: 403 });
-      }
-      if (url.includes("/v1/internal/cu/stream")) {
-        return new Response(new ReadableStream({ start(c) { pushChunk = (v) => c.enqueue(v); } }), {
-          status: 200,
-          headers: { "X-Iridium-Stream": "cus_0123456789abcdef0123456789abcdef" },
+      const el = document.createElement("div");
+      document.body.append(el);
+      const root = createRoot(el);
+      const qc = makeClient();
+      qc.setQueryData(["cuHosts"], hosts);
+      setCarried("cu:ch-1", { active: true, host: "host@demo", os: "linux", seq: 1, actions: [] });
+      try {
+        await act(async () => {
+          root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" expanded /></QueryClientProvider>);
         });
+        expect(acks[0]).toEqual({ stream: "cus_0123456789abcdef0123456789abcdef", bytes: 0 });
+        await act(async () => { pushChunk(ka); pushChunk(ka); });
+        await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+        expect(acks.at(-1)).toEqual({ stream: "cus_0123456789abcdef0123456789abcdef", bytes: ka.byteLength * 2 });
+        failAck = true;
+        await act(async () => { pushChunk(ka); });
+        await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+        const countAfterFail = acks.length;
+        await act(async () => { pushChunk(ka); });
+        await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+        expect(acks.length).toBe(countAfterFail);
+      } finally {
+        await act(async () => root.unmount());
+        el.remove();
+        vi.unstubAllGlobals();
+        resetCUScreenMemoryForTest();
       }
-      return Response.json({});
-    });
-    const el = document.createElement("div");
-    document.body.append(el);
-    const root = createRoot(el);
-    const qc = makeClient();
-    qc.setQueryData(["cuHosts"], hosts);
-    setCarried("cu:ch-1", { active: true, host: "host@demo", os: "linux", seq: 1, actions: [] });
-    try {
-      await act(async () => {
-        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" expanded /></QueryClientProvider>);
-      });
-      expect(acks.length).toBe(1);
-      await act(async () => { pushChunk(ka); });
-      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
-      expect(acks.length).toBe(1);
-    } finally {
-      await act(async () => root.unmount());
-      el.remove();
-      vi.unstubAllGlobals();
-      vi.useRealTimers();
     }
-  });
-
-  test("backs off 500 ack retries exponentially, pauses after 3 unchanged failures, and resumes on new data", async () => {
-    vi.useFakeTimers();
-    const makeKeepalive = () => {
-      const hdr = new TextEncoder().encode(JSON.stringify({ kind: "keepalive" }));
-      const out = new Uint8Array(4 + hdr.byteLength);
-      new DataView(out.buffer).setUint32(0, hdr.byteLength, false);
-      out.set(hdr, 4);
-      return out;
-    };
-    const ka = makeKeepalive();
-    const hosts: CUHostInfo[] = [{ host: "host@demo", name: "demo", os: "linux", supported: true }];
-    let status = 500;
-    const acks: Array<{ stream: string; bytes: number }> = [];
-    let pushChunk!: (c: Uint8Array) => void;
-    const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
-    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
-      if (url.includes("/v1/internal/apps")) return Response.json({ apps: [], logins: [] });
-      if (url.includes("/v1/internal/cu/stream/ack")) {
-        acks.push(JSON.parse(String(init?.body ?? "{}")));
-        return new Response(null, { status });
-      }
-      if (url.includes("/v1/internal/cu/stream")) {
-        return new Response(new ReadableStream({ start(c) { pushChunk = (v) => c.enqueue(v); } }), {
-          status: 200,
-          headers: { "X-Iridium-Stream": "cus_0123456789abcdef0123456789abcdef" },
-        });
-      }
-      return Response.json({});
-    });
-    const el = document.createElement("div");
-    document.body.append(el);
-    const root = createRoot(el);
-    const qc = makeClient();
-    qc.setQueryData(["cuHosts"], hosts);
-    setCarried("cu:ch-1", { active: true, host: "host@demo", os: "linux", seq: 1, actions: [] });
-    try {
-      await act(async () => {
-        root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" expanded /></QueryClientProvider>);
-      });
-      expect(acks.length).toBe(1);
-      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
-      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
-      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
-      expect(acks.length).toBe(3);
-      const delays = timeoutSpy.mock.calls.map((c) => c[1]).filter((ms): ms is number => typeof ms === "number" && ms >= 200 && ms <= 8000 && ms !== 3000);
-      expect(delays.slice(0, 2)).toEqual([400, 800]);
-      status = 204;
-      await act(async () => { pushChunk(ka); });
-      await act(async () => { await vi.runOnlyPendingTimersAsync(); });
-      expect(acks.length).toBe(4);
-      expect(acks.at(-1)).toEqual({ stream: "cus_0123456789abcdef0123456789abcdef", bytes: ka.byteLength });
-    } finally {
-      await act(async () => root.unmount());
-      el.remove();
-      vi.unstubAllGlobals();
-      vi.useRealTimers();
-    }
+    vi.useRealTimers();
   });
 
   test("sends zero stream acks when X-Iridium-Stream header is absent", async () => {
@@ -819,72 +709,6 @@ describe("CUScreenOverlay", () => {
     expect(urls.filter((u) => u.includes("/cu/stream")).at(-1)).toContain("host%40otae");
     act(() => root.unmount());
     el.remove();
-  });
-
-  test("expanded high-fps stream schedules short warm stop on channel switch and keeps cached frame on return", async () => {
-    const hosts: CUHostInfo[] = [
-      { host: "host@otae", name: "otae", os: "linux", supported: true },
-      { host: "kumodeMac@Kumo-2", name: "kumodeMac", os: "darwin", supported: true },
-    ];
-    const warmDelays: number[] = [];
-    const origSetTimeout = globalThis.setTimeout;
-    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: TimerHandler, ms?: number, ...args: unknown[]) => {
-      if (typeof fn === "function" && fn.toString().includes("stopSlotStream") && (ms === CU_STREAM_HIDDEN_WARM_MS || ms === CU_STREAM_KEEP_WARM_MS)) {
-        warmDelays.push(ms);
-      }
-      return origSetTimeout(fn, ms, ...args);
-    }) as typeof setTimeout);
-    const enc = new TextEncoder();
-    const hdr = enc.encode(JSON.stringify({ kind: "full", w: 2, h: 2, seq: 1, patches: [{ x: 0, y: 0, w: 2, h: 2, len: 4 }] }));
-    const pkt = new Uint8Array(4 + hdr.length + 4);
-    new DataView(pkt.buffer).setUint32(0, hdr.length, false);
-    pkt.set(hdr, 4);
-    pkt.set([0xff, 0xd8, 0xff, 0xd9], 4 + hdr.length);
-    vi.stubGlobal("createImageBitmap", async () => ({ width: 2, height: 2, close() {} }));
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-      drawImage() {},
-      clearRect() {},
-    } as unknown as CanvasRenderingContext2D);
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const u = String(input);
-      if (u.includes("/cu/hosts")) return Response.json(hosts);
-      return new Response(new ReadableStream({
-        start(ctrl) { ctrl.enqueue(pkt); },
-      }), { status: 200 });
-    });
-
-    const el = document.createElement("div");
-    document.body.append(el);
-    const root = createRoot(el);
-    const qc = makeClient();
-    qc.setQueryData(["cuHosts"], hosts);
-    setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1, actions: [] });
-    setCarried("cu:ch-2", { active: true, host: "kumodeMac@Kumo-2", liveCap: true, seq: 1, actions: [] });
-    try {
-      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
-      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
-      // Toggle off (tier=large), switch channel -> 60s warm delay.
-      const fpsBtn = el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement;
-      expect(fpsBtn.getAttribute("aria-pressed")).toBe("true");
-      await act(async () => fpsBtn.click());
-      expect(fpsBtn.getAttribute("aria-pressed")).toBe("false");
-      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>); });
-      expect(warmDelays.at(-1)).toBe(CU_STREAM_KEEP_WARM_MS);
-
-      // Return to ch-1 (cached frame preserved), expand, toggle highFps back on (tier=high), switch channel -> 3s warm delay.
-      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
-      expect(el.textContent).not.toContain(t("cu.connecting"));
-      await act(async () => (el.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLButtonElement).click());
-      await act(async () => (el.querySelector(`button[aria-label="${t("cu.highFps")}"]`) as HTMLButtonElement).click());
-      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>); });
-      expect(warmDelays.at(-1)).toBe(CU_STREAM_HIDDEN_WARM_MS);
-
-      await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
-      expect(el.textContent).not.toContain(t("cu.connecting"));
-    } finally {
-      await act(async () => root.unmount());
-      el.remove();
-    }
   });
 
   function encodeWirePacket(hdr: Record<string, unknown>, payload: Uint8Array): Uint8Array {

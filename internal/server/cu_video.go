@@ -202,6 +202,10 @@ func (s *Server) serveLinkedCUVideoStream(
 		mapMu.Lock()
 		downTotal += downLen
 		if isFrame && upStreamID != "" {
+			if len(byteMap) >= cuAckLedgerCap {
+				copy(byteMap, byteMap[1:])
+				byteMap = byteMap[:cuAckLedgerCap-1]
+			}
 			byteMap = append(byteMap, byteMapEntry{downEnd: downTotal, upEnd: upEnd})
 		}
 		mapMu.Unlock()

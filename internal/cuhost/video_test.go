@@ -684,4 +684,15 @@ func TestVideoRecoveryAfterOpenAndCaptureFailure(t *testing.T) {
 	if r2.DeltaErr || !r2.Key || r2.Seq <= e2.Seq {
 		t.Fatalf("sub2 expected keyframe with seq > %d, got seq=%d key=%v err=%v", e2.Seq, r2.Seq, r2.Key, r2.DeltaErr)
 	}
+
+	// Image mode must also deliver its very first open error immediately (registered before goroutine launch).
+	hImg := NewWith(func() (cu.Backend, error) { return nil, errors.New(cu.NoScreenRight) }, nil)
+	imgSpec := Tier("high")
+	imgSpec.Video = ""
+	imgSub, imgUnsub := hImg.Subscribe("pc", 77, 0, imgSpec, nil)
+	defer imgUnsub()
+	imgErr := waitPkt(imgSub, "image-mode initial open error", 500*time.Millisecond)
+	if !imgErr.DeltaErr {
+		t.Fatalf("expected DeltaErr on image-mode open failure, got %+v", imgErr)
+	}
 }

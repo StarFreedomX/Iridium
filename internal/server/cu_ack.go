@@ -27,6 +27,7 @@ const (
 	cuAckHoldPoll      = 100 * time.Millisecond
 	cuAckMinRTTClampLo = time.Millisecond
 	cuAckMinRTTClampHi = 2 * time.Second
+	cuAckLedgerCap     = 1024
 )
 
 var cuAckEstFrameBytes = [3]int64{126 << 10, 76 << 10, 50 << 10}
@@ -126,6 +127,10 @@ func (f *cuStreamFlow) recordSentSeq(n int, seq int64, isFrame bool, now time.Ti
 			f.win = cuAckInitWin
 		}
 		f.lastFrameWriteAt = now
+	}
+	if len(f.ledger) >= cuAckLedgerCap {
+		copy(f.ledger, f.ledger[1:])
+		f.ledger = f.ledger[:cuAckLedgerCap-1]
 	}
 	f.ledger = append(f.ledger, cuLedgerEntry{
 		endBytes: f.totalSent,

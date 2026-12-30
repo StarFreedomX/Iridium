@@ -840,11 +840,6 @@ func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierS
 			prod.video = newVideoProducerState()
 		}
 		h.producers[key] = prod
-		if isVideo {
-			go h.runVideoProducer(prod)
-		} else {
-			go h.runStreamProducer(prod)
-		}
 	}
 	sub.mu.Lock()
 	sub.prodWake = prod.wake
@@ -858,6 +853,13 @@ func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierS
 		cachedFull = prod.last
 	}
 	prod.mu.Unlock()
+	if created {
+		if isVideo {
+			go h.runVideoProducer(prod)
+		} else {
+			go h.runStreamProducer(prod)
+		}
+	}
 	h.stateMu.Unlock()
 
 	if cachedFull != nil {
