@@ -23,12 +23,12 @@ func (s *Store) AgentNames() (map[string]string, error) {
 	return s.sessionTexts(`SELECT session, name FROM agent_names`)
 }
 
-// SetAgentCalled assigns an agent its permanent name. SetAgentName writes a session title.
+// SetAgentCalled assigns an agent its initial name. SetAgentName writes a session title.
 func (s *Store) SetAgentCalled(id, name string) error {
 	return s.WithNameTx(id, func(tx namepool.Tx) error { return tx.Claim(name) })
 }
 
-// ReleaseUnpublishedName rolls back a failed start. An archived agent keeps its name.
+// ReleaseUnpublishedName removes the name of a session that failed to start.
 func (s *Store) ReleaseUnpublishedName(id string) error {
 	defer s.nameRevision.Add(1)
 	_, err := s.db.Exec(`DELETE FROM agent_names WHERE session = ?`, id)
@@ -132,16 +132,16 @@ func (s *Store) SetChannelNick(channel, id, nick string, scope NickScope) error 
 // ActiveName identifies a node login or an agent by its own name.
 type ActiveName struct{ Member, Name string }
 
-// ActiveNames is for lookup. Archived agents keep their names reserved but
-// are not returned as live members.
-func (s *Store) ActiveNames() ([]ActiveName, error) { return s.nodeNames(s.db, false) }
+// ActiveNames includes local logins and agents currently running or shown
+// on this node. Archived names are remembered but available for reuse.
+func (s *Store) ActiveNames() ([]ActiveName, error) { return s.nodeNames(s.db) }
 
-func (s *Store) nodeNames(q poolReader, includeArchived bool) ([]ActiveName, error) {
+func (s *Store) nodeNames(q poolReader) ([]ActiveName, error) {
 	rows, err := q.Query(`SELECT ?1 || '/' || id, name FROM logins WHERE app = ?1 AND id NOT LIKE 'agent:%'
 		UNION ALL SELECT ?2 || session, name FROM agent_names
-		WHERE (?3 OR session IN (SELECT session FROM shown WHERE shown = 1 AND agent <> ''))
+		WHERE session IN (SELECT session FROM shown WHERE shown = 1 AND agent <> '')
 		AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'far:' || session AND value <> '')`,
-		s.Node(), ident.AgentOf(s.Node(), ""), includeArchived)
+		s.Node(), ident.AgentOf(s.Node(), ""))
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (s *Store) checkName(tx *sql.Tx, member, name string) error {
 	if name == "" {
 		return nil
 	}
-	names, err := s.nodeNames(tx, true)
+	names, err := s.nodeNames(tx)
 	if err != nil {
 		return err
 	}
@@ -180,24 +180,49 @@ func (s *Store) checkName(tx *sql.Tx, member, name string) error {
 // NameRevision invalidates the channel index after name or nickname writes.
 func (s *Store) NameRevision() uint64 { return s.nameRevision.Load() }
 
-// Databases created before permanent names may contain a reused archived
-// name. Never replace either identity when restoring one of those sessions.
-func (s *Store) restoreNames(tx *sql.Tx, session string) error {
+// Check before making this session visible. An earlier restore in the
+// same batch already holds its name.
+func (s *Store) needsNewName(tx *sql.Tx, session string) (bool, error) {
 	var name string
 	err := tx.QueryRow(`SELECT name FROM agent_names WHERE session = ?`, session).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return false, nil
 	}
+	if err != nil {
+		return false, err
+	}
+	err = s.checkName(tx, ident.AgentOf(s.Node(), session), name)
+	if errors.Is(err, ErrNickTaken) {
+		return true, nil
+	}
+	return false, err
+}
+
+// Wait until all the returning agents have reclaimed their free names.
+// A redraw must not take a sibling's name during a tree restore.
+func (s *Store) redrawNames(tx *sql.Tx, ids []string) error {
+	pool, err := s.poolSnapshot(tx, "")
 	if err != nil {
 		return err
 	}
-	active, err := s.nodeNames(tx, false)
-	if err != nil {
-		return err
-	}
-	for _, n := range active {
-		if n.Member != ident.AgentOf(s.Node(), session) && strings.EqualFold(n.Name, name) {
-			return fmt.Errorf("%q: %w", name, ErrNickTaken)
+	for _, id := range ids {
+		// A channel that archived this member has already removed its row.
+		// Avoid nicknames there as well as in channels it still belongs to.
+		skip, err := strs(tx, `SELECT nick FROM channel_members m WHERE nick<>'' AND member<>?1 AND (
+			channel IN (SELECT channel FROM channel_members WHERE member=?1)
+			OR EXISTS (SELECT 1 FROM meta WHERE key='archived:'||m.channel||'/'||?1 AND value<>''))`, ident.AgentOf(s.Node(), id))
+		if err != nil {
+			return err
+		}
+		draw := pool.Draw("", skip...)
+		if draw.Empty {
+			_, err = tx.Exec(`DELETE FROM agent_names WHERE session=?`, id)
+		} else {
+			_, err = tx.Exec(`UPDATE agent_names SET name=? WHERE session=?`, draw.Name, id)
+			pool.Active[gate.NameKey(draw.Name)] = true
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil

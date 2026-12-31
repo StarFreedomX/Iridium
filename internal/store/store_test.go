@@ -330,9 +330,12 @@ func TestNicksOfSessions(t *testing.T) {
 	if err != nil || len(ms) != 3 {
 		t.Fatalf("members: %+v %v", ms, err)
 	}
-	// 0.2.113: the nicks have become reserved names.
+	// 0.2.113: migrated names count while the session is active.
 	if n, err := s.NicksToNames(); err != nil || n != 4 {
 		t.Fatalf("names: %d %v", n, err)
+	}
+	if _, err := s.Show("claude", "b"); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.SetAgentCalled("z", "HELPER"); !errors.Is(err, ErrNickTaken) {
 		t.Fatal(err)

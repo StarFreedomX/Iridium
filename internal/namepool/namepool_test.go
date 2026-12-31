@@ -119,6 +119,9 @@ func TestFixedName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if _, err := st.Show("claude", "a"); err != nil {
+		t.Fatal(err)
+	}
 	pool := namepool.New(st)
 	if _, err := pool.AssignNew("a", "Mina", "", true); err != nil {
 		t.Fatal(err)

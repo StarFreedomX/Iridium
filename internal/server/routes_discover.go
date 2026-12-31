@@ -475,8 +475,12 @@ func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) err
 	// Archiving is the shown marker's, and stops a hosted agent: the sessions' (Archive, of
 	// wherever it runs); the sessions hung under it go with it (ir archive too).
 	if req.Archived != nil {
+		before := s.st.NameRevision()
 		if err := s.ss.Archive(ctx, id, *req.Archived); err != nil {
 			return managerErr{err}
+		}
+		if !*req.Archived && s.st.NameRevision() != before {
+			s.membersChanged()
 		}
 		req.Archived = nil
 	}

@@ -2107,13 +2107,9 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Its name in this channel: any member of the channel may change it, and an agent is not
-	// told of its own change again.
-	// A person or an app that renames it must have the right to use that session, not merely be
-	// one of this channel's people.
-	if p.Nick != nil && c.session != "" {
-		defer s.toldNow(c.session, member, "nick")
-	} else if p.Nick != nil {
+	// Changing a nickname does not acknowledge an automatic name change.
+	// People and apps must be able to use the session.
+	if p.Nick != nil && c.session == "" {
 		if id, ok := s.sessionOf(member); ok {
 			if _, err := s.usesAgent(c, ch, id); err != nil {
 				s.error(w, r, err)

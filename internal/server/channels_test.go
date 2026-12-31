@@ -1089,9 +1089,8 @@ func TestArchivedBack(t *testing.T) {
 	}
 	l.want(403, "agent", "POST", "/v1/internal/channels/"+ch+"/archived/"+ident.AgentOf(l.s.self, second), nil, nil) // an agent of no known turn
 	other := l.agentOf(ch)
-	// An archived agent keeps its identity. Only the channel nickname can be reused.
+	// The original name is still free when the agent returns.
 	taken := l.s.ch.Name(second)
-	l.want(409, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: taken}, nil)
 	ms = api.ChannelMembers{}
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/archived/"+ident.AgentOf(l.s.self, second), nil, &ms)
 	back := false
@@ -1146,7 +1145,7 @@ func TestArchivedBack(t *testing.T) {
 	}
 }
 
-// Restoring a session in a new channel keeps the fixed name and each existing nickname.
+// A free name and existing channel nicknames survive a restore.
 func TestContinueArchived(t *testing.T) {
 	t.Parallel()
 	l, ch, id := two(t)

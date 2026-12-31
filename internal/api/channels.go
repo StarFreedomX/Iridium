@@ -6,7 +6,7 @@ import "encoding/json"
 // app's login "<app>/<login>", or all of an app's "<app>/*". An agent's: Session, the session
 // it is; Agent, its harness; Name, what it runs as now ("Claude Opus 5.5 High"), for people; Model,
 // the model's own id (claude-opus-5-5, mistral/deepseek-v4-1-flash-1017), Effort, its thinking
-// level, for agents. AgentName is fixed on its node. Nick is what calls it in this channel
+// level, for agents. AgentName is read-only on its node. Nick is what calls it in this channel
 // (the nickname or AgentName). Status, its lamp; Cwd, Machine, where it runs. On: an
 // agent's subscriptions (Trigger), what wakes it beside what names it. What an agent writes in a turn
 // a channel called is said in that channel. Seen: the number of the last message the agent was
@@ -106,7 +106,7 @@ type ChannelLogin struct {
 // folder; at this node, in its scratch folder, ~/Iridium, when the channel's folder is at a
 // computer), listed there as any session. Node: the Iridium that runs it, by name or ID (GET
 // internal/nodes; "" this one): another, linked here, runs its Agent (one it offers) there, its
-// session made there (docs/link.md "会话接口"). Nick sets a new agent’s permanent name
+// session made there (docs/link.md "会话接口"). Nick sets a new agent's initial name
 // or an existing session’s nickname here. On: what wakes it beside what names it (none: nothing).
 type NewMember struct {
 	Session string    `json:"session,omitempty"`

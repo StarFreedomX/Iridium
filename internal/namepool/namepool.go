@@ -1,4 +1,4 @@
-// Package namepool assigns permanent agent names and manages the node's pool.
+// Package namepool assigns node-wide agent names and manages the node's pool.
 package namepool
 
 import (
@@ -17,7 +17,7 @@ import (
 const LowWater = 5
 
 var (
-	ErrFixedName     = fault.New(fault.BadRequest, "an agent's name is fixed at creation. Set nick with PATCH /v1/internal/channels/{id}/members/{member} (use self for your own nickname)")
+	ErrFixedName     = fault.New(fault.BadRequest, "an agent's name cannot be edited. Set nick with PATCH /v1/internal/channels/{id}/members/{member} (use self for your own nickname)")
 	ErrInvalidNick   = fault.New(fault.BadNick, "a name is letters, digits, _ and -, at most 32")
 	ErrNickTaken     = fault.New(fault.NickTaken, "name already in use")
 	ErrFarNick       = fault.New(fault.FarNick, "another Iridium runs this agent: its name is set there")
@@ -115,15 +115,34 @@ func (s *Service) Preview(exclude []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	skip := make(map[string]bool, len(exclude))
-	for _, name := range exclude {
-		skip[gate.NameKey(name)] = true
+	return pool.Draw("", exclude...).Name, nil
+}
+
+// Draw picks from this snapshot without reserving a name. The caller
+// performing an assignment commits the choice in the same transaction.
+func (p Snapshot) Draw(preview string, exclude ...string) Draw {
+	free := p.freeNames()
+	if len(exclude) != 0 {
+		skip := make(map[string]bool, len(exclude))
+		for _, name := range exclude {
+			skip[gate.NameKey(name)] = true
+		}
+		free = slices.DeleteFunc(free, func(name string) bool { return skip[gate.NameKey(name)] })
 	}
-	free := slices.DeleteFunc(pool.freeNames(), func(name string) bool { return skip[gate.NameKey(name)] })
-	if len(free) == 0 {
-		return "", nil
+	draw := Draw{Auto: true, Empty: len(free) == 0, Remaining: max(0, len(free)-1)}
+	draw.Low = draw.Remaining <= LowWater
+	if draw.Empty {
+		return draw
 	}
-	return free[rand.IntN(len(free))], nil
+	if preview != "" {
+		key := gate.NameKey(preview)
+		if i := slices.IndexFunc(free, func(n string) bool { return gate.NameKey(n) == key }); i >= 0 {
+			draw.Name = free[i]
+			return draw
+		}
+	}
+	draw.Name = free[rand.IntN(len(free))]
+	return draw
 }
 
 // AssignNew draws only for a channel agent without a chosen name.
@@ -140,31 +159,15 @@ func (s *Service) AssignNew(id, nick, preview string, forChannel bool, skip ...s
 	if !forChannel {
 		return Draw{}, nil
 	}
-	draw := Draw{Auto: true}
+	var draw Draw
 	err := s.store.WithNameTx(id, func(tx Tx) error {
 		pool, err := tx.Snapshot()
 		if err != nil {
 			return err
 		}
-		for _, n := range skip {
-			pool.Active[gate.NameKey(n)] = true
-		}
-		free := pool.freeNames()
-		draw.Empty = len(free) == 0
-		draw.Remaining = max(0, len(free)-1)
-		draw.Low = draw.Remaining <= LowWater
+		draw = pool.Draw(preview, skip...)
 		if draw.Empty {
 			return nil
-		}
-		// Claim only a name still in the free pool, with its stored spelling.
-		if preview != "" {
-			key := gate.NameKey(preview)
-			if i := slices.IndexFunc(free, func(n string) bool { return gate.NameKey(n) == key }); i >= 0 {
-				draw.Name = free[i]
-			}
-		}
-		if draw.Name == "" {
-			draw.Name = free[rand.IntN(len(free))]
 		}
 		return tx.Claim(draw.Name)
 	})

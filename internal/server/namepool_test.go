@@ -459,8 +459,45 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 	}
 }
 
-// Archiving and resuming a hosted agent preserve its identity.
-func TestPeerCloseKeepsNameForResume(t *testing.T) {
+func TestRestoreReusedAgentName(t *testing.T) {
+	for _, route := range []string{"session", "channel"} {
+		t.Run(route, func(t *testing.T) {
+			t.Parallel()
+			l := start(t)
+			l.s.ch.GiveName = nil
+			onlyNames(t, l, "Rin", "Sakura")
+			create := func() string {
+				return l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Nick: "Rin", Cwd: atHost(l.work)})
+			}
+			ch := create()
+			id := l.agentOf(ch)
+			session := "/v1/internal/sessions/" + id
+			room := "/v1/internal/channels/" + ch
+			member := url.PathEscape(ident.AgentOf(l.s.self, id))
+			if route == "channel" {
+				l.want(200, "web", "DELETE", room+"/members/"+member+"?archive=1", nil, nil)
+			} else {
+				l.want(200, "web", "PATCH", session, api.SessionPatch{Archived: new(true)}, nil)
+			}
+			other := l.agentOf(create())
+			if route == "channel" {
+				l.want(200, "web", "POST", room+"/archived/"+member, nil, nil)
+			} else {
+				l.want(200, "web", "PATCH", session, api.SessionPatch{Archived: new(false)}, nil)
+			}
+			var ms api.ChannelMembers
+			l.want(200, "web", "GET", room+"/members", nil, &ms)
+			if !slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool {
+				return m.Session == id && m.AgentName == "Sakura" && m.Shown == "Sakura"
+			}) || l.s.ch.Name(other) != "Rin" {
+				t.Fatalf("restored roster: %+v, current owner %q", ms.Members, l.s.ch.Name(other))
+			}
+		})
+	}
+}
+
+// The hosting node may be out of names when a peer resumes a session.
+func TestPeerCloseReleasesNameForReuse(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	a.s.ch.GiveName = nil // use production name_pool auto-assignment on A
@@ -491,17 +528,17 @@ func TestPeerCloseKeepsNameForResume(t *testing.T) {
 		t.Fatalf("pool while far1 active: %+v", pool)
 	}
 
-	// Remove far1 from B's last channel: linkPeer.Close must archive far1 on A without freeing SolePeerName.
+	// Remove far1 from B's last channel: linkPeer.Close must archive far1 on A and release SolePeerName.
 	b.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+url.PathEscape(ident.AgentOf(b.s.self, far1)), nil, nil)
 	st1, err := a.s.m.State(far1)
 	if err != nil || !st1.Archived {
 		t.Fatalf("far1 on A after Close: archived=%v err=%v", st1.Archived, err)
 	}
 	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
-	if pool.Free != 0 {
+	if pool.Free != 1 {
 		t.Fatalf("pool after far1 closed: active=%d free=%d", pool.Active, pool.Free)
 	}
-	b.want(409, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "solepeername"}, nil)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "solepeername"}, nil)
 	resumed, err := rm.Open(t.Context(), sessions.Open{Resume: far1, Login: string(api.AgentClaude)})
 	if err != nil || resumed != far1 {
 		t.Fatalf("resume far1: resumed=%q err=%v", resumed, err)
@@ -510,8 +547,8 @@ func TestPeerCloseKeepsNameForResume(t *testing.T) {
 	if err != nil || st1.Archived {
 		t.Fatalf("far1 on A after resume: archived=%v err=%v", st1.Archived, err)
 	}
-	if got := a.s.ch.Name(far1); got != "SolePeerName" {
-		t.Fatalf("name changed on resume: %q", got)
+	if got := a.s.ch.Name(far1); got != "" {
+		t.Fatalf("expected an unnamed agent when the pool was exhausted, got %q", got)
 	}
 }
 

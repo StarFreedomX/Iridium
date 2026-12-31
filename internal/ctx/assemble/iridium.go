@@ -106,7 +106,7 @@ func ComputersLine(person string, cs []Computer) string {
 	return prompts.Must("computers", map[string]any{"Person": person, "Links": links, "LiteBash": liteBash})
 }
 
-// The changes a person made, as a <changed> tells them: why, and the section now where it has one.
+// Changes reported to an agent by <changed>: why, and the section now where it has one.
 func ChangedName(name string) Changed { return Changed{Reason: prompts.Must("changed-name", name)} }
 func ChangedColor(c string) Changed   { return Changed{Reason: prompts.Must("changed-color", c)} }
 func ChangedModel(m string) Changed   { return Changed{Reason: prompts.Must("changed-model", m)} }
