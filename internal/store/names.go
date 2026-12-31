@@ -75,33 +75,77 @@ func (s *Store) CheckChannelNick(channel, id, nick string, scope NickScope) erro
 }
 
 func (s *Store) checkChannelNick(tx poolReader, channel, member, nick string, scope NickScope) error {
-	shown := cmp.Or(nick, scope.Own)
-	if shown == "" {
-		return nil
+	_, err := s.resolveChannelNick(tx, channel, member, nick, scope, false)
+	return err
+}
+
+// A restore tries the saved nickname, then the runtime name, then a new
+// channel-only nickname. Explicit edits and ordinary invitations never redraw.
+func (s *Store) resolveChannelNick(tx poolReader, channel, member, nick string, scope NickScope, restoring bool) (string, error) {
+	if nick == "" && scope.Own == "" {
+		return "", nil
 	}
-	taken := func(other string) bool { return strings.EqualFold(other, shown) }
-	if nick != "" && (deliver.Reserved(nick) || slices.ContainsFunc(scope.Reserved, taken)) {
-		return fmt.Errorf("%q: %w", shown, ErrNickTaken)
-	}
-	// Distinct nodes may have the same base name. An override cannot hide
-	// another member's base name or collide with another override.
 	rows, err := tx.Query(`SELECT m.nick, coalesce(n.name, '') FROM channel_members m
 		LEFT JOIN agent_names n ON n.session = substr(m.member, length(?1)+1) AND m.member = ?1 || n.session
 		WHERE m.channel = ? AND m.member <> ?`, ident.AgentOf(s.Node(), ""), channel, member)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer rows.Close()
+	var aliases []string
 	for rows.Next() {
 		var alias, base string
 		if err := rows.Scan(&alias, &base); err != nil {
-			return err
+			return "", err
 		}
-		if taken(alias) || nick != "" && taken(base) {
-			return fmt.Errorf("%q: %w", shown, ErrNickTaken)
+		if alias != "" {
+			aliases = append(aliases, alias)
+		}
+		if base != "" {
+			scope.Reserved = append(scope.Reserved, base)
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+
+	// The same base name can occur on different nodes. Only explicit
+	// nicknames have to avoid the other members' base names as well.
+	available := func(n string) bool {
+		shown := cmp.Or(n, scope.Own)
+		match := func(other string) bool { return strings.EqualFold(other, shown) }
+		return !slices.ContainsFunc(aliases, match) && (n == "" || !deliver.Reserved(n) && !slices.ContainsFunc(scope.Reserved, match))
+	}
+	if available(nick) {
+		return nick, nil
+	}
+	if !restoring {
+		return "", fmt.Errorf("%q: %w", cmp.Or(nick, scope.Own), ErrNickTaken)
+	}
+	if nick != "" && available("") {
+		return "", nil
+	}
+
+	pool, err := s.poolSnapshot(tx, "")
+	if err != nil {
+		return "", err
+	}
+	// Prefer a free name, but a nickname can also reuse a name held in
+	// another channel. Neither draw reserves a name on this node.
+	exclude := append(aliases, scope.Reserved...)
+	if n := pool.Draw("", exclude...).Name; n != "" {
+		return n, nil
+	}
+	pool.Active = nil
+	if n := pool.Draw("", exclude...).Name; n != "" {
+		return n, nil
+	}
+	// Even if every pool entry is in this channel, restoration must succeed.
+	for {
+		if n := gate.NewID(5); available(n) {
+			return n, nil
+		}
+	}
 }
 
 // SetChannelNick never creates a new member. The channel node owns this

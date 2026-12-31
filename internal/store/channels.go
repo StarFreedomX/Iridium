@@ -563,22 +563,18 @@ func (s *Store) PutChannelMember(m ChannelMember) error {
 }
 
 // JoinChannelMember checks the nickname and writes the membership in one transaction.
-// An archived channel member can return without its old nickname if another took it.
+// A restore can assign a free channel nickname without changing the agent’s base name.
 func (s *Store) JoinChannelMember(m *ChannelMember, fromArchive bool, scope NickScope) error {
 	if m.Joined == 0 {
 		m.Joined = now()
 	}
 	err := s.Tx(func(tx *sql.Tx) error {
-		if err := s.checkChannelNick(tx, m.Channel, m.Member, m.Nick, scope); err != nil {
-			if !fromArchive || !errors.Is(err, ErrNickTaken) {
-				return err
-			}
-			m.Nick = ""
-			if err := s.checkChannelNick(tx, m.Channel, m.Member, "", scope); err != nil {
-				return err
-			}
+		nick, err := s.resolveChannelNick(tx, m.Channel, m.Member, m.Nick, scope, fromArchive)
+		if err != nil {
+			return err
 		}
-		_, err := tx.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick, approvers) VALUES (?, ?, ?, ?, ?, ?, ?)
+		m.Nick = nick
+		_, err = tx.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick, approvers) VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (channel, member) DO UPDATE SET triggers = excluded.triggers, approvers = excluded.approvers`,
 			m.Channel, m.Member, m.Triggers, m.Seen, m.Joined, m.Nick, m.Approvers)
 		return err

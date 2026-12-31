@@ -494,6 +494,60 @@ func TestRestoreReusedAgentName(t *testing.T) {
 			}
 		})
 	}
+	// An existing nickname can collide with the original name or with a
+	// replacement drawn on the peer. Only the returning member needs an alias.
+	for _, tc := range []struct {
+		name           string
+		remote, redraw bool
+	}{
+		{"local nickname", false, false},
+		{"linked nickname", true, false},
+		{"linked redraw", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			room := start(t)
+			runtime, node := room, ""
+			if tc.remote {
+				runtime = start(t)
+				_, node = pairBoth(t, runtime, room)
+			}
+			if tc.redraw {
+				onlyNames(t, runtime, "Rin", "Sakura")
+			}
+			ch := room.create(200, "web", api.NewSession{Agent: api.AgentClaude, Nick: "Keeper", Cwd: atHost(room.work)})
+			keeper := room.agentOf(ch)
+			path := "/v1/internal/channels/" + ch
+			member := func(id string) string { return url.PathEscape(ident.AgentOf(room.s.self, id)) }
+			var ms api.ChannelMembers
+			room.want(200, "web", "POST", path+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Nick: "Rin"}, &ms)
+			i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.AgentName == "Rin" })
+			if i < 0 {
+				t.Fatal("missing Rin")
+			}
+			id := ms.Members[i].Session
+			room.want(200, "web", "DELETE", path+"/members/"+member(id)+"?archive=1", nil, nil)
+			want := "Rin"
+			var other string
+			if tc.redraw {
+				other = runtime.agentOf(runtime.create(200, "web", api.NewSession{Agent: api.AgentClaude, Nick: "Rin", Cwd: atHost(runtime.work)}))
+				want = "Sakura"
+			}
+			room.want(200, "web", "PATCH", path+"/members/"+member(keeper), api.MemberPatch{Nick: &want}, nil)
+			ms = api.ChannelMembers{}
+			room.want(200, "web", "POST", path+"/archived/"+member(id), nil, &ms)
+			nick := room.s.ch.ShownIn(ch, id)
+			if runtime.s.ch.Name(id) != want || room.s.ch.ShownIn(ch, keeper) != want || (other != "" && runtime.s.ch.Name(other) != "Rin") {
+				t.Fatalf("name or existing nickname changed: %+v", ms.Members)
+			}
+			if nick == "" || strings.EqualFold(nick, want) || strings.EqualFold(nick, "Keeper") || !slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool {
+				return m.Session == id && m.AgentName == want && m.Nick == nick && m.Shown == nick
+			}) {
+				t.Fatalf("missing distinct nickname: %+v", ms.Members)
+			}
+		})
+	}
+
 }
 
 // The hosting node may be out of names when a peer resumes a session.

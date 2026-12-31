@@ -68,9 +68,9 @@ func (s *Service) given(channel, session string) error {
 
 // The store reads local names and nicknames under its write lock. Peer
 // agents and people are resolved here using the same roster as mentions.
-func (s *Service) nickScope(channel, session, nick string) (store.NickScope, error) {
+func (s *Service) nickScope(channel, session, nick string, restoring bool) (store.NickScope, error) {
 	scope := store.NickScope{Own: s.Name(session)}
-	if nick == "" || nick == scope.Own {
+	if !restoring && (nick == "" || nick == scope.Own) {
 		return scope, nil
 	}
 	if s.PeopleNames != nil {
@@ -93,7 +93,7 @@ func (s *Service) nickScope(channel, session, nick string) (store.NickScope, err
 // CheckNick checks an existing session's proposed nickname before a batch.
 // Join and SetNick repeat the check under the store's write lock.
 func (s *Service) CheckNick(channel, session, nick string) error {
-	scope, err := s.nickScope(channel, session, nick)
+	scope, err := s.nickScope(channel, session, nick, false)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func (s *Service) SetNick(channel, session, nick string) error {
 	}
 	s.jmu.Lock()
 	defer s.jmu.Unlock()
-	scope, err := s.nickScope(channel, session, nick)
+	scope, err := s.nickScope(channel, session, nick, false)
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (s *Service) SetNick(channel, session, nick string) error {
 // subscription. There it sees what is said and is called by what names it; it has seen nothing
 // of the channel yet. nick, if any, is its name there (ErrNickTaken where another goes by it);
 // otherwise the agent uses its own name.
-// A saved nickname is restored only if it is still free.
+// A returning member keeps a free nickname or gets an unambiguous fallback.
 func (s *Service) Join(channel, session string, on []api.Trigger, nick string, fromArchive bool) (Member, error) {
 	s.jmu.Lock()
 	defer s.jmu.Unlock()
@@ -137,7 +137,7 @@ func (s *Service) Join(channel, session string, on []api.Trigger, nick string, f
 	if err := s.given(channel, session); err != nil {
 		return Member{}, err
 	}
-	scope, err := s.nickScope(channel, session, nick)
+	scope, err := s.nickScope(channel, session, nick, fromArchive)
 	if err != nil {
 		return Member{}, err
 	}
