@@ -921,6 +921,7 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		// as they read the card libraries, readsChoices), of the kind shared, in that folder at this
 		// computer; nothing of B's place (its session, workspace, channel). Its name and card are
 		// here, where it runs (docs/link.md).
+		start.UsedNicks = o.UsedNicks
 		start.UsedColors = o.UsedColors
 		start.ColorScope = agentcolor.LinkScope(app, o.ChannelID, o.Channel)
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true

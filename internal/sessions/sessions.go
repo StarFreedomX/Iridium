@@ -106,15 +106,13 @@ type Sessions interface {
 	Watch(f func(session.Notice))
 }
 
-// AgentPatch updates an agent's name, role, persona or avatar where it runs.
+// AgentPatch changes an agent's profile where it runs. A name change is rejected.
 type AgentPatch struct {
 	Color      *api.Color         `json:"color,omitempty"`
 	UsedColors map[api.Color]bool `json:"usedColors,omitempty"`
-	// ByAgent requests name suggestions from the node resolving a conflict.
-	ByAgent    bool    `json:"byAgent,omitempty"`
-	Template   *string `json:"template,omitempty"`
-	Appearance *string `json:"appearance,omitempty"`
-	Name       *string `json:"name,omitempty"`
+	Template   *string            `json:"template,omitempty"`
+	Appearance *string            `json:"appearance,omitempty"`
+	Name       *string            `json:"name,omitempty"`
 	// Persona: its persona, as kept (trimmed, at most api.PersonaMax); Avatar: its face.
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *Avatar `json:"avatar,omitempty"`

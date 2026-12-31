@@ -559,21 +559,24 @@ func (s *Store) members(q string, args ...any) ([]ChannelMember, error) {
 
 // PutChannelMember adds m to its channel (its nick with it), or changes what wakes it and its approvers.
 func (s *Store) PutChannelMember(m ChannelMember) error {
-	return s.JoinChannelMember(&m, false)
+	return s.JoinChannelMember(&m, false, NickScope{})
 }
 
 // JoinChannelMember checks the nickname and writes the membership in one transaction.
 // An archived channel member can return without its old nickname if another took it.
-func (s *Store) JoinChannelMember(m *ChannelMember, fromArchive bool) error {
+func (s *Store) JoinChannelMember(m *ChannelMember, fromArchive bool, scope NickScope) error {
 	if m.Joined == 0 {
 		m.Joined = now()
 	}
 	err := s.Tx(func(tx *sql.Tx) error {
-		if err := s.checkName(tx, m.Member, m.Nick); err != nil {
+		if err := s.checkChannelNick(tx, m.Channel, m.Member, m.Nick, scope); err != nil {
 			if !fromArchive || !errors.Is(err, ErrNickTaken) {
 				return err
 			}
 			m.Nick = ""
+			if err := s.checkChannelNick(tx, m.Channel, m.Member, "", scope); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick, approvers) VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (channel, member) DO UPDATE SET triggers = excluded.triggers, approvers = excluded.approvers`,

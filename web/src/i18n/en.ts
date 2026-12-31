@@ -913,6 +913,7 @@ export const en: Dict = {
   "script.why.cron": "Invalid schedule",
   "script.why.event": "Invalid event",
   "profile.edit": "Edit profile",
+  "profile.nickname": "Channel nickname",
   "profile.name": "Name",
   "profile.avatar": "Avatar",
   "profile.avatarChange": "Change avatar",

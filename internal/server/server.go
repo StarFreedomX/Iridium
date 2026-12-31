@@ -341,6 +341,26 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 	m.SetAnnotate(s.files.AnnotateBlocks) // a page of messages and a state's tail name files
 	s.ch = channel.New(s.st, s.ss, logf)
 	s.ch.ParseID = s.parseID
+	s.ch.NameOnJoin = func(ch, id string) error {
+		if _, starting := s.joining.Load(id); starting {
+			return nil
+		}
+		return s.assignNewAgentName(id, api.NewSession{ForChannel: true, UsedNicks: s.channelNicks(ch)})
+	}
+	s.ch.PeopleNames = func(channel string) ([]string, error) {
+		_, people, bots, err := s.peopleOf(channel)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, 0, len(people)+len(bots))
+		for _, p := range people {
+			names = append(names, p.Name)
+		}
+		for _, b := range bots {
+			names = append(names, b.Name)
+		}
+		return names, nil
+	}
 	s.ch.OnePerson = func(id string) string { return s.oneID(s.needMemberNorm(id)) }
 	// One another Iridium runs: its name is that one's, as its last state said it (docs/link.md).
 	s.ch.Far = s.far.FarLast

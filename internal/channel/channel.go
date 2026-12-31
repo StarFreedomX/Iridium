@@ -477,10 +477,12 @@ type Service struct {
 	// changed them.
 	OnPeople func(channel string, before, after []string)
 
-	// GiveName, if set, gives an agent with no name one as it joins (taken: another agent goes by
-	// that): for the tests, which call their agents by names (claude2). Iridium gives none: an
-	// agent has none till it chooses one (docs/channels.md "称呼").
-	GiveName func(session string, taken func(name string) bool) string
+	// GiveName supplies deterministic names in tests. NameOnJoin gives an
+	// unnamed standalone session its initial name when it first joins.
+	GiveName   func(session string, taken func(name string) bool) string
+	NameOnJoin func(channel, session string) error
+	// PeopleNames returns just the logins and bots visible in this channel.
+	PeopleNames func(channel string) ([]string, error)
 	// Far, if set, is session's last state as the other Iridium that runs it said it (nil: none
 	// yet), ok if one does: its name is that Iridium's (docs/link.md).
 	Far func(session string) (st *api.SessionState, ok bool)
@@ -497,7 +499,7 @@ type Service struct {
 
 	drafts sync.Map // draftKey -> the latest streamed text
 
-	jmu sync.Mutex // one agent joins at a time (Join)
+	jmu sync.Mutex // serialize joins and nickname changes
 
 	// rmu: a message taken back (Recall) whole, its time stamped and written, and the giving of a
 	// channel's messages to an agent stamped with what was taken back looked at then (Given), one

@@ -23,12 +23,19 @@ func (s *Store) AgentNames() (map[string]string, error) {
 	return s.sessionTexts(`SELECT session, name FROM agent_names`)
 }
 
-// SetAgentCalled writes the agent's own name. SetAgentName writes a session title.
+// SetAgentCalled assigns an agent its permanent name. SetAgentName writes a session title.
 func (s *Store) SetAgentCalled(id, name string) error {
 	return s.WithNameTx(id, func(tx namepool.Tx) error { return tx.Claim(name) })
 }
 
-// Claim is shared by automatic assignment, explicit names and clearing a name.
+// ReleaseUnpublishedName rolls back a failed start. An archived agent keeps its name.
+func (s *Store) ReleaseUnpublishedName(id string) error {
+	defer s.nameRevision.Add(1)
+	_, err := s.db.Exec(`DELETE FROM agent_names WHERE session = ?`, id)
+	return err
+}
+
+// Claim is shared by automatic and explicit initial assignments.
 func (p *poolTx) Claim(name string) error {
 	var far bool
 	if err := p.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM meta WHERE key=? AND value<>'')`, "far:"+p.id).Scan(&far); err != nil {
@@ -37,27 +44,72 @@ func (p *poolTx) Claim(name string) error {
 	if far {
 		return namepool.ErrFarNick
 	}
+	var current string
+	err := p.tx.QueryRow(`SELECT name FROM agent_names WHERE session=?`, p.id).Scan(&current)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if current == name {
+		return nil
+	}
+	if current != "" {
+		return namepool.ErrFixedName
+	}
 	if err := p.st.checkName(p.tx, p.member, name); err != nil {
 		return err
 	}
-	var err error
-	if name == "" {
-		_, err = p.tx.Exec(`DELETE FROM agent_names WHERE session=?`, p.id)
-	} else {
-		_, err = p.tx.Exec(`INSERT INTO agent_names (session, name) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET name = excluded.name`, p.id, name)
-	}
-	if err == nil {
-		p.claimed = true
-	}
+	_, err = p.tx.Exec(`INSERT INTO agent_names (session, name) VALUES (?, ?)`, p.id, name)
+	p.claimed = err == nil
 	return err
+}
+
+// NickScope supplies the member's fallback name and names visible through the
+// channel's linked agents, people and bots. Other nicknames are read in the write transaction.
+type NickScope struct {
+	Own      string
+	Reserved []string
+}
+
+func (s *Store) CheckChannelNick(channel, id, nick string, scope NickScope) error {
+	return s.checkChannelNick(s.db, channel, ident.AgentOf(s.Node(), id), nick, scope)
+}
+
+func (s *Store) checkChannelNick(tx poolReader, channel, member, nick string, scope NickScope) error {
+	shown := cmp.Or(nick, scope.Own)
+	if shown == "" {
+		return nil
+	}
+	taken := func(other string) bool { return strings.EqualFold(other, shown) }
+	if nick != "" && (deliver.Reserved(nick) || slices.ContainsFunc(scope.Reserved, taken)) {
+		return fmt.Errorf("%q: %w", shown, ErrNickTaken)
+	}
+	// Distinct nodes may have the same base name. An override cannot hide
+	// another member's base name or collide with another override.
+	rows, err := tx.Query(`SELECT m.nick, coalesce(n.name, '') FROM channel_members m
+		LEFT JOIN agent_names n ON n.session = substr(m.member, length(?1)+1) AND m.member = ?1 || n.session
+		WHERE m.channel = ? AND m.member <> ?`, ident.AgentOf(s.Node(), ""), channel, member)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var alias, base string
+		if err := rows.Scan(&alias, &base); err != nil {
+			return err
+		}
+		if taken(alias) || nick != "" && taken(base) {
+			return fmt.Errorf("%q: %w", shown, ErrNickTaken)
+		}
+	}
+	return rows.Err()
 }
 
 // SetChannelNick never creates a new member. The channel node owns this
 // nickname even when a different node hosts the agent.
-func (s *Store) SetChannelNick(channel, id, nick string) error {
+func (s *Store) SetChannelNick(channel, id, nick string, scope NickScope) error {
 	member := ident.AgentOf(s.Node(), id)
 	err := s.Tx(func(tx *sql.Tx) error {
-		if err := s.checkName(tx, member, nick); err != nil {
+		if err := s.checkChannelNick(tx, channel, member, nick, scope); err != nil {
 			return err
 		}
 		res, err := tx.Exec(`UPDATE channel_members SET nick = ? WHERE channel = ? AND member = ?`, nick, channel, member)
@@ -77,26 +129,19 @@ func (s *Store) SetChannelNick(channel, id, nick string) error {
 	return err
 }
 
-// ActiveName is a local login (a person, a Bot), an active agent's name or its explicit channel nickname.
-type ActiveName struct {
-	Member, Name, Channel string
-}
+// ActiveName identifies a node login or an agent by its own name.
+type ActiveName struct{ Member, Name string }
 
-// ActiveNames reads the same names the next write will check. A session hosted for
-// another node is still active here, even though the sidebar omits it.
-func (s *Store) ActiveNames() ([]ActiveName, error) { return s.activeNames(s.db) }
+// ActiveNames is for lookup. Archived agents keep their names reserved but
+// are not returned as live members.
+func (s *Store) ActiveNames() ([]ActiveName, error) { return s.nodeNames(s.db, false) }
 
-func (s *Store) activeNames(q interface {
-	Query(string, ...any) (*sql.Rows, error)
-}) ([]ActiveName, error) {
-	rows, err := q.Query(`WITH active AS (
-        SELECT session FROM shown WHERE shown = 1 AND agent <> ''
-        AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'far:' || session AND value <> '')
-    )
-    SELECT ?1 || '/' || id, name, '' FROM logins WHERE app = ?1 AND id NOT LIKE 'agent:%'
-    UNION ALL SELECT ?2 || session, name, '' FROM agent_names WHERE session IN active
-    UNION ALL SELECT member, nick, channel FROM channel_members
-        WHERE nick <> '' AND member IN (SELECT ?2 || session FROM active)`, s.Node(), ident.AgentOf(s.Node(), ""))
+func (s *Store) nodeNames(q poolReader, includeArchived bool) ([]ActiveName, error) {
+	rows, err := q.Query(`SELECT ?1 || '/' || id, name FROM logins WHERE app = ?1 AND id NOT LIKE 'agent:%'
+		UNION ALL SELECT ?2 || session, name FROM agent_names
+		WHERE (?3 OR session IN (SELECT session FROM shown WHERE shown = 1 AND agent <> ''))
+		AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'far:' || session AND value <> '')`,
+		s.Node(), ident.AgentOf(s.Node(), ""), includeArchived)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +149,7 @@ func (s *Store) activeNames(q interface {
 	var names []ActiveName
 	for rows.Next() {
 		var n ActiveName
-		if err := rows.Scan(&n.Member, &n.Name, &n.Channel); err != nil {
+		if err := rows.Scan(&n.Member, &n.Name); err != nil {
 			return nil, err
 		}
 		names = append(names, n)
@@ -117,7 +162,7 @@ func (s *Store) checkName(tx *sql.Tx, member, name string) error {
 	if name == "" {
 		return nil
 	}
-	names, err := s.activeNames(tx)
+	names, err := s.nodeNames(tx, true)
 	if err != nil {
 		return err
 	}
@@ -132,69 +177,27 @@ func (s *Store) checkName(tx *sql.Tx, member, name string) error {
 	return nil
 }
 
-// A restore or upgrade may release names without going through the channel
-// service. Invalidate its index once, after the whole change is visible.
-type nameTx struct {
-	*sql.Tx
-	cleared bool
-}
-
-func (s *Store) clearingNames(f func(*nameTx) error) error {
-	var change nameTx
-	err := s.Tx(func(tx *sql.Tx) error {
-		change.Tx = tx
-		return f(&change)
-	})
-	if err == nil && change.cleared {
-		s.nameRevision.Add(1)
-	}
-	return err
-}
-
-// NameRevision invalidates cached names after assignments, renames, restores and upgrades.
+// NameRevision invalidates the channel index after name or nickname writes.
 func (s *Store) NameRevision() uint64 { return s.nameRevision.Load() }
 
-// clearName releases only this agent's occurrences of a conflicting name.
-// Other channel nicknames and other owners keep theirs.
-func (s *Store) clearName(tx *nameTx, member, name string) error {
-	id, ok := s.SessionOfMember(member)
-	if !ok {
+// Databases created before permanent names may contain a reused archived
+// name. Never replace either identity when restoring one of those sessions.
+func (s *Store) restoreNames(tx *sql.Tx, session string) error {
+	var name string
+	err := tx.QueryRow(`SELECT name FROM agent_names WHERE session = ?`, session).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	tx.cleared = true
-	result, err := tx.Exec(`DELETE FROM agent_names WHERE session = ? AND name = ?`, id, name)
 	if err != nil {
 		return err
 	}
-	if n, err := result.RowsAffected(); err != nil {
-		return err
-	} else if n != 0 {
-		// Ask for a name on the next call even if the last request was recent.
-		if _, err := tx.Exec(`UPDATE ledgers SET data = json_remove(data, '$.nickAt') WHERE session = ? AND channel = ''`, id); err != nil {
-			return err
-		}
-	}
-	_, err = tx.Exec(`UPDATE channel_members SET nick = '' WHERE member = ? AND nick = ?`, member, name)
-	return err
-}
-
-// restoreNames keeps names that are still free. Earlier sessions in the same
-// transaction are already visible to checkName.
-func (s *Store) restoreNames(tx *nameTx, session string) error {
-	member := ident.AgentOf(s.Node(), session)
-	names, err := strs(tx, `SELECT name FROM agent_names WHERE session = ?
-        UNION SELECT nick FROM channel_members WHERE member = ? AND nick <> ''`, session, member)
+	active, err := s.nodeNames(tx, false)
 	if err != nil {
 		return err
 	}
-	for _, name := range names {
-		err := s.checkName(tx.Tx, member, name)
-		if errors.Is(err, ErrNickTaken) {
-			if err := s.clearName(tx, member, name); err != nil {
-				return err
-			}
-		} else if err != nil {
-			return err
+	for _, n := range active {
+		if n.Member != ident.AgentOf(s.Node(), session) && strings.EqualFold(n.Name, name) {
+			return fmt.Errorf("%q: %w", name, ErrNickTaken)
 		}
 	}
 	return nil
@@ -203,17 +206,8 @@ func (s *Store) restoreNames(tx *nameTx, session string) error {
 // UpgradeActiveNames removes generated channel nicknames and releases duplicate
 // local names. A login keeps its name. Among agents the last active session wins.
 func (s *Store) UpgradeActiveNames(updatedAt func(string) int64) error {
-	result, err := s.db.Exec(`UPDATE channel_members SET nick = '', nick_given = 0 WHERE nick_given <> 0`)
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-
 	// Reading a session's state also reads the store. Resolve duplicates
-	// after removing generated nicknames and before the write transaction.
+	// before the write transaction.
 	names, err := s.ActiveNames()
 	if err != nil {
 		return err
@@ -250,10 +244,42 @@ func (s *Store) UpgradeActiveNames(updatedAt func(string) int64) error {
 			}
 		}
 	}
-	return s.clearingNames(func(tx *nameTx) error {
-		tx.cleared = count > 0
+	defer s.nameRevision.Add(1)
+	return s.Tx(func(tx *sql.Tx) error {
 		for _, n := range release {
-			if err := s.clearName(tx, n.Member, n.Name); err != nil {
+			id, ok := s.SessionOfMember(n.Member)
+			if ok {
+				if _, err := tx.Exec(`DELETE FROM agent_names WHERE session=? AND name=?`, id, n.Name); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.Exec(`UPDATE channel_members SET nick='', nick_given=0 WHERE nick_given <> 0`); err != nil {
+			return err
+		}
+		// Check old explicit nicknames only against their own channel.
+		rows, err := tx.Query(`SELECT channel, member, nick FROM channel_members WHERE nick<>'' ORDER BY channel, joined_at DESC, member`)
+		if err != nil {
+			return err
+		}
+		var aliases []ChannelMember
+		for rows.Next() {
+			var m ChannelMember
+			if err := rows.Scan(&m.Channel, &m.Member, &m.Nick); err != nil {
+				rows.Close()
+				return err
+			}
+			aliases = append(aliases, m)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, m := range aliases {
+			if err := s.checkChannelNick(tx, m.Channel, m.Member, m.Nick, NickScope{}); errors.Is(err, ErrNickTaken) {
+				if _, err := tx.Exec(`UPDATE channel_members SET nick='' WHERE channel=? AND member=?`, m.Channel, m.Member); err != nil {
+					return err
+				}
+			} else if err != nil {
 				return err
 			}
 		}
@@ -262,7 +288,7 @@ func (s *Store) UpgradeActiveNames(updatedAt func(string) int64) error {
 		if _, err := tx.Exec(`DELETE FROM profiles WHERE key GLOB ?`, PersonProfileKey(agents)); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`DELETE FROM meta WHERE key GLOB ?`, "linkfor:"+agents)
+		_, err = tx.Exec(`DELETE FROM meta WHERE key GLOB ?`, "linkfor:"+agents)
 		return err
 	})
 }

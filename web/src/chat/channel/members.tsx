@@ -35,7 +35,7 @@ import { HERE, prefetchChoices, type At as ChoicesAt } from "../choices";
 import { useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
 import { useFacePop } from "../facepop";
-import { cardAhead, cardQ, patchChannelMember, prefetchEdit, profileQ, useMembers } from "./gate";
+import { cardAhead, cardQ, patchChannelMember, prefetchEdit, profileQ, saveNickname, useMembers } from "./gate";
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { callOf, validNick, type AgentRow } from "./lib";
@@ -231,9 +231,16 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const ctxPct = hasCtx ? Math.min(100, Math.round((ctx.used / ctxTotal) * 100)) : 0;
   const ctxUsed = hasCtx ? formatTokens(ctx.used) : "";
   const ctxMax = hasCtx ? formatTokens(ctxTotal) : "";
+  const mq = qc.getQueryCache().find({ queryKey: ["members", channel], exact: true });
+  const hasMembers = !!mq && (mq.state.data !== undefined || mq.state.fetchStatus === "fetching");
+  const members = useMembers(channel, "", may && hasMembers);
+  const me = may ? members?.me : undefined;
+  const liveRow = members?.members.find((x) => x.member === a.member);
+  const ownName = liveRow?.agentName || a.agentName || profile?.agentName || "";
+  const called = liveRow ? liveRow.nick || "" : a.call ? (isAgent(a.call) ? "" : a.call) : a.nick;
   const keys: CardKey[] = [];
   // No 发消息 (kumo, 2026-12-05: no private chat with an agent either).
-  if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), solid: true, run: () => (done(), call(callOf(a))) });
+  if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), solid: true, run: () => (done(), call(called || a.member)) });
   // Its record, what it was given and did, in a window over the page (recordopen.ts): every
   // agent's, a member's of a channel of several too (docs/route.md).
   // Uses the real context ring + used/max tokens (no extra "上下文" text once usage is known;
@@ -250,7 +257,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
           <span className={ctxPct >= 90 ? "opacity-70" : "text-ink-3"}>/{ctxMax}</span>
         </span>
       ) : undefined,
-      run: () => (done(), record(rec, a.nick)),
+      run: () => (done(), record(rec, name)),
       ahead: () => void recordAhead(rec),
     });
   }
@@ -260,19 +267,14 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   // A node's agent's: as its state there says, once it came (asked with its channel, as its face
   // is pointed at); else not said.
   const status = useStatus(a);
-  // A node's agent: what it runs as there where it has no nick; under it, that where it is not its
-  // nick, else its kind. Its colour a stroke over it (colors.tsx).
-  const name = a.nick || (here ? agentName(a.agent) : a.name || kind || a.member);
+  // A nickname takes the title. Show the fixed name beside the model only when different.
+  const name = liveRow?.shown || called || ownName || (liveRow ? liveRow.name : a.nick) || (here ? agentName(a.agent) : a.name || kind || a.member);
+  const modelSub = here ? a.name || kind : a.name && a.name !== name ? a.name : kind;
+  const sub = ownName && ownName !== name ? [ownName, modelSub].filter(Boolean).join(" · ") : modelSub;
   const color = useAgentColor(a);
   const role = profile?.persona?.trim() && profile.role?.trim();
   // Self-wake switch (mirrors the empty composer's `→ [avatar] Name` hint): toggles whether this
-  // agent automatically wakes when the current user speaks in this channel. Only subscribes when
-  // the channel's members query is already present or in flight (never fetches fresh in a popup).
-  const mq = qc.getQueryCache().find({ queryKey: ["members", channel], exact: true });
-  const hasMembers = !!mq && (mq.state.data !== undefined || mq.state.fetchStatus === "fetching");
-  const members = useMembers(channel, "", may && hasMembers);
-  const me = may ? members?.me : undefined;
-  const liveRow = members?.members.find((x) => x.member === a.member);
+  // agent automatically wakes when the current user speaks in this channel.
   const triggers = liveRow ? onOf(liveRow.on) : a.on;
   const from = fromOf(triggers);
   const others = me ? othersOf(me) : [];
@@ -320,18 +322,18 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
         title={
           editable ? (
             <InlineName
-              value={profile?.agentName ?? (a.nick || "")}
+              value={called}
               display={
                 <Marked color={color} wrap>
                   {name}
                 </Marked>
               }
-              label={t("profile.name")}
-              placeholder={profile?.name ?? (a.name || agentName(a.agent))}
+              label={t("profile.nickname")}
+              placeholder={ownName || profile?.name || a.name || agentName(a.agent)}
               max={32}
               allowEmpty
               validate={(v) => (v && !validNick(v) ? t("channel.nickBad") : "")}
-              save={(next) => save({ name: next })}
+              save={(next) => saveNickname(qc, channel, a.member, next)}
               explain={errText}
             />
           ) : (
@@ -340,7 +342,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
             </Marked>
           )
         }
-        sub={here ? a.name || agentName(a.agent) : a.name && a.name !== a.nick ? a.name : kind}
+        sub={sub}
         state={
           can.lamp && status ? (
             <>

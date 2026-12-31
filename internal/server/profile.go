@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/satori"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -508,7 +509,7 @@ func (s *Server) who(ctx context.Context, c caller, name string) (session string
 			return "", "", err
 		}
 		for _, n := range names {
-			if n.Channel == "" && strings.EqualFold(n.Name, name) {
+			if strings.EqualFold(n.Name, name) {
 				if id, ok := s.sessionOf(n.Member); ok {
 					return id, "", nil
 				}
@@ -588,7 +589,12 @@ func (s *Server) cardsChanged(faces bool) {
 
 // patchAgent changes the card of session id's agent as p says, for c; in: the channel it is
 // said in ("": none).
+var errFixedAgentName = namepool.ErrFixedName
+
 func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.ProfilePatch) error {
+	if p.Name != nil {
+		return errFixedAgentName
+	}
 	if !s.shares(c, id) {
 		return errNotMember
 	}
@@ -606,26 +612,14 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		}
 	}
 	var what []string
-	// Its own name (docs/channels.md "称呼").
-	name := p.Name
-	was := s.ch.Name(id)
-	wasIn := map[string]string{}
-	for _, ch := range s.noteChannels(c, id, in) {
-		wasIn[ch] = s.ch.ShownIn(ch, id)
-	}
-	// What its card is, where it runs (sessions.Sessions.PatchAgent): its name (its state carries
-	// it), its persona and its face, as the one who asks has given them.
-	patch := sessions.AgentPatch{ByAgent: c.byAgent()}
+	// What its card is, where it runs (sessions.Sessions.PatchAgent): its persona and face.
+	var patch sessions.AgentPatch
 	if p.Color != nil {
 		unlock, err := s.prepareRecolor(ctx, c, id, *p.Color, &patch)
 		if err != nil {
 			return err
 		}
 		defer unlock()
-	}
-	if name != nil && *name != was {
-		patch.Name = name
-		what = append(what, "nick")
 	}
 	if p.Appearance != nil {
 		patch.Appearance = p.Appearance
@@ -657,7 +651,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		patch.Avatar = &a
 		what = append(what, "avatar")
 	}
-	if patch.Color != nil || patch.Name != nil || patch.Template != nil || patch.Appearance != nil || patch.Persona != nil || patch.Avatar != nil {
+	if patch.Color != nil || patch.Template != nil || patch.Appearance != nil || patch.Persona != nil || patch.Avatar != nil {
 		if err := s.ss.PatchAgent(ctx, id, patch); err != nil {
 			return err
 		}
@@ -679,21 +673,6 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	// An agent is not told of what it changed itself.
 	if c.session != "" {
 		s.toldNow(c.session, ident.AgentOf(s.self, id), what...)
-	}
-	if slices.Contains(what, "nick") {
-		for ch, from := range wasIn {
-			now := s.ch.ShownIn(ch, id)
-			if now == from {
-				continue
-			}
-			// Its first name (it had none, shown by its model's): its join's line says it, no line
-			// of its own (kumo, 2026-12-07).
-			if was == "" && s.firstNamed(ch, id, now) {
-				continue
-			}
-			s.tellMembers(c, ch, fmt.Sprintf("@%s 改名为 @%s", from, now), channel.Event{Type: "rename", Member: ident.AgentOf(s.self, id), Nick: now, From: from})
-		}
-		what = slices.DeleteFunc(what, func(w string) bool { return w == "nick" })
 	}
 	for _, ch := range s.noteChannels(c, id, in) {
 		s.profileNote(c, ch, ident.AgentOf(s.self, id), s.ch.ShownIn(ch, id), what)
@@ -1214,6 +1193,10 @@ func (s *Server) selfPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.session == "" {
+		if p.Name != nil && s.agentAsks(c) {
+			s.error(w, r, errFixedAgentName)
+			return
+		}
 		if err := s.patchPerson(c, p); err != nil {
 			s.error(w, r, err)
 			return
@@ -1668,27 +1651,4 @@ func (s *Server) toldNow(session, key string, what ...string) {
 	} else if ch, ok := strings.CutPrefix(key, "channel:"); ok {
 		s.relay.OwnChannel(session, ch)
 	}
-}
-
-// firstNamed: agent id, named now for the first time, in channel ch: the line of its joining
-// there (among the latest) says it by that name, as if it had joined so. false: none found.
-func (s *Server) firstNamed(ch, id, now string) bool {
-	ms, err := s.ch.List(ch, 0, -1, 200)
-	if err != nil {
-		return false
-	}
-	member := ident.AgentOf(s.self, id)
-	for i := len(ms) - 1; i >= 0; i-- {
-		e := ms[i].D.Event
-		if e == nil || e.Type != "join" || e.Member != member {
-			continue
-		}
-		text := strings.Replace(ms[i].Text, "@"+e.Nick, "@"+now, 1)
-		got, ok := s.ch.Revise(ch, ms[i].Seq, &text, func(d *channel.Data) { d.Event.Nick = now })
-		if ok {
-			s.sat.Live("message-updated", got, false, "")
-		}
-		return ok
-	}
-	return false
 }

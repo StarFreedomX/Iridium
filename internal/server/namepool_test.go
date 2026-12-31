@@ -85,7 +85,7 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	}
 
 	// Built-in names stay; the added one goes. With none free the new agent gets no name and the
-	// self-naming note.
+	// notice that it has no name.
 	var rm api.NamePoolRemoveResult
 	l.want(200, "socket", "DELETE", "/v1/internal/utils/names", api.NamePoolRemove{Names: []string{"FallbackStar", "sakura"}}, &rm)
 	if rm.Removed != 1 || !slices.Equal(rm.Builtin, []string{"sakura"}) || rm.Total != pool.Total {
@@ -98,67 +98,113 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	}
 	ledEmpty, ok := l.s.st.SessionLedger(empty)
 	if !ok || !slices.ContainsFunc(ledEmpty.Notes, func(s string) bool {
-		return strings.Contains(s, "PATCH internal/self name=<name>") && strings.Contains(s, "--node "+pool.Node)
+		return strings.Contains(s, "no free name") && strings.Contains(s, "--node "+pool.Node) && !strings.Contains(s, "PATCH internal/self")
 	}) {
-		t.Fatalf("expected empty-pool self-naming note on session ledger, got: ok=%v notes=%v", ok, ledEmpty.Notes)
+		t.Fatalf("expected empty-pool note on session ledger, got: ok=%v notes=%v", ok, ledEmpty.Notes)
 	}
 }
 
-// With all built-ins taken, the only suggestion is the custom name. Asking
-// for a different name must leave it free until the agent chooses it.
-func TestNameConflictSuggestions(t *testing.T) {
+// The same nickname can address different agents in different channels.
+func TestChannelNicknames(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	onlyNames(t, l)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "Keeper"})
-	id := l.agentOf(ch)
-	l.want(200, "web", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"OnlyCustom"}}, nil)
-	var refusal api.Error
-	l.want(409, "agent-in:"+id, "PATCH", "/v1/internal/self", api.ProfilePatch{Name: strp("Hina")}, &refusal)
-	if refusal.Code != "nick_taken" || !strings.Contains(refusal.Message, "OnlyCustom") {
-		t.Fatalf("name conflict: %+v", refusal)
+	create := func(name string) string {
+		return l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Nick: name, Cwd: atHost(l.work)})
 	}
-	// A rejected nickname must not turn off the agent's existing wake rule.
-	member := ident.AgentOf(l.s.self, id)
-	before, _ := l.s.memberRow(ch, member)
-	refusal = api.Error{}
-	l.want(409, "agent-in:"+id, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("Hina"), On: &[]api.Trigger{}}, &refusal)
-	after, _ := l.s.memberRow(ch, member)
-	if refusal.Code != "nick_taken" || !strings.Contains(refusal.Message, "OnlyCustom") || before.Triggers != after.Triggers {
-		t.Fatalf("nickname conflict: %+v; triggers %q -> %q", refusal, before.Triggers, after.Triggers)
+	x, y := create("Taro"), create("Mina")
+	a, b := l.agentOf(x), l.agentOf(y)
+	alice := ident.AgentOf(l.s.self, a)
+	bob := ident.AgentOf(l.s.self, b)
+	members := func(ch string) string { return "/v1/internal/channels/" + ch + "/members" }
+	for _, as := range []string{"web", "agent-in:" + a} {
+		for _, name := range []string{"Taro", "", "NewName"} {
+			path := "/v1/internal/members/" + url.PathEscape(alice)
+			if as != "web" {
+				path = "/v1/internal/self"
+			}
+			var refused api.Error
+			l.want(400, as, "PATCH", path, api.ProfilePatch{Name: &name, Persona: new("partial")}, &refused)
+			if refused.Code != "bad_request" || !strings.Contains(refused.Message, "nickname") || l.s.st.Profile(store.ChannelProfileKey(a)).Persona != "" {
+				t.Fatal(refused)
+			}
+		}
+	}
+	bot := l.newBot("TeaBot")
+	l.nameIn(x, bot.App.ID)
+	l.want(409, "web", "PATCH", members(x)+"/"+alice, api.MemberPatch{Nick: new("teabot")}, nil)
+	var ms api.ChannelMembers
+	l.want(200, "web", "PATCH", members(x)+"/"+alice, api.MemberPatch{Nick: new("Sakura")}, &ms)
+	l.want(200, "agent-in:"+b, "PATCH", members(y)+"/self", api.MemberPatch{Nick: new("Sakura")}, nil)
+	var profile api.MemberCard
+	l.want(200, "web", "GET", "/v1/internal/members/taro", nil, &profile)
+	if profile.Session != a || profile.AgentName != "Taro" || l.s.ch.ShownIn(y, b) != "Sakura" {
+		t.Fatal(profile)
 	}
 	var pool api.NamePool
 	l.want(200, "web", "GET", "/v1/internal/utils/names", nil, &pool)
-	if pool.Free != 1 || l.s.ch.Name(id) != "Keeper" {
-		t.Fatalf("after suggestions: %d free, name %q", pool.Free, l.s.ch.Name(id))
+	if !slices.ContainsFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Sakura" && !e.Active }) {
+		t.Fatal("channel nickname occupied the node name pool")
+	}
+	l.want(409, "web", "POST", members(x), api.NewMember{Session: b, Nick: "SAKURA"}, nil)
+	l.want(200, "web", "POST", members(x), api.NewMember{Session: b, Nick: "Review"}, nil)
+	before, _ := l.s.memberRow(x, bob)
+	l.want(409, "agent-in:"+b, "PATCH", members(x)+"/self", api.MemberPatch{Nick: new("taro"), On: &[]api.Trigger{}}, nil)
+	after, _ := l.s.memberRow(x, bob)
+	if before.Triggers != after.Triggers || after.Nick != "Review" {
+		t.Fatal(after)
+	}
+	l.want(200, "web", "PATCH", members(x)+"/"+alice, api.MemberPatch{Nick: new("")}, nil)
+	if l.s.ch.ShownIn(x, a) != "Taro" || l.s.ch.ShownIn(y, b) != "Sakura" {
+		t.Fatal("reset leaked across channels")
 	}
 }
 
-// The node hosting the agent checks its name and supplies the choices,
-// even when the caller and the channel are elsewhere.
-func TestLinkedNameConflictSuggestions(t *testing.T) {
+// Attaching a standalone session names it once. A requested nickname belongs
+// to that channel, even when it accompanies the first attachment.
+func TestFirstChannelName(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.s.ch.GiveName = nil
+	id, err := l.s.m.Create(t.Context(), api.NewSession{Agent: api.AgentClaude, Cwd: l.work}, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := func(n string) string {
+		ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+		l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: id, Nick: n}, nil)
+		return ch
+	}
+	a := join("FirstAlias")
+	base := l.s.ch.Name(id)
+	b := join("SecondAlias")
+	if base == "" || base == "FirstAlias" || l.s.ch.Name(id) != base || l.s.ch.ShownIn(a, id) != "FirstAlias" || l.s.ch.ShownIn(b, id) != "SecondAlias" {
+		t.Fatalf("name after joining: %q", base)
+	}
+}
+
+func TestLinkedChannelNickname(t *testing.T) {
 	t.Parallel()
 	host, room := start(t), start(t)
 	_, node := pairBoth(t, host, room)
-	onlyNames(t, host)
-	host.want(200, "web", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"HostOnly"}}, nil)
 	ch := room.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(room.work), Nick: "Caller"})
-	own := room.agentOf(ch)
 	var ms api.ChannelMembers
-	room.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Nick: "Guest"}, &ms)
-	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	path := "/v1/internal/channels/" + ch + "/members"
+	room.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Node: node, Nick: "Guest"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.AgentName == "Guest" })
 	if i < 0 {
-		t.Fatal("missing linked agent")
+		t.Fatal(ms.Members)
 	}
-	path := "/v1/internal/members/" + url.PathEscape(ms.Members[i].Member)
-	var refusal api.Error
-	room.want(409, "agent-in:"+own, "PATCH", path, api.ProfilePatch{Name: strp("Hina")}, &refusal)
-	if refusal.Code != "nick_taken" || !strings.HasSuffix(refusal.Message, "Suggestions: HostOnly") {
-		t.Fatalf("remote conflict: %+v", refusal)
+	guest := ms.Members[i]
+	room.want(200, "web", "PATCH", path+"/"+url.PathEscape(guest.Member), api.MemberPatch{Nick: new("Review")}, nil)
+	room.want(409, "web", "PATCH", path+"/"+ident.AgentOf(room.s.self, room.s.ch.Agents(ch)[0]), api.MemberPatch{Nick: new("guest")}, nil)
+	far := "/v1/internal/channels/" + url.PathEscape(room.s.self+"/"+ch) + "/members/self"
+	host.want(200, "agent-in:"+guest.Session, "PATCH", far, api.MemberPatch{Nick: new("Remote")}, nil)
+	if room.s.ch.ShownIn(ch, guest.Session) != "Remote" || host.s.ch.Name(guest.Session) != "Guest" {
+		t.Fatal("nickname missing or changed the remote name")
 	}
-	room.want(409, "web", "PATCH", path, api.ProfilePatch{Name: strp("Hina")}, &refusal)
-	if refusal.Code != "nick_taken" || strings.Contains(refusal.Message, "Suggestions:") {
-		t.Fatalf("person's conflict: %+v", refusal)
+	host.want(200, "agent-in:"+guest.Session, "PATCH", far, api.MemberPatch{Nick: new("")}, nil)
+	if room.s.ch.ShownIn(ch, guest.Session) != "Guest" {
+		t.Fatal("clearing did not restore the remote name")
 	}
 }
 
@@ -413,10 +459,8 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 	}
 }
 
-// TestPeerCloseReleasesNamePoolAndResumeRestores verifies #172:
-// releasing a peer-started session via linkPeer.Close archives it on the hosting node so its
-// name is returned to name_pool, and resuming it via droveKey unarchives safely via restoreNames.
-func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
+// Archiving and resuming a hosted agent preserve its identity.
+func TestPeerCloseKeepsNameForResume(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	a.s.ch.GiveName = nil // use production name_pool auto-assignment on A
@@ -447,29 +491,17 @@ func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
 		t.Fatalf("pool while far1 active: %+v", pool)
 	}
 
-	// Remove far1 from B's last channel: linkPeer.Close must archive far1 on A and free SolePeerName.
+	// Remove far1 from B's last channel: linkPeer.Close must archive far1 on A without freeing SolePeerName.
 	b.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+url.PathEscape(ident.AgentOf(b.s.self, far1)), nil, nil)
 	st1, err := a.s.m.State(far1)
 	if err != nil || !st1.Archived {
 		t.Fatalf("far1 on A after Close: archived=%v err=%v", st1.Archived, err)
 	}
 	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
-	if pool.Free != 1 {
+	if pool.Free != 0 {
 		t.Fatalf("pool after far1 closed: active=%d free=%d", pool.Active, pool.Free)
 	}
-
-	// Pull a second remote agent from A: it must be able to reuse SolePeerName.
-	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App}, &ms)
-	j := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own && m.Session != far1 })
-	if j < 0 {
-		t.Fatalf("members after second add: %+v", ms.Members)
-	}
-	far2 := ms.Members[j].Session
-	if got := a.s.ch.Name(far2); got != "SolePeerName" {
-		t.Fatalf("far2 name on A = %q, want SolePeerName", got)
-	}
-
-	// Resume far1 via droveKey: must unarchive far1 and clear its conflicting SolePeerName via restoreNames.
+	b.want(409, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "solepeername"}, nil)
 	resumed, err := rm.Open(t.Context(), sessions.Open{Resume: far1, Login: string(api.AgentClaude)})
 	if err != nil || resumed != far1 {
 		t.Fatalf("resume far1: resumed=%q err=%v", resumed, err)
@@ -478,11 +510,8 @@ func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
 	if err != nil || st1.Archived {
 		t.Fatalf("far1 on A after resume: archived=%v err=%v", st1.Archived, err)
 	}
-	if got := a.s.ch.Name(far2); got != "SolePeerName" {
-		t.Fatalf("far2 should keep SolePeerName, got %q", got)
-	}
-	if got := a.s.ch.Name(far1); got == "SolePeerName" {
-		t.Fatalf("resumed far1 should not duplicate active name SolePeerName")
+	if got := a.s.ch.Name(far1); got != "SolePeerName" {
+		t.Fatalf("name changed on resume: %q", got)
 	}
 }
 
@@ -496,7 +525,7 @@ func TestUpgradeArchiveReleasedPeerSessions(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "peer-leaked"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.namePool.Rename("peer-leaked", "LeakedPoolName", false); err != nil {
+	if err := l.s.st.SetAgentCalled("peer-leaked", "LeakedPoolName"); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.st.Keep(droveKey("peer-leaked", "peerB"), "1"); err != nil {
@@ -507,7 +536,7 @@ func TestUpgradeArchiveReleasedPeerSessions(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "peer-held"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.namePool.Rename("peer-held", "HeldPoolName", false); err != nil {
+	if err := l.s.st.SetAgentCalled("peer-held", "HeldPoolName"); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.st.Keep(droveKey("peer-held", "peerB"), "1"); err != nil {

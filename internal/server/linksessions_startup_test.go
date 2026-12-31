@@ -126,8 +126,7 @@ func TestLinkFirstHostedSnapshotAfterStartup(t *testing.T) {
 		t.Fatalf("first Link snapshot title %q, face %q", first.Title, first.Face)
 	}
 	blank := ""
-	if err := (localSessions{Manager: m, s: s}).PatchAgent(ctx, id, sessions.AgentPatch{Name: &blank}); err != nil {
-		t.Fatal(err)
+	if err := (localSessions{Manager: m, s: s}).PatchAgent(ctx, id, sessions.AgentPatch{Name: &blank}); err == nil {
+		t.Fatal("a peer cleared the fixed name")
 	}
-	check("")
 }

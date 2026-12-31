@@ -2558,8 +2558,8 @@ export interface Entry {
  * app's login "<app>/<login>", or all of an app's "<app>/*". An agent's: Session, the session
  * it is; Agent, its harness; Name, what it runs as now ("Claude Opus 5.5 High"), for people; Model,
  * the model's own id (claude-opus-5-5, mistral/deepseek-v4-1-flash-1017), Effort, its thinking
- * level, for agents; Nick, its name in this channel (Satori's guild.member.nick: its own name
- * unless it chose another here; "" while it has none); Status, its lamp; Cwd, Machine, where it runs. On: an
+ * level, for agents. AgentName is fixed on its node. Nick is what calls it in this channel
+ * (the nickname or AgentName). Status, its lamp; Cwd, Machine, where it runs. On: an
  * agent's subscriptions (Trigger), what wakes it beside what names it. What an agent writes in a turn
  * a channel called is said in that channel. Seen: the number of the last message the agent was
  * given.
@@ -2572,6 +2572,7 @@ export interface ChannelMember {
   name?: string;
   model?: string;
   effort?: string;
+  agentName?: string;
   nick?: string;
   /**
    * Shown: an agent's, what it is shown as: Nick, else its model's name, else its kind's
@@ -2678,8 +2679,8 @@ export interface ChannelLogin {
  * folder; at this node, in its scratch folder, ~/Iridium, when the channel's folder is at a
  * computer), listed there as any session. Node: the Iridium that runs it, by name or ID (GET
  * internal/nodes; "" this one): another, linked here, runs its Agent (one it offers) there, its
- * session made there (docs/link.md "会话接口"). Nick: what it is called by (empty for its own
- * name); On: what wakes it beside what names it (none: nothing).
+ * session made there (docs/link.md "会话接口"). Nick sets a new agent’s permanent name
+ * or an existing session’s nickname here. On: what wakes it beside what names it (none: nothing).
  */
 export interface NewMember {
   session?: string;
@@ -4118,7 +4119,7 @@ export interface NamePreview {
 }
 /**
  * NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
- * Active means a login, active agent or explicit channel nickname holds the name.
+ * Active means the name is reserved by a login or an agent, including archived agents.
  */
 export interface NamePoolEntry {
   name: string;
@@ -4514,7 +4515,7 @@ export type CardKind = typeof CardKindAgent | typeof CardKindPerson | typeof Car
  * Profile is the card of a member or of a channel. ID: an agent's member ("agent:<session>"), a
  * person's or an app's user id, a channel's id. Name: what it is shown as (an agent's own name,
  * else its model's or its kind's; a login's name, a channel's name). AgentName: an agent's own
- * name, "" till it chooses one (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
+ * fixed name, "" if unassigned (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
  * or a colour ("#2f4f6f"); "" none. No background: its card's banner is its face's colours
  * (kumo, 2026-11-25). Persona: an agent's own words on how it works,
  * in its system prompt (otae, 2026-11-21). Color: an agent's colour, its session's colour tag,
@@ -4563,7 +4564,7 @@ export interface FaceInfo {
   model?: string;
 }
 /**
- * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
+ * ProfilePatch changes a profile; a nil field stays. Name changes a channel title. Agent names are read-only.
  * Avatar: an image (a data: URL or
  * base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
  * Template changes the label and persona. Appearance changes the followed avatar.

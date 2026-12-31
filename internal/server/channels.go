@@ -304,6 +304,7 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 	for _, m := range ms {
 		am := api.ChannelMember{Member: m.Member, Session: m.Session, Nick: m.Called(), Seen: m.Seen}
 		if m.Agent() {
+			am.AgentName = m.Name
 			am.Color = s.agentColor(m.Session, nil)
 			am.On, am.Approvers, am.Shown = m.On(), m.Approvers(), m.Shown()
 			if st, ok := s.knownState(m.Session); ok {
@@ -657,6 +658,9 @@ func (s *Server) validateHand(ch string, cards []api.NewMember) error {
 		}
 		used[color] = true
 	}
+	if err := s.validateHandNames(ch, cards); err != nil {
+		return err
+	}
 	for i := range cards {
 		if cards[i].Color == "" {
 			cards[i].HandColors = used
@@ -748,6 +752,16 @@ func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *
 		}
 		ns.JoinTo = ch
 		defer s.agentColors.Lock(ch)()
+		ns.UsedNicks = s.channelNicks(ch)
+		if req.Nick != "" {
+			for _, nick := range ns.UsedNicks {
+				if strings.EqualFold(nick, req.Nick) {
+					return "", fmt.Errorf("%q: %w", req.Nick, namepool.ErrNickTaken)
+				}
+			}
+		} else {
+			ns.UsedNicks = append(ns.UsedNicks, req.HandNames...)
+		}
 		ns.UsedColors = s.usedChannelAgentColors(ch)
 		maps.Copy(ns.UsedColors, req.HandColors)
 		if ns.Color != "" {
@@ -2143,7 +2157,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 			s.error(w, r, namepool.ErrInvalidNick)
 			return
 		}
-		if err := s.namePool.RenameInChannel(ch, was.Session, was.Name, *p.Nick, c.byAgent()); err != nil {
+		if err := s.ch.SetNick(ch, was.Session, *p.Nick); err != nil {
 			s.error(w, r, err)
 			return
 		}

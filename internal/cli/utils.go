@@ -19,9 +19,9 @@ const utilsUsage = `ir utils — maintenance tools (run only when asked or promp
   ir utils names remove [--node <name>] <name>...
 
 The name pool: the built-in names (common Japanese given names) and the names
-added here. A new agent without a name of its own draws a free one: no agent or
-login goes by it. Built-in names
-cannot be removed. All actions accept --node <name> for a linked node (ir api
+added here. A new agent draws a free name unless one is supplied. Archived agents
+keep their names. Channel nicknames do not use the pool. Built-in names cannot
+be removed. All actions accept --node <name> for a linked node (ir api
 GET internal/nodes). add reads names from stdin when none are given.
 
 Examples:

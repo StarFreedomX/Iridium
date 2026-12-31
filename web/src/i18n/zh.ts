@@ -913,6 +913,7 @@ export const zh = {
   "script.why.cron": "定时格式无效",
   "script.why.event": "事件无效",
   "profile.edit": "编辑资料",
+  "profile.nickname": "频道昵称",
   "profile.name": "名称",
   "profile.avatar": "头像",
   "profile.avatarChange": "换头像",

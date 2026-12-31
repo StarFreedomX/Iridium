@@ -922,6 +922,17 @@ func (s *Server) nodeMember(w http.ResponseWriter, r *http.Request) bool {
 	if !ok || !strings.HasPrefix(rest, ident.AgentPrefix) {
 		return false
 	}
+	if r.Method == http.MethodPatch {
+		var p api.ProfilePatch
+		if !readJSON(w, r, &p) {
+			return true
+		}
+		if p.Name != nil {
+			s.error(w, r, errFixedAgentName)
+			return true
+		}
+		setJSON(r, p)
+	}
 	s.nodeSend(w, r, app, "/v1/internal/members/"+url.PathEscape(who), nodeJSON)
 	return true
 }

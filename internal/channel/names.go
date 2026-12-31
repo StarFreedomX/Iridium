@@ -6,7 +6,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 )
 
-// Name is the name session's agent chose ("" none yet). One another Iridium runs: the one it
+// Name is the fixed name assigned to the session ("" if unassigned). A remote agent keeps the name it
 // has there.
 func (s *Service) Name(session string) string {
 	if st, far := s.far(session); far {

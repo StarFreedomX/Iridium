@@ -53,11 +53,7 @@ Your reply could not embed {{.Failed}}. How to embed a file: "Files" in <ir>.
 Your turn in channel {{.Name}} ({{.ID}}) ended without a status tag. Reply with the tag(s) alone, without repeating your message: one or more <iridium:next name="…">short summary</iridium:next> (pass to user(s) or channel agent(s); pass to the user if unsure), <iridium:working/>, or <iridium:done/>.
 {{- end}}
 {{define "event-name-pool-low" -}}
-{{- if .Empty -}}
-Name pool{{if .Node}} on {{.Node}}{{end}} has no free name: pick a short name for yourself first (ir api PATCH internal/self name=<name>), then briefly explain in one sentence that Iridium draws random names for new agents from this pool, and ask whether they want you to add names in a style or theme they like (ir utils --help{{if .Node}}; use --node {{.Node}}{{end}}) or archive old agents (ir api help agents/archive).
-{{- else -}}
-Name pool{{if .Node}} on {{.Node}}{{end}} is low ({{.Left}} free): briefly explain in one sentence that Iridium draws random names for new agents from this pool, and ask whether they want you to add names in a style or theme they like (ir utils --help{{if .Node}}; use --node {{.Node}}{{end}}) or archive old agents (ir api help agents/archive).
-{{- end -}}
+Name pool{{if .Node}} on {{.Node}}{{end}}{{if .Empty}} has no free name. You can choose a nickname for the current channel with ir api PATCH internal/channels/<channel>/members/self nick=<nickname>.{{else}} is low ({{.Left}} free).{{end}} Briefly explain that Iridium draws names for new agents from this pool and ask whether to add names in a style the user likes (ir utils --help{{if .Node}}, use --node {{.Node}}{{end}}).
 {{- end}}
 {{define "event-computer-granted" -}}
 Access on {{.Computer}} was granted. Continue your task in channel {{.Channel}}.

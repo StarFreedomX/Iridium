@@ -36,7 +36,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 
 ```
 <iridium>
-<changed reason="Iridium 0.2.113: your nick is now your name (PATCH internal/self name=); …">…</changed>
+<changed reason="a person changed your color">…</changed>
 </iridium>
 <channel id="88baf9d5-…" name="computer 接入条件" named-by="kumo" ir="Otae">
 <members>
@@ -56,7 +56,7 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 - 正文只转义 `<`、`&`（Satori）。
 - `<guild id name folder/>`（kumo，2026-12-06）：频道所在的文件夹组，和成员表一样账上没有或变了（换组、组改名、改路径）才给。`id`、`name` 是组的；`folder` 是频道自己所在的文件夹（它的目录：组的文件夹或它下面的一层），不是组的文件夹（2026-12-10：`StarFX/ir` 里的频道只被告知 `StarFX`，另一台 Iridium 跑的 agent 不知道活在哪）；频道没有目录才给组的。没手动放进组的按侧栏的算法：包含它目录的最深的组；哪个组都不在只给 `folder`。`folder` 照地点的写法写全（`/@ir/host@<本机名>/~/x`、`/@ir/mac@<本机名>/Users/k/x`）；另一台 Iridium 跑的 agent 看到的也是这样，那台认这边自己的名字（`link.md`）。（原 `<glossary>` 已合并进 `<rules>`。）
 - `<members>`、频道名：账上没有或变了才给。`<members>` 只列频道里的 agent；人类/非 agent 发言者首次说话时在 `<author name="…" id="…"/>` 内联带一次 `id`，不再因新人发言重发整张成员表。频道名是新的时带 `named-by`：谁起的，按成员表里的名字（kumo，2026-12-06：agent 能改任何频道的名，人起的也能改）。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
-- 名字由服务端名字池自动抽取（`channels.md`“名字池”）；空闲名字不多于 5 个时在 `<iridium>` 提醒询问是否添加名字或归档旧 agent。Agent 修改本名或频道昵称遇到 `409 nick_taken` 时，可从最多 6 个空闲候选中选一个，也可另取。候选来自处理改名的节点（见 `channels.md`“称呼”）。
+- 本名在创建时确定。名字池不多于 5 个空闲名字时提醒补充，用尽时提示设置频道昵称，见 `channels.md`“名字池”。
 - 人为 Agent 改色或清除颜色后，下次唤醒时用 `<changed>` 告知它。Agent 自改色不提醒，频道里不发事件行。
 - 自己造的元素：`<iridium>` `<changed>` `<prompt-now>` `<todo>` `<guild>` `<members>` `<member>` `<more>` `<event>`，`<channel>` 上的 `named-by`、`ir`。
 
@@ -139,11 +139,10 @@ kumo #220，2026-12-24：频道的目录在别的电脑上时，活留在那台�
 | 系统 | 这个回合的人的电脑变了 | 他的下一份输入的 `<iridium>` 里重给那一行 |
 | 系统 | 新回合的工作频道和上一个回合的不同 | `<iridium>` 里一行，带旧频道的 ID |
 | 人为 | 它的角色、模型、模式、记忆被人改了 | `<iridium><changed>` |
-| 人为 | 别人改了它的名字，或更改、清除了它的颜色 | `<iridium><changed>` |
+| 人为 | 别人更改或清除了它的颜色 | `<iridium><changed>` |
 | 人为 | 谁改了名字、频道里的名字；成员进出 | 那些频道的 `<members>` 重给 |
-| 系统 | 它进频道或改名后在那个频道撞了名，成了 `<名字>-2` | `<iridium>` 里一行事件，只说一次 |
 | 人为 | 频道改名 | `<channel name named-by>` 是新的 |
-| 自己 | 自己改名字、颜色、角色说明 | 记到账上，不再告诉它 |
+| 自己 | 自己改频道昵称、颜色、角色说明 | 记到账上，不再告诉它 |
 
 压缩：五种 agent 压缩时 Ir 都收到 `NoticeCompacted`（agy 除手动 `/compact` 外，按 `usage_update` 高水位骤降识别自动压缩；Codex 兼收 `thread/compacted` 兜底）；Claude 的摘要在它的记录里读得到，只拿来统计压缩后还剩多少，不拿来判断。
 

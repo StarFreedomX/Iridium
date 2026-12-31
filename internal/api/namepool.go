@@ -6,7 +6,7 @@ type NamePreview struct {
 }
 
 // NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
-// Active means a login, active agent or explicit channel nickname holds the name.
+// Active means the name is reserved by a login or an agent, including archived agents.
 type NamePoolEntry struct {
 	Name     string `json:"name"`
 	Builtin  bool   `json:"builtin,omitempty"`

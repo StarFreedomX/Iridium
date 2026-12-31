@@ -129,11 +129,11 @@ func (s *Store) Show(agent, session string) (changed bool, err error) {
 // ShowKey identifies a single visibility marker, including a hosted session's other ID.
 type ShowKey struct{ Agent, Session string }
 
-// ShowAll restores a tree and clears names that are now taken in one write.
+// ShowAll restores a tree without changing its names.
 func (s *Store) ShowAll(keys []ShowKey) (bool, error) {
 	defer s.shownChanged()
 	var changed bool
-	err := s.clearingNames(func(tx *nameTx) error {
+	err := s.Tx(func(tx *sql.Tx) error {
 		for _, key := range keys {
 			var on bool
 			err := tx.QueryRow(`SELECT shown FROM shown WHERE agent = ? AND session = ?`, key.Agent, key.Session).Scan(&on)

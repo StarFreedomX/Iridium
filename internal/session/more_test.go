@@ -469,8 +469,8 @@ func TestSendArchived(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.SetAgentCalled(other, "rin"); err != nil {
-		t.Fatal(err)
+	if err := r.store.SetAgentCalled(other, "rin"); !errors.Is(err, store.ErrNickTaken) {
+		t.Fatalf("archived name: %v", err)
 	}
 	if got, queued, err := r.m.SendAs(bg, id, first, "one", FromTag("网页"), false); err != nil || got != first || queued {
 		t.Fatalf("retry: %q, queued %v, %v", got, queued, err)
@@ -482,7 +482,7 @@ func TestSendArchived(t *testing.T) {
 	if got, queued, err := r.m.SendAs(bg, id, next, "two", FromTag("网页"), false); err != nil || got != next || queued {
 		t.Fatalf("fresh input: %q, queued %v, %v", got, queued, err)
 	}
-	if names, err := r.store.AgentNames(); err != nil || names[id] != "" || names[other] != "rin" {
+	if names, err := r.store.AgentNames(); err != nil || names[id] != "Rin" || names[other] != "" {
 		t.Fatalf("names on send: %v, %v", names, err)
 	}
 	r.waitState(id, "resumed", func(s *api.SessionState) bool { return !s.Archived && said(s, "ok: two") })

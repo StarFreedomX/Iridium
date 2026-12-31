@@ -12,7 +12,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -113,52 +112,26 @@ func TestPoolDraw(t *testing.T) {
 	}
 }
 
-// A channel nickname and an agent's own name share a namespace. Switching
-// back to the own name releases the nickname, including across case changes.
-func TestRename(t *testing.T) {
+func TestFixedName(t *testing.T) {
 	t.Parallel()
 	st, err := store.Open(filepath.Join(t.TempDir(), "names.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	names := namepool.New(st)
-	for _, id := range []string{"a", "b"} {
-		if _, err := st.Show("claude", id); err != nil {
-			t.Fatal(err)
+	pool := namepool.New(st)
+	if _, err := pool.AssignNew("a", "Mina", "", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"MINA", "Rin", ""} {
+		if err := st.SetAgentCalled("a", name); !errors.Is(err, namepool.ErrFixedName) {
+			t.Fatalf("changed to %q: %v", name, err)
 		}
 	}
-	if err := st.PutChannelMember(store.ChannelMember{Channel: "room", Member: ident.AgentOf(st.Node(), "a")}); err != nil {
+	if _, err := pool.AssignNew("b", "mina", "", true); !errors.Is(err, namepool.ErrNickTaken) {
 		t.Fatal(err)
 	}
-	if err := names.Rename("a", "Mina", false); err != nil {
+	if _, err := pool.AssignNew("b", "bad name", "", true); !errors.Is(err, namepool.ErrInvalidNick) {
 		t.Fatal(err)
-	}
-	if err := names.Rename("a", "MINA", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := names.RenameInChannel("room", "a", "MINA", "OtherName", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := names.Rename("b", "othername", false); !errors.Is(err, namepool.ErrNickTaken) || strings.Contains(err.Error(), "Suggestions:") {
-		t.Fatalf("person's conflict: %v", err)
-	}
-	if err := names.RenameInChannel("room", "a", "MINA", "MINA", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := names.Rename("b", "OtherName", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := names.RenameInChannel("room", "a", "MINA", "OTHERNAME", true); !errors.Is(err, namepool.ErrNickTaken) || !strings.Contains(err.Error(), "Suggestions:") {
-		t.Fatalf("agent's conflict: %v", err)
-	}
-	if err := names.Rename("a", "bad name", true); !errors.Is(err, namepool.ErrInvalidNick) {
-		t.Fatalf("invalid name: %v", err)
-	}
-	if err := names.Rename("a", "", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := names.Rename("b", "mina", false); err != nil {
-		t.Fatalf("cleared name: %v", err)
 	}
 }

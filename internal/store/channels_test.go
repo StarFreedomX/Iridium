@@ -135,8 +135,8 @@ func TestUpgradeActiveNames(t *testing.T) {
 	if err != nil || len(names) != 2 || names["recent"] != "rin" || names["archived"] != "Rin" {
 		t.Fatalf("names: %v, %v", names, err)
 	}
-	if ms, err := s.ChannelMembers("d"); err != nil || len(ms) != 1 || ms[0].Nick != "" {
-		t.Fatalf("older duplicate nickname: %+v, %v", ms, err)
+	if ms, err := s.ChannelMembers("d"); err != nil || len(ms) != 1 || ms[0].Nick != "KAI-2" {
+		t.Fatalf("nickname lost across channels: %+v, %v", ms, err)
 	}
 	ms, err := s.ChannelMembers("c")
 	if err != nil || len(ms) != 2 {

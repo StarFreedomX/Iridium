@@ -433,7 +433,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	start.Agent, start.Cwd = api.Agent(req.Login), req.Cwd
 	rm := s.far.Remote(req.App)
 	ctx = gate.NewContext(ctx, c.Identity)
-	open := sessions.Open{Login: req.Login, Channel: s.channelName(ch), ChannelID: ch, UsedColors: start.UsedColors, New: &start}
+	open := sessions.Open{Login: req.Login, Channel: s.channelName(ch), ChannelID: ch, UsedNicks: start.UsedNicks, UsedColors: start.UsedColors, New: &start}
 	id, err := rm.Open(ctx, open)
 	if err != nil {
 		return "", err

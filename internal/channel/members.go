@@ -37,12 +37,18 @@ func (s *Service) written(channel string) error {
 	return s.st.PutChannelMember(store.ChannelMember{Channel: channel, Member: Everyone, Triggers: PersonRow})
 }
 
-// given is the name GiveName gives session, kept, where it has none (tests alone).
-func (s *Service) given(session string) error {
-	if s.GiveName == nil || s.Name(session) != "" {
+// An existing session can join many channels, but receives its own name only once.
+func (s *Service) given(channel, session string) error {
+	if s.Name(session) != "" {
 		return nil
 	}
 	if _, far := s.far(session); far {
+		return nil
+	}
+	if s.GiveName == nil {
+		if s.NameOnJoin != nil {
+			return s.NameOnJoin(channel, session)
+		}
 		return nil
 	}
 	taken := func(name string) bool {
@@ -58,6 +64,53 @@ func (s *Service) given(session string) error {
 		return nil
 	}
 	return s.st.SetAgentCalled(session, name)
+}
+
+// The store reads local names and nicknames under its write lock. Peer
+// agents and people are resolved here using the same roster as mentions.
+func (s *Service) nickScope(channel, session, nick string) (store.NickScope, error) {
+	scope := store.NickScope{Own: s.Name(session)}
+	if nick == "" || nick == scope.Own {
+		return scope, nil
+	}
+	if s.PeopleNames != nil {
+		names, err := s.PeopleNames(channel)
+		if err != nil {
+			return scope, err
+		}
+		scope.Reserved = names
+	}
+	for _, id := range s.Agents(channel) {
+		if id != session {
+			if st, far := s.far(id); far && st != nil && st.AgentName != "" {
+				scope.Reserved = append(scope.Reserved, st.AgentName)
+			}
+		}
+	}
+	return scope, nil
+}
+
+// CheckNick checks an existing session's proposed nickname before a batch.
+// Join and SetNick repeat the check under the store's write lock.
+func (s *Service) CheckNick(channel, session, nick string) error {
+	scope, err := s.nickScope(channel, session, nick)
+	if err != nil {
+		return err
+	}
+	return s.st.CheckChannelNick(channel, session, namepool.ChannelNick(scope.Own, nick), scope)
+}
+
+func (s *Service) SetNick(channel, session, nick string) error {
+	if err := namepool.Validate(nick); err != nil {
+		return err
+	}
+	s.jmu.Lock()
+	defer s.jmu.Unlock()
+	scope, err := s.nickScope(channel, session, nick)
+	if err != nil {
+		return err
+	}
+	return s.st.SetChannelNick(channel, session, namepool.ChannelNick(scope.Own, nick), scope)
 }
 
 // Join puts session's agent in channel, its subscriptions on (none: only what names it): a
@@ -81,12 +134,16 @@ func (s *Service) Join(channel, session string, on []api.Trigger, nick string, f
 	if err := s.written(channel); err != nil {
 		return Member{}, err
 	}
-	if err := s.given(session); err != nil {
+	if err := s.given(channel, session); err != nil {
 		return Member{}, err
 	}
-	nick = namepool.ChannelNick(s.Name(session), nick)
+	scope, err := s.nickScope(channel, session, nick)
+	if err != nil {
+		return Member{}, err
+	}
+	nick = namepool.ChannelNick(scope.Own, nick)
 	row := store.ChannelMember{Channel: channel, Member: ident.AgentOf(s.st.Node(), session), Triggers: EncodeTriggers(on), Nick: nick}
-	err = s.st.JoinChannelMember(&row, fromArchive)
+	err = s.st.JoinChannelMember(&row, fromArchive, scope)
 	s.changed()
 	if err != nil {
 		return Member{}, err

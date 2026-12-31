@@ -1,11 +1,9 @@
-// Package namepool assigns and changes agent names and manages the node's pool.
+// Package namepool assigns permanent agent names and manages the node's pool.
 package namepool
 
 import (
 	_ "embed"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -19,6 +17,7 @@ import (
 const LowWater = 5
 
 var (
+	ErrFixedName     = fault.New(fault.BadRequest, "an agent's name is fixed at creation. Set nick with PATCH /v1/internal/channels/{id}/members/{member} (use self for your own nickname)")
 	ErrInvalidNick   = fault.New(fault.BadNick, "a name is letters, digits, _ and -, at most 32")
 	ErrNickTaken     = fault.New(fault.NickTaken, "name already in use")
 	ErrFarNick       = fault.New(fault.FarNick, "another Iridium runs this agent: its name is set there")
@@ -60,7 +59,6 @@ type Store interface {
 	ReadNamePool() (Snapshot, error)
 	WithNameTx(id string, f func(Tx) error) error
 	SetAgentCalled(id, name string) error
-	SetChannelNick(channel, id, nick string) error
 	AddCustomNames(names []string) (int, error)
 	RemoveCustomNames(names []string) (int, error)
 }
@@ -85,17 +83,6 @@ func (p Snapshot) names() []string {
 
 func (p Snapshot) freeNames() []string {
 	return slices.DeleteFunc(p.names(), func(name string) bool { return p.Active[gate.NameKey(name)] })
-}
-
-// Suggestions samples free names without reserving them.
-func (s *Service) Suggestions(limit int) ([]string, error) {
-	pool, err := s.store.ReadNamePool()
-	if err != nil {
-		return nil, err
-	}
-	free := pool.freeNames()
-	rand.Shuffle(len(free), func(i, j int) { free[i], free[j] = free[j], free[i] })
-	return free[:min(limit, len(free))], nil
 }
 
 type Draw struct {
@@ -140,9 +127,12 @@ func (s *Service) Preview(exclude []string) (string, error) {
 }
 
 // AssignNew draws only for a channel agent without a chosen name.
-func (s *Service) AssignNew(id, nick, preview string, forChannel bool) (Draw, error) {
+func (s *Service) AssignNew(id, nick, preview string, forChannel bool, skip ...string) (Draw, error) {
 	if nick != "" {
-		if err := s.Rename(id, nick, false); err != nil {
+		if err := Validate(nick); err != nil {
+			return Draw{}, err
+		}
+		if err := s.store.SetAgentCalled(id, nick); err != nil {
 			return Draw{}, err
 		}
 		return Draw{Name: nick}, nil
@@ -155,6 +145,9 @@ func (s *Service) AssignNew(id, nick, preview string, forChannel bool) (Draw, er
 		pool, err := tx.Snapshot()
 		if err != nil {
 			return err
+		}
+		for _, n := range skip {
+			pool.Active[gate.NameKey(n)] = true
 		}
 		free := pool.freeNames()
 		draw.Empty = len(free) == 0
@@ -179,34 +172,6 @@ func (s *Service) AssignNew(id, nick, preview string, forChannel bool) (Draw, er
 		return Draw{}, err
 	}
 	return draw, nil
-}
-
-// Rename changes the agent's own name at the node hosting it.
-func (s *Service) Rename(id, name string, byAgent bool) error {
-	if err := Validate(name); err != nil {
-		return err
-	}
-	err := s.store.SetAgentCalled(id, name)
-	return s.conflict(err, byAgent, "Choose another with ir api PATCH internal/self name=<name>.")
-}
-
-// RenameInChannel changes only this channel's nickname.
-func (s *Service) RenameInChannel(channel, id, own, nick string, byAgent bool) error {
-	if err := Validate(nick); err != nil {
-		return err
-	}
-	err := s.store.SetChannelNick(channel, id, ChannelNick(own, nick))
-	return s.conflict(err, byAgent, "Choose another nickname.")
-}
-
-func (s *Service) conflict(err error, byAgent bool, hint string) error {
-	if !byAgent || !errors.Is(err, ErrNickTaken) {
-		return err
-	}
-	if names, _ := s.Suggestions(6); len(names) > 0 {
-		hint += " Suggestions: " + strings.Join(names, ", ")
-	}
-	return fmt.Errorf("%w. %s", err, hint)
 }
 
 func (s *Service) List() (api.NamePool, error) {

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -329,15 +330,15 @@ func TestNicksOfSessions(t *testing.T) {
 	if err != nil || len(ms) != 3 {
 		t.Fatalf("members: %+v %v", ms, err)
 	}
-	// 0.2.113: the nicks are the agents' names, their table gone; two may have one name.
+	// 0.2.113: the nicks have become reserved names.
 	if n, err := s.NicksToNames(); err != nil || n != 4 {
 		t.Fatalf("names: %d %v", n, err)
 	}
-	if err := s.SetAgentCalled("z", "HELPER"); err != nil {
+	if err := s.SetAgentCalled("z", "HELPER"); !errors.Is(err, ErrNickTaken) {
 		t.Fatal(err)
 	}
 	names, err := s.AgentNames()
-	if err != nil || len(names) != 5 || names["b"] != "helper" || names["z"] != "HELPER" {
+	if err != nil || len(names) != 4 || names["b"] != "helper" || names["z"] != "" {
 		t.Fatalf("names: %v %v", names, err)
 	}
 	if old, err := s.OldNicks(); err != nil || len(old) != 0 {
