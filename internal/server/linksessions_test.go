@@ -340,8 +340,12 @@ func TestFarMemberCards(t *testing.T) {
 		t.Fatalf("its card at B: %+v", card.Profile)
 	}
 	loud, name, glyph := "loud", "Sora", "🌸"
-	b.want(200, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name, Persona: &loud, Avatar: &glyph}, nil)
-	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "loud" || p.Avatar != glyph || a.s.ch.Name(far) != "Sora" {
+	b.want(400, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name, Persona: &loud, Avatar: &glyph}, nil)
+	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "quiet" || p.Avatar != "🧁" {
+		t.Fatalf("partial profile edit: %+v", p)
+	}
+	b.want(200, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Persona: &loud, Avatar: &glyph}, nil)
+	if p := a.s.st.Profile(store.ChannelProfileKey(far)); p.Persona != "loud" || p.Avatar != glyph || a.s.ch.Name(far) != "sora-1" {
 		t.Fatalf("its card at A: %+v %q", p, a.s.ch.Name(far))
 	}
 	if p := b.s.st.Profile(store.ChannelProfileKey(far)); p != (store.Profile{}) {
@@ -922,18 +926,12 @@ func TestFarAgentCard(t *testing.T) {
 		}
 	}
 
-	// Its name: set at A, where it is; here at once.
+	// B owns the channel nickname. A keeps the original identity.
 	name := "Kaede"
-	b.want(200, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name}, nil)
-	if a.s.ch.Name(far) != "Kaede" || b.s.ch.Name(far) != "Kaede" || b.s.ch.ShownIn(ch, far) != "Kaede" {
+	b.want(400, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name}, nil)
+	b.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+member, api.MemberPatch{Nick: &name}, nil)
+	if a.s.ch.Name(far) != "helper" || b.s.ch.Name(far) != "helper" || b.s.ch.ShownIn(ch, far) != name {
 		t.Fatalf("name at A %q, here %q (%q in the channel)", a.s.ch.Name(far), b.s.ch.Name(far), b.s.ch.ShownIn(ch, far))
-	}
-	taken := "Other"
-	a.addPanel(taken)
-	b.want(409, "web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Name: &taken}, nil)
-	bad := "no spaces allowed"
-	if code := b.do("web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Name: &bad}, nil); code != 400 {
-		t.Fatalf("a name that is none: %d", code)
 	}
 	// The two hosting nodes supply distinct automatic colours to the same channel.
 	var initial api.Profile

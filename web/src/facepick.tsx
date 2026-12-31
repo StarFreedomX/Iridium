@@ -3,7 +3,7 @@
 // And a line of a card that is typed (Field: what it is called by, its intro).
 // Used by 编辑资料 (chat/channel/edit.tsx) and this panel's own profile (profile.tsx).
 import { ImagePlus, LoaderCircle, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "./i18n";
 import { errText, toast } from "./toast";
 import { cn, IconKey } from "./ui";
@@ -39,13 +39,11 @@ export const asDataURL = (f: Blob) =>
 
 /** label: what it is (头像); preview: how it looks now; set: the value given, as the daemon takes
  *  it (a data: URL, "" for none), saved at once. upload: a picture chosen goes there instead (a
- *  face: cropped first, as the face itself does). big: its line as a large page's (roleboard.tsx),
- *  its words larger. A picture or none (kumo, 2026-12-08: no emoji, no colour; one kept from
+ *  face: cropped first, as the face itself does). A picture or none (kumo, 2026-12-08: no emoji, no colour; one kept from
  *  before is drawn as it is). */
-export function FacePick({ label, preview, set, disabled, upload, big, fileRef }: { fileRef?: RefObject<HTMLInputElement|null>; label: string; preview: ReactNode; set: (v: string) => Promise<unknown>; disabled?: boolean; upload?: (f: File) => void; big?: boolean }) {
+export function FacePick({ label, preview, set, disabled, upload }: { label: string; preview: ReactNode; set: (v: string) => Promise<unknown>; disabled?: boolean; upload?: (f: File) => void }) {
   const [busy, setBusy] = useState(false);
-  const localFile = useRef<HTMLInputElement>(null);
-  const file = fileRef ?? localFile;
+  const file = useRef<HTMLInputElement>(null);
   const give = async (v: string) => {
     if (busy) return;
     setBusy(true);
@@ -59,8 +57,8 @@ export function FacePick({ label, preview, set, disabled, upload, big, fileRef }
   };
   const off = disabled || busy;
   return (
-    <div className={cn("flex items-center gap-2 py-1", big ? "min-h-12" : "min-h-10")}>
-      <span className={cn("min-w-0 flex-1 truncate", big ? "text-[15px]" : "text-sm")}>{label}</span>
+    <div className="flex min-h-10 items-center gap-2 py-1">
+      <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
       <span className="relative mr-1 grid shrink-0 place-items-center">
         {preview}
         {busy && (

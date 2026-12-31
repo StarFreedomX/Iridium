@@ -144,7 +144,7 @@ func TestMachineGrant(t *testing.T) {
 	b := startBox(t)
 	l, hub, box, root, other := b.l, b.hub, b.id, b.root, b.other
 	computer, grants := b.computer, b.grants
-	if err := l.s.namePool.Rename("s1", "pal", false); err != nil {
+	if err := l.s.st.SetAgentCalled("s1", "pal"); err != nil {
 		t.Fatal(err)
 	}
 	if c := computer(); c.Shell || !c.Grant || !slices.Equal(c.Roots, []string{root}) {

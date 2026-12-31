@@ -6,7 +6,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 - **Groups (Guilds)**: Logical workspaces that may bind a local folder or one available via Lite Bash, share one folder across multiple topic groups, or stay unbound; support one level of subgroups.
 - **Channels**: Independent threads hosting 0..N local or linked agents and people, with live work rows and optional channel scripts (`ir api help wake`).
 - **Agents & Harnesses**: Native drivers for Claude Code, Codex, pi, DeepSeek Harness (`dsh`), Antigravity (`agy`), and OpenCode (see `GET internal/agents` for what is available here).
-- **Templates and appearances**: Pick a harness and model. A template optionally supplies instructions, an appearance optionally supplies a picture. Choose the model, template and appearance from separate available nodes in the hand or the + menu. Neither card sets the agent name. Configure both libraries in Settings › Templates & Appearances.
+- **Templates and appearances**: Pick a harness and model. A template supplies instructions and an optional default picture. An appearance overrides that picture. Choose the model, template and appearance from separate available nodes in the hand or the + menu. Neither card sets the agent name. Configure both libraries in Settings › Templates & Appearances.
 - **Name pool**: Unnamed new agents draw a free name from the node's pool (`ir utils names`).
 
 ## 2. Access Model & Rosters (0.3.0)

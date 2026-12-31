@@ -38,11 +38,11 @@ import (
 // ---- faces ----
 
 // nodeFacePath is a face another Iridium names by a path of its own: a person's (gate.AvatarPrefix),
-// a channel's or an agent's, an app's login's, an appearance's, its own; nothing else of it is asked.
+// a channel's or an agent's, an app's login's, a library card's, its own; nothing else of it is asked.
 // An image of a pack one of its own has on (packs.go) is read as one.
 // One of an Iridium linked there, as it names it (nodes/{node}/avatar?src=: nodeAsk read through
 // it, A to B to C) too.
-var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/agents/[^/]+/avatar|/v1/internal/guilds/[0-9]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/appearances/[^/]+/avatar|/v1/internal/packs/[^/]+/[^/]+|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
+var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/agents/[^/]+/avatar|/v1/internal/guilds/[0-9]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/(?:appearances|templates)/[^/]+/avatar|/v1/internal/packs/[^/]+/[^/]+|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
 
 // nodeFaceURL is face src, a path at Iridium app, as an address here (GET internal/nodes/{app}/
 // avatar?src=…, nodeAvatarGet), src's version (v) its own; any other face (none, a data: URL, a
@@ -922,6 +922,17 @@ func (s *Server) nodeMember(w http.ResponseWriter, r *http.Request) bool {
 	if !ok || !strings.HasPrefix(rest, ident.AgentPrefix) {
 		return false
 	}
+	if r.Method == http.MethodPatch {
+		var p api.ProfilePatch
+		if !readJSON(w, r, &p) {
+			return true
+		}
+		if p.Name != nil {
+			s.error(w, r, errFixedAgentName)
+			return true
+		}
+		setJSON(r, p)
+	}
 	s.nodeSend(w, r, app, "/v1/internal/members/"+url.PathEscape(who), nodeJSON)
 	return true
 }
@@ -1278,14 +1289,12 @@ func answerNode(w http.ResponseWriter, err error) bool {
 
 // nodeCard holds the prompt and face to save from a session.
 type nodeCard struct {
-	name, label, persona, avatar string
-	img, large                   []byte
-	v                            string
-	faceInfo                     *api.FaceInfo
+	name, label, persona string
+	portrait             *sessions.Avatar
 }
 
 // cardFromNode reads the shared session as the caller's login on the peer.
-func (s *Server) cardFromNode(ctx context.Context, c caller, app, sid string) (nodeCard, error) {
+func (s *Server) cardFromNode(ctx context.Context, c caller, app, sid string, target api.FaceFrom) (nodeCard, error) {
 	var st api.SessionState
 	if err := s.nodeGet(ctx, c, app, "/v1/internal/sessions/"+url.PathEscape(sid), &st); err != nil {
 		return nodeCard{}, err
@@ -1297,23 +1306,26 @@ func (s *Server) cardFromNode(ctx context.Context, c caller, app, sid string) (n
 	if err := s.nodeGet(ctx, c, app, "/v1/internal/members/"+url.PathEscape(ident.AgentOf(app, sid)), &card); err != nil {
 		return nodeCard{}, err
 	}
-	out := nodeCard{label: card.Role, name: cmp.Or(card.Name, st.AgentName), persona: card.Persona, faceInfo: card.Face}
+	out := nodeCard{label: card.Role, name: cmp.Or(card.Name, st.AgentName), persona: card.Persona}
+	if card.Avatar == "" || !copyPortrait(target, card.Face) {
+		return out, nil
+	}
 	switch {
 	case strings.HasPrefix(card.Avatar, "/"):
 		// Its face, a path there: read by the link (nodeFace), both 128px and 512px when available.
 		if img, v, ok := s.nodeFace(ctx, app, card.Avatar); ok {
-			out.img, out.v = img, v
+			out.portrait = &sessions.Avatar{Image: img, Version: v}
 			if u, err := url.Parse(card.Avatar); err == nil {
 				q := u.Query()
 				q.Set("size", "large")
 				u.RawQuery = q.Encode()
 				if lg, _, ok := s.nodeFace(ctx, app, u.String()); ok {
-					out.large = lg
+					out.portrait.Large = lg
 				}
 			}
 		}
 	default:
-		out.avatar = card.Avatar
+		out.portrait = &sessions.Avatar{Glyph: card.Avatar}
 	}
 	return out, nil
 }

@@ -58,25 +58,42 @@ afterEach(() => {
   speakAs("", "");
 });
 
-test("AgentCard edits avatar and name inline and stays read-only for guests", async () => {
-  const cardData: Profile = { id: "home/agent:s1", kind: "agent", name: "Claude", agentName: "Haku", avatar: "/face.png", agent: "claude" };
-  vi.spyOn(api, "memberCard").mockResolvedValue(cardData as never);
-  const patch = vi.spyOn(api, "patchMemberCard").mockResolvedValue({ ...cardData, agentName: "Shiro" } as never);
-  const row = { session: "s1", member: "home/agent:s1", agent: "claude" as const, nick: "Haku", name: "Claude", status: "idle" as const, on: [], avatar: "/face.png" };
-
-  await draw(<AgentCard channel="ch1" a={row} may call={vi.fn()} record={vi.fn()} done={vi.fn()} />);
+test.each(["ch1", "east/ch1"])("AgentCard edits only the nickname in %s and clears it back to the fixed name", async (channel) => {
+  const member = channel.includes("/") ? "east/agent:s1" : "home/agent:s1";
+  const card: Profile = { id: member, kind: "agent", name: "Claude", agentName: "Haku", avatar: "/face.png", agent: "claude" };
+  vi.spyOn(api, "memberCard").mockResolvedValue(card as never);
+  const row = { session: "s1", member, agent: "claude" as const, agentName: "Haku", nick: "Haku", name: "Claude", status: "idle" as const, on: [], avatar: "/face.png" };
+  let nick = row.nick;
+  const roster = () => ({ channel, joined: true, apps: [], logins: [], members: [{ ...row, nick, shown: nick }] });
+  queryClient.setQueryData(["members", channel], roster());
+  vi.spyOn(api, "members").mockImplementation(async () => roster());
+  const patch = vi.spyOn(api, "patchMember").mockImplementation(async (_id, _who, p) => {
+    nick = p.nick || row.nick;
+    return roster();
+  });
+  const render = () => draw(<AgentCard channel={channel} a={row} may call={vi.fn()} record={vi.fn()} done={vi.fn()} />);
+  await render();
   expect(host.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeTruthy();
+  const rename = async (from: string, value: string) => {
+    await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("menu.rename")}"]`)!.click());
+    const input = host.querySelector<HTMLInputElement>(`input[aria-label="${t("profile.nickname")}"]`)!;
+    expect(input.value).toBe(from);
+    expect(input.placeholder).toBe("Haku");
+    await act(async () => setInput(input, value));
+    await act(async () => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(patch).toHaveBeenLastCalledWith(channel, member, { nick: value });
+  };
+  await rename("Haku", "Shiro");
+  await vi.waitFor(() => expect(host.textContent).toContain("Shiro"));
+  expect(host.textContent).toContain("Haku · Claude");
+  await rename("Shiro", "");
+  await vi.waitFor(() => expect(host.textContent).not.toContain("Shiro"));
+  expect(host.textContent).toContain("Haku");
+  expect(host.textContent).not.toContain("Haku · Claude");
 
-  await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("menu.rename")}"]`)!.click());
-  const input = host.querySelector<HTMLInputElement>(`input[aria-label="${t("profile.name")}"]`)!;
-  await act(async () => setInput(input, "Shiro"));
-  await act(async () => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-  expect(patch).toHaveBeenCalledWith("home/agent:s1", { name: "Shiro" }, "ch1");
-
-  // Guest user sees the agent card read-only.
   queryClient.setQueryData(["me"], guest);
-  vi.spyOn(api, "me").mockResolvedValue(guest as never);
-  await draw(<AgentCard channel="ch1" a={row} may call={vi.fn()} record={vi.fn()} done={vi.fn()} />);
+  vi.mocked(api.me).mockResolvedValue(guest as never);
+  await render();
   expect(host.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeNull();
   expect(host.querySelector(`button[aria-label="${t("menu.rename")}"]`)).toBeNull();
 });

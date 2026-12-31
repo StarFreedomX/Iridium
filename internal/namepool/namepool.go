@@ -1,11 +1,9 @@
-// Package namepool assigns and changes agent names and manages the node's pool.
+// Package namepool assigns node-wide agent names and manages the node's pool.
 package namepool
 
 import (
 	_ "embed"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -19,6 +17,7 @@ import (
 const LowWater = 5
 
 var (
+	ErrFixedName     = fault.New(fault.BadRequest, "an agent's name cannot be edited. Set nick with PATCH /v1/internal/channels/{id}/members/{member} (use self for your own nickname)")
 	ErrInvalidNick   = fault.New(fault.BadNick, "a name is letters, digits, _ and -, at most 32")
 	ErrNickTaken     = fault.New(fault.NickTaken, "name already in use")
 	ErrFarNick       = fault.New(fault.FarNick, "another Iridium runs this agent: its name is set there")
@@ -60,7 +59,6 @@ type Store interface {
 	ReadNamePool() (Snapshot, error)
 	WithNameTx(id string, f func(Tx) error) error
 	SetAgentCalled(id, name string) error
-	SetChannelNick(channel, id, nick string) error
 	AddCustomNames(names []string) (int, error)
 	RemoveCustomNames(names []string) (int, error)
 }
@@ -85,17 +83,6 @@ func (p Snapshot) names() []string {
 
 func (p Snapshot) freeNames() []string {
 	return slices.DeleteFunc(p.names(), func(name string) bool { return p.Active[gate.NameKey(name)] })
-}
-
-// Suggestions samples free names without reserving them.
-func (s *Service) Suggestions(limit int) ([]string, error) {
-	pool, err := s.store.ReadNamePool()
-	if err != nil {
-		return nil, err
-	}
-	free := pool.freeNames()
-	rand.Shuffle(len(free), func(i, j int) { free[i], free[j] = free[j], free[i] })
-	return free[:min(limit, len(free))], nil
 }
 
 type Draw struct {
@@ -128,21 +115,43 @@ func (s *Service) Preview(exclude []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	skip := make(map[string]bool, len(exclude))
-	for _, name := range exclude {
-		skip[gate.NameKey(name)] = true
+	return pool.Draw("", exclude...).Name, nil
+}
+
+// Draw picks from this snapshot without reserving a name. The caller
+// performing an assignment commits the choice in the same transaction.
+func (p Snapshot) Draw(preview string, exclude ...string) Draw {
+	free := p.freeNames()
+	if len(exclude) != 0 {
+		skip := make(map[string]bool, len(exclude))
+		for _, name := range exclude {
+			skip[gate.NameKey(name)] = true
+		}
+		free = slices.DeleteFunc(free, func(name string) bool { return skip[gate.NameKey(name)] })
 	}
-	free := slices.DeleteFunc(pool.freeNames(), func(name string) bool { return skip[gate.NameKey(name)] })
-	if len(free) == 0 {
-		return "", nil
+	draw := Draw{Auto: true, Empty: len(free) == 0, Remaining: max(0, len(free)-1)}
+	draw.Low = draw.Remaining <= LowWater
+	if draw.Empty {
+		return draw
 	}
-	return free[rand.IntN(len(free))], nil
+	if preview != "" {
+		key := gate.NameKey(preview)
+		if i := slices.IndexFunc(free, func(n string) bool { return gate.NameKey(n) == key }); i >= 0 {
+			draw.Name = free[i]
+			return draw
+		}
+	}
+	draw.Name = free[rand.IntN(len(free))]
+	return draw
 }
 
 // AssignNew draws only for a channel agent without a chosen name.
-func (s *Service) AssignNew(id, nick, preview string, forChannel bool) (Draw, error) {
+func (s *Service) AssignNew(id, nick, preview string, forChannel bool, skip ...string) (Draw, error) {
 	if nick != "" {
-		if err := s.Rename(id, nick, false); err != nil {
+		if err := Validate(nick); err != nil {
+			return Draw{}, err
+		}
+		if err := s.store.SetAgentCalled(id, nick); err != nil {
 			return Draw{}, err
 		}
 		return Draw{Name: nick}, nil
@@ -150,28 +159,15 @@ func (s *Service) AssignNew(id, nick, preview string, forChannel bool) (Draw, er
 	if !forChannel {
 		return Draw{}, nil
 	}
-	draw := Draw{Auto: true}
+	var draw Draw
 	err := s.store.WithNameTx(id, func(tx Tx) error {
 		pool, err := tx.Snapshot()
 		if err != nil {
 			return err
 		}
-		free := pool.freeNames()
-		draw.Empty = len(free) == 0
-		draw.Remaining = max(0, len(free)-1)
-		draw.Low = draw.Remaining <= LowWater
+		draw = pool.Draw(preview, skip...)
 		if draw.Empty {
 			return nil
-		}
-		// Claim only a name still in the free pool, with its stored spelling.
-		if preview != "" {
-			key := gate.NameKey(preview)
-			if i := slices.IndexFunc(free, func(n string) bool { return gate.NameKey(n) == key }); i >= 0 {
-				draw.Name = free[i]
-			}
-		}
-		if draw.Name == "" {
-			draw.Name = free[rand.IntN(len(free))]
 		}
 		return tx.Claim(draw.Name)
 	})
@@ -179,34 +175,6 @@ func (s *Service) AssignNew(id, nick, preview string, forChannel bool) (Draw, er
 		return Draw{}, err
 	}
 	return draw, nil
-}
-
-// Rename changes the agent's own name at the node hosting it.
-func (s *Service) Rename(id, name string, byAgent bool) error {
-	if err := Validate(name); err != nil {
-		return err
-	}
-	err := s.store.SetAgentCalled(id, name)
-	return s.conflict(err, byAgent, "Choose another with ir api PATCH internal/self name=<name>.")
-}
-
-// RenameInChannel changes only this channel's nickname.
-func (s *Service) RenameInChannel(channel, id, own, nick string, byAgent bool) error {
-	if err := Validate(nick); err != nil {
-		return err
-	}
-	err := s.store.SetChannelNick(channel, id, ChannelNick(own, nick))
-	return s.conflict(err, byAgent, "Choose another nickname.")
-}
-
-func (s *Service) conflict(err error, byAgent bool, hint string) error {
-	if !byAgent || !errors.Is(err, ErrNickTaken) {
-		return err
-	}
-	if names, _ := s.Suggestions(6); len(names) > 0 {
-		hint += " Suggestions: " + strings.Join(names, ", ")
-	}
-	return fmt.Errorf("%w. %s", err, hint)
 }
 
 func (s *Service) List() (api.NamePool, error) {

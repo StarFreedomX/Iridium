@@ -6,7 +6,7 @@ import { expect, test, vi, onTestFinished } from "vitest";
 import { api, queryClient as qc } from "../src/api/client";
 import { t } from "../src/i18n";
 import { choicesQ } from "../src/chat/choices";
-import { Hand, inviteOnly, membersOf, type Card } from "../src/chat/channel/hand";
+import { Hand, deckOf, inviteOnly, membersOf, type Card } from "../src/chat/channel/hand";
 import { dropPicks, takePicks, undeal } from "../src/chat/channel/picks";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -103,10 +103,12 @@ test("copies of a model keep independent edits when the peer has no preview endp
   rename(0, "Mina");
   act(() => el("[data-agent-pick]").click());
   act(() => el('[data-card-option="t"][data-source="prompt"]').click());
-  act(() => el('[data-card-option="a"][data-source="looks"]').click());
+  act(() => el('[data-craft-tab="appearance"]').click());
+  swipe(el('[data-card-option="a"][data-source="looks"]'), 0, -80);
   expect(el("[data-placed-card]").textContent).toContain("Remote review");
   expect(el("[data-placed-card] img").getAttribute("src")).toBe("/remote.png");
   expect(el('[data-card-option="a"][data-source=""]').getAttribute("aria-pressed")).toBe("false");
+  act(() => el("[data-craft-back]").click());
   swipe(el("[data-card-pick]"), 0, -80);
   swipe(el("[data-agent-pick]"), 200, 0);
   act(() => el("[data-card-pick]").click());
@@ -227,4 +229,23 @@ test("the first successful invitation wakes on the creator's words after a refus
     invite.mockRestore();
     qc.clear();
   }
+});
+
+test("the deck compresses before it scrolls and leaves room for the focused card", () => {
+  const width = 164;
+  const area = 860;
+  const pair = deckOf(2, area, width, false);
+  const group = deckOf(6, area, width, false);
+  const crowded = deckOf(16, area, width, false);
+  expect(pair.step).toBeLessThan(width);
+  expect(group.step).toBeLessThan(pair.step);
+  expect(group.overflow).toBe(false);
+  expect(crowded.step).toBeLessThan(group.step);
+  expect(crowded.overflow).toBe(true);
+  expect(deckOf(24, area, width, false).step).toBe(crowded.step);
+
+  const opened = deckOf(6, area, width, false, 2);
+  expect(opened.slotX(1)).toBeLessThan(group.slotX(1));
+  expect(opened.slotX(3)).toBeGreaterThan(group.slotX(3));
+  expect(opened.slotX(3) - opened.slotX(2)).toBeGreaterThanOrEqual(width);
 });

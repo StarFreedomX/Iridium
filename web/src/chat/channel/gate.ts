@@ -97,6 +97,16 @@ export function patchChannelMember(qc: QueryClient, channel: string, member: str
   );
 }
 
+/** Remote rosters also carry Satori identities. Refresh that merged view after saving. */
+export async function saveNickname(qc: QueryClient, channel: string, member: string, nick: string) {
+  const ms = await api.patchMember(channel, member, { nick });
+  const queryKey = ["members", channel];
+  await qc.cancelQueries({ queryKey });
+  if (isFar(channel)) {
+    await qc.fetchQuery({ queryKey, queryFn: () => api.members(channel), staleTime: 0, structuralSharing: false });
+  } else qc.setQueryData(queryKey, applyPendingMembers(channel, ms));
+}
+
 /** A member's card as the daemon has it (GET members/{who}), the one query of it for whoever
  *  reads it or asks it ahead: who, its ID (an agent's "<node>/agent:<session>", a person's
  *  "<node>/<login>", a bot's); a bound pair's either login, the one here (who.ts oneID). None for a

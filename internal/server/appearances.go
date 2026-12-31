@@ -6,7 +6,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
-	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -20,12 +19,6 @@ func (s *Server) appearanceBy(id string) (api.Appearance, error) {
 	return a, err
 }
 
-func appearanceURL(a *api.Appearance, faces knownFaces) {
-	if _, v, ok := faceIn(faces, store.AppearanceProfileKey(a.ID), ""); ok {
-		a.Avatar = "/v1/internal/appearances/" + a.ID + "/avatar?v=" + v
-	}
-}
-
 func (s *Server) appearancesGet(w http.ResponseWriter, r *http.Request) {
 	if s.nodeAsk(w, r, "/v1/internal/appearances") {
 		return
@@ -36,27 +29,11 @@ func (s *Server) appearancesGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	faces := s.knownFaces()
-	// A card copied to another node needs the glyph itself, not its rendered SVG.
 	glyph := r.URL.Query().Has("glyph")
-	for i := range out {
-		if glyph {
-			if g := faces.profile(store.AppearanceProfileKey(out[i].ID)).Avatar; g != "" {
-				out[i].Avatar = g
-				continue
-			}
-		}
-		appearanceURL(&out[i], faces)
+	for i, a := range out {
+		out[i].Avatar = cardAvatarURL(faces, store.AppearanceProfileKey(a.ID), "appearances/"+a.ID, glyph)
 	}
 	reply(w, 200, out)
-}
-
-func (s *Server) appearanceFace(w http.ResponseWriter, r *http.Request) {
-	img, v, ok := s.faceSize(store.AppearanceProfileKey(r.PathValue("id")), "", r.URL.Query().Get("size") == "large")
-	if !ok {
-		refuse(w, fault.NotFound, "no avatar")
-		return
-	}
-	serveFace(w, r, img, v)
 }
 
 func (s *Server) appearancePost(w http.ResponseWriter, r *http.Request) {
@@ -76,18 +53,18 @@ func (s *Server) appearancePost(w http.ResponseWriter, r *http.Request) {
 	}
 	var src *sessions.Avatar
 	if req.Session != "" {
-		card, err := s.savedCard(r, req.Session, true)
+		card, err := s.savedCard(r, req.Session, api.FaceFromAppearance)
 		if err != nil {
 			s.error(w, r, err)
 			return
 		}
 		a.Name = cmp.Or(a.Name, card.name)
-		if card.faceInfo == nil || (card.faceInfo.From != api.FaceFromOwn && card.faceInfo.From != api.FaceFromAppearance) || (len(card.img) == 0 && card.avatar == "") {
+		src = card.portrait
+		if src == nil {
 			refuse(w, fault.BadRequest, "custom avatar required")
 			return
 		}
 
-		src = &sessions.Avatar{Image: card.img, Large: card.large, Glyph: card.avatar, Version: card.v}
 	}
 	if src == nil && req.Avatar == "" {
 		refuse(w, fault.BadRequest, "avatar required")
@@ -123,34 +100,13 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request, a api.Ap
 		s.error(w, r, err)
 		return
 	}
-	if avatar != nil {
-		face, err := s.faceMade(callerOf(r), *avatar, place.Place{}, true)
-		if err != nil {
-			s.error(w, r, err)
-			return
-		}
-		src = &face
-	}
-	if err := s.st.PutAppearance(a); err != nil {
+	key := store.AppearanceProfileKey(a.ID)
+	if err := s.saveCard(r, key, avatar, src, func() error { return s.st.PutAppearance(a) }); err != nil {
 		s.error(w, r, err)
 		return
 	}
-	if src != nil {
-		key := store.AppearanceProfileKey(a.ID)
-		var p store.Profile
-		if err := s.putFace(key, &p, *src); err != nil {
-			s.error(w, r, err)
-			return
-		}
-		if err := s.st.SetProfile(key, p); err != nil {
-			s.error(w, r, err)
-			return
-		}
-		s.cardsChanged(true)
-		s.refreshAppearance(a.ID)
-	}
 	s.hub.Set("appearances", s.appearancesSeq.Add(1))
-	appearanceURL(&a, s.knownFaces())
+	a.Avatar = cardAvatarURL(s.knownFaces(), key, "appearances/"+a.ID, false)
 	reply(w, 200, a)
 }
 
@@ -160,15 +116,12 @@ func (s *Server) appearanceDelete(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	ids := s.appearanceSessions(a.ID)
+	ids := s.cardSessions(store.AppearanceProfileKey(a.ID))
 	if err = s.st.DeleteAppearance(a.ID); err != nil {
 		s.error(w, r, err)
 		return
 	}
 	s.hub.Set("appearances", s.appearancesSeq.Add(1))
-	s.cardsChanged(true)
-	if len(ids) > 0 {
-		s.m.Refresh(ids)
-	}
+	s.refreshCardFaces(ids)
 	reply(w, 200, map[string]bool{"ok": true})
 }

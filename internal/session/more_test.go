@@ -482,7 +482,7 @@ func TestSendArchived(t *testing.T) {
 	if got, queued, err := r.m.SendAs(bg, id, next, "two", FromTag("网页"), false); err != nil || got != next || queued {
 		t.Fatalf("fresh input: %q, queued %v, %v", got, queued, err)
 	}
-	if names, err := r.store.AgentNames(); err != nil || names[id] != "" || names[other] != "rin" {
+	if names, err := r.store.AgentNames(); err != nil || names[id] == "" || strings.EqualFold(names[id], "Rin") || names[other] != "rin" {
 		t.Fatalf("names on send: %v, %v", names, err)
 	}
 	r.waitState(id, "resumed", func(s *api.SessionState) bool { return !s.Archived && said(s, "ok: two") })

@@ -304,6 +304,7 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 	for _, m := range ms {
 		am := api.ChannelMember{Member: m.Member, Session: m.Session, Nick: m.Called(), Seen: m.Seen}
 		if m.Agent() {
+			am.AgentName = m.Name
 			am.Color = s.agentColor(m.Session, nil)
 			am.On, am.Approvers, am.Shown = m.On(), m.Approvers(), m.Shown()
 			if st, ok := s.knownState(m.Session); ok {
@@ -500,6 +501,26 @@ func (s *Server) membersGet(w http.ResponseWriter, r *http.Request) {
 
 // memberFault answers with a membership's error.
 
+// The entry node may have expanded both card pictures after checking the
+// original invitation. Apply the same limits as a linked hand with text.
+func readMember(w http.ResponseWriter, r *http.Request, linked bool, req *api.NewMember) bool {
+	if !linked {
+		return readJSON(w, r, req)
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxCardBody))
+	if err == nil {
+		if !decodeJSON(w, bytes.NewReader(body), req) {
+			return false
+		}
+		if len(body)-satori.PortraitBytes(req.Avatar, req.TemplateAvatar) <= satori.MaxBody {
+			return true
+		}
+		err = &http.MaxBytesError{Limit: satori.MaxBody}
+	}
+	refuse(w, fault.BadRequest, "bad request body: "+err.Error())
+	return false
+}
+
 // memberAdd puts an agent in the channel: a session there is (Session), or a new one started
 // for it. Whoever may use that session, or start that agent there, may add it: a person of the
 // channel, an agent that is a member of it, or one that joins any it sees (joinsAny): itself,
@@ -519,7 +540,8 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req api.NewMember
-	if !readJSON(w, r, &req) {
+	linked := s.isLinkCaller(c)
+	if !readMember(w, r, linked, &req) {
 		return
 	}
 	namedNode := req.Session != "" && (req.Node != "" || strings.Contains(req.Session, "/"))
@@ -532,7 +554,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	// puts itself in, as an agent here does (joinsItself).
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	if s.isLinkCaller(c) && namedNode {
+	if linked && namedNode {
 		if err := s.linkNamedSession(ctx, c, ch, &req); err != nil {
 			s.error(w, r, err)
 			return
@@ -636,6 +658,9 @@ func (s *Server) validateHand(ch string, cards []api.NewMember) error {
 		}
 		used[color] = true
 	}
+	if err := s.validateHandNames(ch, cards); err != nil {
+		return err
+	}
 	for i := range cards {
 		if cards[i].Color == "" {
 			cards[i].HandColors = used
@@ -713,7 +738,7 @@ func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *
 		}
 	} else {
 		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Computer: st.Computer, Model: req.Model, Mode: req.Mode,
-			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar,
+			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, TemplateAvatar: req.TemplateAvatar, Nick: req.Nick, Persona: req.Persona, Avatar: req.Avatar,
 			Color: req.Color, PreviewNick: req.PreviewNick, PreviewColor: req.PreviewColor, ForChannel: true}
 		switch {
 		case req.Cwd != "":
@@ -727,6 +752,16 @@ func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *
 		}
 		ns.JoinTo = ch
 		defer s.agentColors.Lock(ch)()
+		ns.UsedNicks = s.channelNicks(ch)
+		if req.Nick != "" {
+			for _, nick := range ns.UsedNicks {
+				if strings.EqualFold(nick, req.Nick) {
+					return "", fmt.Errorf("%q: %w", req.Nick, namepool.ErrNickTaken)
+				}
+			}
+		} else {
+			ns.UsedNicks = append(ns.UsedNicks, req.HandNames...)
+		}
 		ns.UsedColors = s.usedChannelAgentColors(ch)
 		maps.Copy(ns.UsedColors, req.HandColors)
 		if ns.Color != "" {
@@ -1608,28 +1643,29 @@ func (s *Server) agentModelFacePut(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// appearanceSessions lists active agent sessions currently following appearanceID's avatar.
-func (s *Server) appearanceSessions(appearanceID string) []string {
-	if s.m == nil || appearanceID == "" {
+// Editing or deleting a card refreshes every live follower, including linked sessions.
+func (s *Server) cardSessions(key string) []string {
+	if s.m == nil {
 		return nil
 	}
 	rows, err := s.m.AgentRows(context.Background())
-	if err != nil || len(rows) == 0 {
+	if err != nil {
 		return nil
 	}
-	appearances := s.knownFaces().Appearances
+	faces := s.knownFaces()
 	var ids []string
 	for _, row := range rows {
-		if appearances[store.ChannelProfileKey(row.ID)] == appearanceID {
+		session := store.ChannelProfileKey(row.ID)
+		if store.AppearanceProfileKey(faces.Appearances[session]) == key || store.TemplateProfileKey(faces.Templates[session]) == key {
 			ids = append(ids, row.ID)
 		}
 	}
 	return ids
 }
 
-// refreshAppearance refreshes sessions following appearanceID so linked peers receive updated face versions.
-func (s *Server) refreshAppearance(appearanceID string) {
-	if ids := s.appearanceSessions(appearanceID); len(ids) > 0 {
+func (s *Server) refreshCardFaces(ids []string) {
+	s.cardsChanged(true)
+	if len(ids) > 0 {
 		s.m.Refresh(ids)
 	}
 }
@@ -2071,13 +2107,9 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Its name in this channel: any member of the channel may change it, and an agent is not
-	// told of its own change again.
-	// A person or an app that renames it must have the right to use that session, not merely be
-	// one of this channel's people.
-	if p.Nick != nil && c.session != "" {
-		defer s.toldNow(c.session, member, "nick")
-	} else if p.Nick != nil {
+	// Changing a nickname does not acknowledge an automatic name change.
+	// People and apps must be able to use the session.
+	if p.Nick != nil && c.session == "" {
 		if id, ok := s.sessionOf(member); ok {
 			if _, err := s.usesAgent(c, ch, id); err != nil {
 				s.error(w, r, err)
@@ -2121,7 +2153,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 			s.error(w, r, namepool.ErrInvalidNick)
 			return
 		}
-		if err := s.namePool.RenameInChannel(ch, was.Session, was.Name, *p.Nick, c.byAgent()); err != nil {
+		if err := s.ch.SetNick(ch, was.Session, *p.Nick); err != nil {
 			s.error(w, r, err)
 			return
 		}
@@ -2201,7 +2233,7 @@ func avatarIn(src faceSrc, ch string, st *api.SessionState) (image []byte, versi
 	if st == nil || st.Channel {
 		return faceIn(src, store.ChannelProfileKey(ch), "")
 	}
-	img, v, _, _, _, ok := agentFaceIn(src, ch, st)
+	img, v, _, _, ok := agentFaceIn(src, ch, st)
 	return img, v, ok
 }
 

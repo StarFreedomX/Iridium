@@ -16,7 +16,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -378,13 +377,8 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 			return err
 		}
 	}
-	if p.Name != nil && *p.Name != s.ch.Name(id) {
-		if err := s.namePool.Rename(id, *p.Name, p.ByAgent); err != nil {
-			if errors.Is(err, namepool.ErrInvalidNick) {
-				return fmt.Errorf("%w: %w", session.ErrBadRequest, err)
-			}
-			return err
-		}
+	if p.Name != nil {
+		return errFixedAgentName
 	}
 	if p.Persona != nil || p.Avatar != nil || p.Template != nil || p.Appearance != nil {
 		if _, err := l.Manager.State(id); err != nil {
@@ -393,7 +387,7 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 		key := store.ChannelProfileKey(id)
 		prof := s.st.Profile(key)
 		if p.Template != nil {
-			prof.Role, prof.Persona = tpl.Name, tpl.Persona
+			prof.Role, prof.Persona, prof.FaceTemplate = tpl.Name, tpl.Persona, tpl.ID
 		}
 		if p.Appearance != nil {
 			prof.FaceAppearance = *p.Appearance
@@ -412,6 +406,11 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 		}
 		if err := s.st.SetProfile(key, prof); err != nil {
 			return err
+		}
+		if p.Template != nil {
+			if err := s.st.DropProfile(store.SessionTemplateProfileKey(id)); err != nil {
+				return err
+			}
 		}
 		s.cardsChanged(p.Avatar != nil || p.Template != nil || p.Appearance != nil)
 	}
@@ -436,13 +435,13 @@ func (l localSessions) Card(_ context.Context, id string) (sessions.AgentCard, e
 	p := s.st.Profile(key)
 	faces := s.knownFaces()
 	_, ownV, _ := faceIn(faces, key, "")
-	_, _, from, appearanceID, faceGlyph, _ := agentFaceIn(faces, id, st)
+	_, _, from, faceGlyph, _ := agentFaceIn(faces, id, st)
 	return sessions.AgentCard{
 		Role:      p.Role,
 		Persona:   p.Persona,
 		Glyph:     p.Avatar,
 		Face:      ownV,
-		FaceInfo:  &api.FaceInfo{From: from, Appearance: appearanceID, Model: resolvedModelID(st)},
+		FaceInfo:  &api.FaceInfo{From: from, Appearance: p.FaceAppearance, Template: p.FaceTemplate, Model: resolvedModelID(st)},
 		FaceGlyph: faceGlyph,
 	}, nil
 }

@@ -106,15 +106,13 @@ type Sessions interface {
 	Watch(f func(session.Notice))
 }
 
-// AgentPatch updates an agent's name, role, persona or avatar where it runs.
+// AgentPatch changes an agent's profile where it runs. A name change is rejected.
 type AgentPatch struct {
 	Color      *api.Color         `json:"color,omitempty"`
 	UsedColors map[api.Color]bool `json:"usedColors,omitempty"`
-	// ByAgent requests name suggestions from the node resolving a conflict.
-	ByAgent    bool    `json:"byAgent,omitempty"`
-	Template   *string `json:"template,omitempty"`
-	Appearance *string `json:"appearance,omitempty"`
-	Name       *string `json:"name,omitempty"`
+	Template   *string            `json:"template,omitempty"`
+	Appearance *string            `json:"appearance,omitempty"`
+	Name       *string            `json:"name,omitempty"`
 	// Persona: its persona, as kept (trimmed, at most api.PersonaMax); Avatar: its face.
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *Avatar `json:"avatar,omitempty"`
@@ -132,8 +130,8 @@ type Avatar struct {
 
 // AgentCard is a session's agent's card where it runs (Card): its persona; its own face, a glyph
 // (Glyph) or an image, its version (Face: a glyph's too; "" none of its own); FaceInfo: which layer
-// supplies the displayed face (nil on older peers); FaceGlyph: the appearance's glyph when
-// FaceInfo.From is "appearance" and the appearance uses a glyph.
+// supplies the displayed face (nil on older peers); FaceGlyph: the glyph of the visible
+// picture when supplied by a profile or a library card.
 type AgentCard struct {
 	Role      string        `json:"role,omitempty"`
 	Persona   string        `json:"persona,omitempty"`

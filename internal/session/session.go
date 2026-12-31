@@ -712,6 +712,9 @@ func (m *Manager) create(ctx context.Context, req api.NewSession, from, name str
 		if undo != nil {
 			undo()
 		}
+		if err := m.o.Store.ReleaseUnpublishedName(mt.ID); err != nil {
+			h.logf("releasing failed start's name: %v", err)
+		}
 		if err := h.hide(0); err != nil {
 			h.logf("releasing failed start: %v", err)
 		}

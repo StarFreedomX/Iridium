@@ -720,6 +720,7 @@ type NewSession struct {
 	TemplateNode   string `json:"templateNode,omitempty"`
 	Appearance     string `json:"appearance,omitempty"`
 	AppearanceNode string `json:"appearanceNode,omitempty"`
+	TemplateAvatar string `json:"templateAvatar,omitempty"` // Snapshot for a template on another node.
 	RoleLabel      string `json:"roleLabel,omitempty"`
 	Nick           string `json:"nick,omitempty"`
 	Persona        string `json:"persona,omitempty"`
@@ -732,7 +733,8 @@ type NewSession struct {
 	// JoinTo: the channel it is started for and joins once it is there (not of the JSON; set by
 	// the server): it is listed as in it from the first, not as a session of its own for the
 	// moment between.
-	JoinTo string `json:"-"`
+	JoinTo    string   `json:"-"`
+	UsedNicks []string `json:"-"` // Channel nicknames to skip in this draw.
 	// UsedColors: channel colours to avoid when drawing on the hosting node.
 	UsedColors map[Color]bool `json:"-"`
 	// ColorScope: channel key for per-channel auto-colour stepping (JoinTo locally, "<peer>/<channel>" over Link).

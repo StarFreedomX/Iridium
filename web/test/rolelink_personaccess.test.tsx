@@ -104,7 +104,7 @@ test("a newly saved template opened before the list arrives fills its editor", a
     queryClient.setQueryData(key, [entry]);
   });
   await vi.waitFor(() => expect(host.querySelector("textarea")?.value).toBe(entry.persona));
-  expect(host.querySelector("input")?.value).toBe(entry.name);
+  expect(host.querySelector<HTMLInputElement>("label input")?.value).toBe(entry.name);
 });
 
 test("editing a migrated appearance leaves its namesake template alone", async () => {

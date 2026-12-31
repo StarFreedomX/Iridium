@@ -6,20 +6,21 @@ import "encoding/json"
 // app's login "<app>/<login>", or all of an app's "<app>/*". An agent's: Session, the session
 // it is; Agent, its harness; Name, what it runs as now ("Claude Opus 5.5 High"), for people; Model,
 // the model's own id (claude-opus-5-5, mistral/deepseek-v4-1-flash-1017), Effort, its thinking
-// level, for agents; Nick, its name in this channel (Satori's guild.member.nick: its own name
-// unless it chose another here; "" while it has none); Status, its lamp; Cwd, Machine, where it runs. On: an
+// level, for agents. AgentName is read-only on its node. Nick is what calls it in this channel
+// (the nickname or AgentName). Status, its lamp; Cwd, Machine, where it runs. On: an
 // agent's subscriptions (Trigger), what wakes it beside what names it. What an agent writes in a turn
 // a channel called is said in that channel. Seen: the number of the last message the agent was
 // given.
 type ChannelMember struct {
-	Color   Color  `json:"color,omitempty"`
-	Member  string `json:"member"`
-	Session string `json:"session,omitempty"`
-	Agent   Agent  `json:"agent,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Effort  string `json:"effort,omitempty"`
-	Nick    string `json:"nick,omitempty"`
+	Color     Color  `json:"color,omitempty"`
+	Member    string `json:"member"`
+	Session   string `json:"session,omitempty"`
+	Agent     Agent  `json:"agent,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	AgentName string `json:"agentName,omitempty"`
+	Nick      string `json:"nick,omitempty"`
 	// Shown: an agent's, what it is shown as: Nick, else its model's name, else its kind's
 	// (docs/channels.md "称呼").
 	Shown string    `json:"shown,omitempty"`
@@ -105,8 +106,8 @@ type ChannelLogin struct {
 // folder; at this node, in its scratch folder, ~/Iridium, when the channel's folder is at a
 // computer), listed there as any session. Node: the Iridium that runs it, by name or ID (GET
 // internal/nodes; "" this one): another, linked here, runs its Agent (one it offers) there, its
-// session made there (docs/link.md "会话接口"). Nick: what it is called by (empty for its own
-// name); On: what wakes it beside what names it (none: nothing).
+// session made there (docs/link.md "会话接口"). Nick sets a new agent's initial name
+// or an existing session’s nickname here. On: what wakes it beside what names it (none: nothing).
 type NewMember struct {
 	Session string    `json:"session,omitempty"`
 	Agent   Agent     `json:"agent,omitempty"`
@@ -127,8 +128,9 @@ type NewMember struct {
 	FromArchive bool  `json:"-"`
 	Color       Color `json:"color,omitempty"`
 	// Unreserved hand previews. The host checks availability at creation.
-	PreviewNick  string `json:"previewNick,omitempty"`
-	PreviewColor Color  `json:"previewColor,omitempty"`
+	PreviewNick  string   `json:"previewNick,omitempty"`
+	PreviewColor Color    `json:"previewColor,omitempty"`
+	HandNames    []string `json:"-"` // Explicit names on other cards in the hand.
 	// Colours selected on other cards in the same hand, for automatic assignment.
 	HandColors map[Color]bool `json:"-"`
 	// Card sources are relative to the accepting node. Empty means its own library.
@@ -136,6 +138,7 @@ type NewMember struct {
 	TemplateNode   string `json:"templateNode,omitempty"`
 	Appearance     string `json:"appearance,omitempty"`
 	AppearanceNode string `json:"appearanceNode,omitempty"`
+	TemplateAvatar string `json:"templateAvatar,omitempty"` // Snapshot for a template on another node.
 	RoleLabel      string `json:"roleLabel,omitempty"`
 	Persona        string `json:"persona,omitempty"`
 	Avatar         string `json:"avatar,omitempty"`

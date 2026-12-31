@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -340,6 +341,26 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 	m.SetAnnotate(s.files.AnnotateBlocks) // a page of messages and a state's tail name files
 	s.ch = channel.New(s.st, s.ss, logf)
 	s.ch.ParseID = s.parseID
+	s.ch.NameOnJoin = func(ch, id string) error {
+		if _, starting := s.joining.Load(id); starting {
+			return nil
+		}
+		return s.assignNewAgentName(id, api.NewSession{ForChannel: true, UsedNicks: s.channelNicks(ch)})
+	}
+	s.ch.PeopleNames = func(channel string) ([]string, error) {
+		_, people, bots, err := s.peopleOf(channel)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, 0, len(people)+len(bots))
+		for _, p := range people {
+			names = append(names, p.Name)
+		}
+		for _, b := range bots {
+			names = append(names, b.Name)
+		}
+		return names, nil
+	}
 	s.ch.OnePerson = func(id string) string { return s.oneID(s.needMemberNorm(id)) }
 	// One another Iridium runs: its name is that one's, as its last state said it (docs/link.md).
 	s.ch.Far = s.far.FarLast
@@ -801,7 +822,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		by = st.Session.ID
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
-		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick),
+		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, TemplateAvatar: req.TemplateAvatar, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick),
 		Color: req.Color, PreviewNick: req.PreviewNick, PreviewColor: req.PreviewColor, On: setup.On}
 	cards := append([]api.NewMember{first}, setup.Agents...)
 	if err := s.validateHand("", cards); err != nil {
@@ -1479,7 +1500,11 @@ func (s *Server) error(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	return decodeJSON(w, http.MaxBytesReader(w, r.Body, 1<<20), v)
+}
+
+func decodeJSON(w http.ResponseWriter, body io.Reader, v any) bool {
+	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		refuse(w, fault.BadRequest, "bad request body: "+err.Error())

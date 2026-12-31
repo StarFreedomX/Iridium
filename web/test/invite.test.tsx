@@ -47,8 +47,8 @@ beforeEach(() => {
   localStorage.clear();
   queryClient.clear();
   queryClient.setQueryData(["me"], { admin: true, bash: true, local: true });
-  queryClient.setQueryData(["templates", 0, "", ""], [{ id: "review", name: "Review", persona: "test" }]);
-  queryClient.setQueryData(["appearances", 0, "", ""], [{ id: "face", name: "Cake" }]);
+  queryClient.setQueryData(["templates", 0, "", ""], [{ id: "review", name: "Review", persona: "test", avatar: "/tpl.png" }]);
+  queryClient.setQueryData(["appearances", 0, "", ""], [{ id: "face", name: "Cake", avatar: "/face.png" }]);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -107,12 +107,18 @@ describe("a kind's row", () => {
     const { sent } = await renderKind("claude", models, channel);
     const press = (label: string) =>
       act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === label)!.click());
-    await press(t("cards.next"));
+    const openSubpage = (kind: "template" | "appearance") =>
+      act(async () => document.querySelector<HTMLButtonElement>(`[data-invite-card="${kind}"]`)!.click());
     const pick = (id: string, node: string) =>
       act(async () => document.querySelector<HTMLButtonElement>(`[data-card-option="${id}"][data-source="${node}"]`)!.click());
+    await openSubpage("template");
     await pick("review", "remote");
+    expect(document.querySelector('[data-invite-card="template"]')?.textContent).toContain("Remote review");
+    await openSubpage("template");
     await pick("review", "");
+    await openSubpage("appearance");
     await pick("face", "remote/peer");
+    expect(document.querySelector('[data-invite-card="appearance"]')?.textContent).toContain("Remote cake");
     await press(t("channel.invite"));
     expect(sent).toHaveBeenCalledWith(channel, expect.objectContaining({ template: "review", appearance: "face", appearanceNode: "remote/peer" }));
     expect(sent.mock.calls[0]![1].templateNode).toBeUndefined();
@@ -137,12 +143,13 @@ describe("a kind's row", () => {
     expect(row.textContent).toBe("OpenCode");
     const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.textContent?.includes("DeepSeek Flash"))!;
     await act(async () => item.click());
-    const next = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === t("cards.next"))!;
-    await act(async () => next.click());
     expect(sent).not.toHaveBeenCalled();
     const invite = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === t("channel.invite"))!;
     await act(async () => invite.click());
     expect(sent).toHaveBeenCalledWith("c1", expect.objectContaining({ agent: "opencode", model: "local/family/provider:high" }));
+    expect(sent.mock.calls[0]?.[1]).not.toHaveProperty("nick");
+    expect(sent.mock.calls[0]?.[1]).not.toHaveProperty("template");
+    expect(sent.mock.calls[0]?.[1]).not.toHaveProperty("appearance");
   });
 
   test("selecting a model and effort only submits the final draft on Invite", async () => {
@@ -154,12 +161,14 @@ describe("a kind's row", () => {
       slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     });
     expect(sent).not.toHaveBeenCalled();
-    const next = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === t("cards.next"))!;
-    await act(async () => next.click());
-    expect(sent).not.toHaveBeenCalled();
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-invite-card="template"]')!.click());
     await until(() => expect(document.querySelector('[data-card-option="review"]')).not.toBeNull());
     await act(async () => document.querySelector<HTMLButtonElement>('[data-card-option="review"]')!.click());
+    expect(document.querySelector<HTMLImageElement>('[data-invite-card="template"] img')?.getAttribute("src")).toBe("/tpl.png");
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-invite-card="appearance"]')!.click());
+    await until(() => expect(document.querySelector('[data-card-option="face"]')).not.toBeNull());
     await act(async () => document.querySelector<HTMLButtonElement>('[data-card-option="face"]')!.click());
+    expect(document.querySelector<HTMLImageElement>('[data-invite-card="appearance"] img')?.getAttribute("src")).toBe("/face.png");
     const invite = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === t("channel.invite"))!;
     await act(async () => invite.click());
     expect(sent).toHaveBeenCalledTimes(1);

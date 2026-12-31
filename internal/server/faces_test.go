@@ -140,6 +140,69 @@ func avatarDims(t *testing.T, l *live, path string) (int, int) {
 	return b.Dx(), b.Dy()
 }
 
+func TestTemplateDefaultAvatar(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	const templates = "/v1/internal/templates"
+	const appearances = "/v1/internal/appearances"
+	var tpl api.Template
+	var a api.Appearance
+	l.want(200, "web", "POST", templates, api.NewTemplate{Name: "Writer", Persona: "Write", Avatar: makeTestPNG(t, 650, 650, color.RGBA{R: 155, A: 255})}, &tpl)
+	if w, h := avatarDims(t, l, tpl.Avatar+"&size=large"); w != 512 || h != 512 {
+		t.Fatalf("large template avatar %dx%d", w, h)
+	}
+	id := l.agentOf(l.create(200, "web", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Template: tpl.ID}))
+	path := "/v1/internal/members/" + url.PathEscape(ident.AgentOf(l.s.self, id))
+	check := func(from api.FaceFrom, template, appearance string) {
+		t.Helper()
+		var card api.MemberCard
+		l.want(200, "web", "GET", path, nil, &card)
+		if card.Face == nil || card.Face.From != from || card.Face.Template != template || card.Face.Appearance != appearance {
+			t.Fatalf("got %+v, want %s (%s,%s)", card.Face, from, template, appearance)
+		}
+	}
+	check(api.FaceFromTemplate, tpl.ID, "")
+	l.want(200, "web", "POST", appearances, api.NewAppearance{Session: id}, &a)
+	if w, h := avatarDims(t, l, a.Avatar+"&size=large"); w != 512 || h != 512 {
+		t.Fatalf("saved avatar %dx%d", w, h)
+	}
+	l.want(200, "web", "PATCH", path, api.ProfilePatch{Appearance: &a.ID, Avatar: new("🎵")}, nil)
+	check(api.FaceFromOwn, tpl.ID, a.ID)
+	var own api.Template
+	l.want(200, "web", "POST", templates, api.NewTemplate{Session: id}, &own)
+	if l.s.st.Profile(store.TemplateProfileKey(own.ID)).Avatar != "🎵" {
+		t.Fatal("missing own portrait")
+	}
+	l.want(200, "web", "PATCH", path, api.ProfilePatch{Avatar: new("")}, nil)
+	check(api.FaceFromAppearance, tpl.ID, a.ID)
+	var saved api.Template
+	l.want(200, "web", "POST", templates, api.NewTemplate{Session: id}, &saved)
+	if saved.Avatar != "" {
+		t.Fatal("an appearance leaked into a template")
+	}
+	l.want(200, "web", "POST", templates, api.NewTemplate{Session: id, Over: own.ID}, nil)
+	if l.s.st.Profile(store.TemplateProfileKey(own.ID)).Avatar != "🎵" {
+		t.Fatal("overwritten template lost its own portrait")
+	}
+
+	l.want(200, "web", "PATCH", templates+"/"+tpl.ID, api.TemplatePatch{Avatar: new("🎨")}, nil)
+	l.want(200, "web", "DELETE", appearances+"/"+a.ID, nil, nil)
+	check(api.FaceFromTemplate, tpl.ID, "")
+	l.want(200, "web", "POST", templates, api.NewTemplate{Session: id}, &saved)
+	if l.s.st.Profile(store.TemplateProfileKey(saved.ID)).Avatar != "🎨" {
+		t.Fatal("template glyph not copied")
+	}
+	l.want(200, "web", "PATCH", templates+"/"+tpl.ID, api.TemplatePatch{Avatar: new("")}, nil)
+	check(api.FaceFromNone, tpl.ID, "")
+	l.want(200, "web", "PATCH", path, api.ProfilePatch{Template: &saved.ID}, nil)
+	check(api.FaceFromTemplate, saved.ID, "")
+	l.want(200, "web", "DELETE", templates+"/"+saved.ID, nil, nil)
+	check(api.FaceFromNone, "", "")
+	if l.s.st.Profile(store.TemplateProfileKey(saved.ID)).Avatar != "" || l.s.selfText(id).Persona != "Write" {
+		t.Fatal("deleting the template must remove its face and keep the session prompt")
+	}
+}
+
 func TestAgentAvatarLayersAndCards(t *testing.T) {
 	t.Parallel()
 	l := start(t)

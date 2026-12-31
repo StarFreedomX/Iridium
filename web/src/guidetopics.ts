@@ -308,7 +308,7 @@ const zh: GuideContent = {
             },
             {
               title: "模板与外观",
-              detail: "从下排选模型放到上排，点 Agent 卡给它选模板和外观。模板带入系统设定，外观只换头像。点名字可以改称呼。",
+              detail: "从下排选模型放到上排，点 Agent 卡给它选模板和外观。模板带入系统设定和可选的默认头像。选外观后，外观头像优先。点名字可以改称呼。",
             },
           ],
         },
@@ -915,7 +915,7 @@ const en: GuideContent = {
             },
             {
               title: "Templates and appearances",
-              detail: "Pick a model, then select its agent card to apply a prompt template or an avatar. Click the name to change it.",
+              detail: "Pick a model, then select its agent card. A template supplies instructions and an optional avatar. An appearance overrides the template avatar. Click the name to change it.",
             },
           ],
         },

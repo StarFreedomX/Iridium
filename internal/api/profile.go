@@ -13,7 +13,7 @@ const (
 // Profile is the card of a member or of a channel. ID: an agent's member ("agent:<session>"), a
 // person's or an app's user id, a channel's id. Name: what it is shown as (an agent's own name,
 // else its model's or its kind's; a login's name, a channel's name). AgentName: an agent's own
-// name, "" till it chooses one (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
+// read-only name, "" if unassigned (docs/channels.md "称呼", kumo, 2026-12-06). Avatar: where the image is fetched ("/v1/…"), or an emoji,
 // or a colour ("#2f4f6f"); "" none. No background: its card's banner is its face's colours
 // (kumo, 2026-11-25). Persona: an agent's own words on how it works,
 // in its system prompt (otae, 2026-11-21). Color: an agent's colour, its session's colour tag,
@@ -46,19 +46,21 @@ type FaceFrom string
 const (
 	FaceFromOwn        FaceFrom = "own"
 	FaceFromAppearance FaceFrom = "appearance"
+	FaceFromTemplate   FaceFrom = "template"
 	FaceFromModel      FaceFrom = "model"
 	FaceFromNone       FaceFrom = ""
 )
 
-// FaceInfo reports which layer supplies an agent's avatar and the appearance/model targets for changing
+// FaceInfo reports which layer supplies an agent's avatar and the card/model targets for changing
 // defaults. Absent (nil) on replies from older nodes that do not distinguish layers.
 type FaceInfo struct {
 	From       FaceFrom `json:"from"`
 	Appearance string   `json:"appearance,omitempty"`
+	Template   string   `json:"template,omitempty"`
 	Model      string   `json:"model,omitempty"`
 }
 
-// ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
+// ProfilePatch changes a profile; a nil field stays. Name changes a channel title. Agent names are read-only.
 // Avatar: an image (a data: URL or
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
 // Template changes the label and persona. Appearance changes the followed avatar.

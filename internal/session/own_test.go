@@ -117,14 +117,10 @@ func TestArchiveTree(t *testing.T) {
 	if r.row(out).Archived {
 		t.Error("the one taken out archived too")
 	}
-	if err := r.store.SetAgentCalled(out, "rin"); err != nil {
+	if err := r.store.SetAgentCalled(out, "Mio"); err != nil {
 		t.Fatal(err)
 	}
-	// The active owner wins. Two returning members can also share an old name.
 	if err := r.store.SetAgentCalled(top, "Kai"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.SetAgentCalled(grand, "kai"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.m.ArchiveTree(bg, top, false); err != nil {
@@ -136,7 +132,7 @@ func TestArchiveTree(t *testing.T) {
 		}
 	}
 	names, err := r.store.AgentNames()
-	if err != nil || names[child] != "" || names[out] != "rin" || names[top] != "Kai" || names[grand] != "" {
+	if err != nil || names[child] != "Rin" || names[out] != "Mio" || names[top] != "Kai" || names[grand] != "" {
 		t.Fatalf("names after restoring tree: %v, %v", names, err)
 	}
 	// The child alone: its own goes with it, its launcher stays.

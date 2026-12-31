@@ -1,14 +1,16 @@
-// The first step selects the runtime. The second adds optional instructions and a face.
-import { CardChoices, type Selection } from "./cardchoices";
+// The model page invites directly or drills into optional template and appearance subpages.
+import { SingleCardChoice, type Selection } from "./cardchoices";
 import { faultText } from "../../faults";
 import { Tall } from "../../create";
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { ArrowRight, ChevronLeft, Folder, LoaderCircle, Mail, Plus } from "lucide-react";
+import { ChevronRight, FileText, Folder, LoaderCircle, Mail, Palette, Plus } from "lucide-react";
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../../api/client";
-import type { Agent, AgentChoices, App, ChannelMembers, Login, NewMember, Trigger } from "../../api/types.gen";
+import type { Agent, AgentChoices, App, Appearance, ChannelMembers, Login, NewMember, Template, Trigger } from "../../api/types.gen";
+import { findCard, useChannelAppearances, useChannelTemplates, type ScopedCard } from "../../libraries";
+import { NodeBadge } from "../../nodebadge";
 import { agentsAt, canUseAll, useApps, useHostAccess, useMachines, useMe } from "../../data";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { t, useLang } from "../../i18n";
@@ -46,13 +48,13 @@ import { dropPicks } from "./picks";
 const pointing = (f: Fig) => ({ onPointerEnter: () => point(f), onFocus: () => point(f) });
 
 /** Open the model picker on click, hover or long press. */
-function InviteRow({ title, row, fig, i, off, onBack, children }: { title: string; onBack?: () => void; row: ReactNode; fig: Fig; i: number; off: boolean; children: ReactNode }) {
+function InviteRow({ title, row, fig, i, off, bareHead, children }: { title: string; bareHead?: boolean; row: ReactNode; fig: Fig; i: number; off: boolean; children: ReactNode }) {
   const pages = usePages();
   const [open, setOpen] = useState(false);
   const lp = useLongPress(() => setOpen(true), { suppressTouchClick: true });
   if (pages)
     return (
-      <Deeper row={row} title={title} onBack={onBack} i={i} popup="" disabled={off} bounded>
+      <Deeper row={row} title={title} bareHead={bareHead} i={i} popup="" disabled={off} bounded>
         <Points fig={fig} />
         {children}
       </Deeper>
@@ -314,9 +316,12 @@ export function AgentLocationRow({
       <div
         data-invite-dir=""
         title={fullLocation}
-        className="flex min-w-0 max-w-full items-center gap-1.5 px-2.5 py-1 text-left text-xs text-ink-3 select-none"
+        className={cn(
+          "flex min-w-0 max-w-full items-center text-left text-ink-3 select-none",
+          card ? "-mx-1 gap-1 px-1 py-0.5 text-[11px] leading-4" : "gap-1.5 px-2.5 py-1 text-xs",
+        )}
       >
-        <Folder size={13} className="shrink-0" aria-hidden />
+        <Folder size={card ? 11 : 13} className="shrink-0" aria-hidden />
         <span dir="auto" className="min-w-0 flex-1 truncate">
           {locationText}
         </span>
@@ -329,10 +334,19 @@ export function AgentLocationRow({
       data-invite-dir=""
       aria-label={`${t("group.cwd")} · ${locationText}`}
       title={`${t("group.cwd")} · ${fullLocation}`}
-      onClick={openPicker}
-      className="g-press flex min-h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left text-xs text-ink-3 outline-none hover:g-picked hover:text-ink pointer-coarse:min-h-9"
+      onPointerDown={card ? (e) => e.stopPropagation() : undefined}
+      onClick={(e) => {
+        if (card) e.stopPropagation();
+        openPicker();
+      }}
+      className={cn(
+        "g-press flex min-w-0 max-w-full items-center rounded-md text-left text-ink-3 outline-none hover:g-picked hover:text-ink",
+        card
+          ? "-mx-1 gap-1 px-1 py-0.5 text-[11px] leading-4"
+          : "min-h-7 gap-1.5 px-2.5 py-1 text-xs pointer-coarse:min-h-9",
+      )}
     >
-      <Folder size={13} className="shrink-0" aria-hidden />
+      <Folder size={card ? 11 : 13} className="shrink-0" aria-hidden />
       <span dir="auto" className="min-w-0 flex-1 truncate">
         {locationText}
       </span>
@@ -392,6 +406,8 @@ function farFace(l: Login, size: number) {
   return !kind ? <Avatar src={l.avatar} name={l.name} size={size} /> : <Logo agent={kind} size={size} />;
 }
 
+type InviteSubpage = "" | "template" | "appearance";
+
 /** A harness is identified by name alone. Its model belongs to the draft. */
 export function Kind({
   id,
@@ -406,7 +422,7 @@ export function Kind({
   ...options
 }: { id: string; k: Agent; m?: Machine; far?: Far; i: number; off: boolean; busy: boolean; put: ReturnType<typeof useAdd>["put"]; cwd?: string } & Waking) {
   const pages = usePages();
-  const [next, setNext] = useState(false);
+  const [subpage, setSubpage] = useState<InviteSubpage>("");
   const at = far ? farAt(far.app.id, far.login.id, isFar(id) ? id : undefined) : m ? HERE : { channel: id };
   const { data: asked, isFetching } = useQuery({ ...choicesQ(k, at), enabled: !far || !!far.app.far });
   const base = far && !farKind(far.login) ? far.login.name : agentName(k);
@@ -422,7 +438,7 @@ export function Kind({
   const submit = (draft: Draft, cards: Selection) => {
     const prior = addingAt(id);
     const folder = cwd ?? (far && prior?.node === far.app.id ? nodeArg(far.app.id, prior.cwd) : undefined);
-    void put(cards.nick || base, far ? `far:${far.app.id}/${far.login.id}` : k, {
+    void put(base, far ? `far:${far.app.id}/${far.login.id}` : k, {
       agent: k,
       ...draft,
       ...cards,
@@ -432,10 +448,10 @@ export function Kind({
     pages?.pop();
   };
   return (
-    <InviteRow row={row} title={base} fig={of} i={i} off={off} onBack={next ? () => setNext(false) : undefined}>
+    <InviteRow row={row} title={base} fig={of} i={i} off={off} bareHead={!!subpage}>
       <KindConfirm
-        next={next}
-        setNext={setNext}
+        subpage={subpage}
+        setSubpage={setSubpage}
         k={k}
         at={at}
         asked={asked}
@@ -449,9 +465,57 @@ export function Kind({
   );
 }
 
+function CardEntryButton({
+  kind,
+  item,
+  onClick,
+}: {
+  kind: "template" | "appearance";
+  item?: ScopedCard<Template | Appearance>;
+  onClick: () => void;
+}) {
+  const template = kind === "template";
+  const Icon = template ? FileText : Palette;
+  const fallback = t(template ? "role.roles" : "role.decors");
+  const label = item?.name ?? fallback;
+  return (
+    <button
+      type="button"
+      data-invite-card={kind}
+      aria-label={item ? `${fallback}: ${label}` : fallback}
+      title={label}
+      onClick={onClick}
+      className={cn(
+        "g-press flex h-9 min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-2 text-left text-[13px] outline-none select-none transition-colors hover:g-picked-in focus-visible:ring-2 focus-visible:ring-ink/30 pointer-coarse:h-10",
+        item ? "border-ink/20 g-picked-in text-ink" : "border-(--edge) text-ink-2 hover:border-ink/20 hover:text-ink",
+      )}
+    >
+      <span className="relative grid size-6 shrink-0 place-items-center">
+        <span
+          className={cn(
+            "grid size-full place-items-center overflow-hidden rounded-face",
+            item ? "bg-paper shadow-[0_0_0_1px_var(--edge)]" : "border border-dashed border-ink/20 text-ink-3",
+          )}
+        >
+          {item?.avatar ? (
+            <img src={item.avatar} alt="" draggable={false} className="size-full object-cover" />
+          ) : (
+            <Icon size={13} className={item ? "text-ink" : "text-ink-3"} />
+          )}
+        </span>
+        {item?.origin.info && <NodeBadge node={item.origin.info} size={10} />}
+      </span>
+      <span dir="auto" className={cn("min-w-0 flex-1 truncate", item && "font-medium")}>
+        {label}
+      </span>
+      <ChevronRight size={13} className="shrink-0 text-ink-3" />
+    </button>
+  );
+}
+
 function KindConfirm({
-  next,
-  setNext,
+  subpage,
+  setSubpage,
   k,
   at,
   channel,
@@ -462,8 +526,8 @@ function KindConfirm({
   wake,
   setWake,
 }: {
-  next: boolean;
-  setNext: (next: boolean) => void;
+  subpage: InviteSubpage;
+  setSubpage: (subpage: InviteSubpage) => void;
   k: Agent;
   at: At;
   channel: string;
@@ -472,10 +536,13 @@ function KindConfirm({
   add: (draft: Draft, cards: Selection) => void;
   off: boolean;
 } & Waking) {
-  const pages = usePages();
-  // Keep the current step visible through the exit animation. Reset when the panel unmounts.
-  useEffect(() => () => setNext(false), [setNext]);
+  // Keep the current subpage visible through the exit animation. Reset when the panel unmounts.
+  useEffect(() => () => setSubpage(""), [setSubpage]);
   const [cards, setCards] = useState<Selection>({});
+  const templates = useChannelTemplates(channel);
+  const appearances = useChannelAppearances(channel);
+  const pickedTemplate = findCard(templates, cards.template, cards.templateNode);
+  const pickedAppearance = findCard(appearances, cards.appearance, cards.appearanceNode);
   const last = useRememberedModel(k, at);
   const [p, setP] = useState<Draft>({});
   const preferred = remember && p.model !== "" ? last : "";
@@ -483,43 +550,41 @@ function KindConfirm({
   const effort = p.effort === undefined ? pickedEffort(asked, model) : draftEffort(asked, model, p.effort);
   const pick = (next: Draft) => setP((cur) => ({ ...cur, ...(next.model !== undefined && { effort: undefined }), ...next }));
   const confirm = () => {
-    if (!next) {
-      setNext(true);
-      return;
-    }
     if (remember && p.model !== undefined) notePickedModel(k, at, model, asked);
     add(
       { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(p.preset ? { preset: p.preset } : {}), ...(p.attach ? { attach: p.attach } : {}) },
       cards,
     );
   };
-  return (
-    <div className="flex h-[min(23rem,55dvh)] min-h-0 flex-col" data-invite-step={next ? "cards" : "model"}>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {next ? (
-          <>
-            <div className="mb-1 flex shrink-0 items-center gap-1.5 px-1">
-              {!pages && (
-                <button type="button" aria-label={t("row.back")} onClick={() => setNext(false)} className="g-press rounded-md p-1 text-ink-2 hover:g-picked hover:text-ink">
-                  <ChevronLeft size={16} />
-                </button>
-              )}
-              <input
-                aria-label={t("local.name")}
-                placeholder={t("cards.autoName")}
-                value={cards.nick ?? ""}
-                onKeyDown={(e) => e.stopPropagation()}
-                onChange={(e) => setCards({ ...cards, nick: e.target.value || undefined })}
-                className="g-field min-w-0 flex-1 rounded-lg px-2.5 py-1 text-sm outline-none"
-              />
-            </div>
-            <CardChoices channel={channel} value={cards} change={setCards} />
-          </>
-        ) : (
-          <DraftModels agent={k} at={at} model={model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
-        )}
+  if (subpage) {
+    const isTpl = subpage === "template";
+    return (
+      <div className="flex max-h-[min(28rem,62dvh)] min-h-0 flex-col" data-invite-step={subpage}>
+        <SingleCardChoice
+          kind={subpage}
+          items={isTpl ? templates : appearances}
+          selected={isTpl ? cards.template : cards.appearance}
+          source={isTpl ? cards.templateNode : cards.appearanceNode}
+          onBack={() => setSubpage("")}
+          pick={(id, node) => {
+            setCards(isTpl ? { ...cards, template: id, templateNode: node } : { ...cards, appearance: id, appearanceNode: node });
+            setSubpage("");
+          }}
+        />
       </div>
-      <AddFoot next={next} add={confirm} off={off} wake={wake} setWake={setWake} />
+    );
+  }
+  return (
+    <div className="flex max-h-[min(28rem,62dvh)] min-h-0 flex-col" data-invite-step="model">
+      <div className="flex min-h-0 flex-col overflow-hidden">
+        <DraftModels agent={k} at={at} model={model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
+      </div>
+      <div role="separator" className="mx-2.5 my-1 shrink-0 border-t border-(--edge)" />
+      <div className="grid shrink-0 grid-cols-2 gap-1.5 px-1">
+        <CardEntryButton kind="template" item={pickedTemplate} onClick={() => setSubpage("template")} />
+        <CardEntryButton kind="appearance" item={pickedAppearance} onClick={() => setSubpage("appearance")} />
+      </div>
+      <AddFoot add={confirm} off={off} wake={wake} setWake={setWake} />
     </div>
   );
 }
@@ -529,7 +594,7 @@ const nextWake = (w: Wake) => WAKES[(WAKES.indexOf(w) + 1) % WAKES.length]!;
 const wakeLabel = (w: Wake) => t("wake.label", { w: t(`wake.${w}`) });
 
 /** Wake settings and the only action that sends an invitation. */
-function AddFoot({ add, off, wake, setWake, next }: { next: boolean; add: () => void; off: boolean } & Waking) {
+function AddFoot({ add, off, wake, setWake }: { add: () => void; off: boolean } & Waking) {
   return (
     <>
       <div role="separator" className="mx-2.5 my-1 shrink-0 border-t border-(--edge)" />
@@ -549,8 +614,8 @@ function AddFoot({ add, off, wake, setWake, next }: { next: boolean; add: () => 
             "w-24 shrink-0 justify-center bg-ink px-3.5 text-paper data-disabled:opacity-40 data-highlighted:bg-ink/85 data-popup-open:bg-ink",
           )}
         >
-          {next ? <Plus size={15} /> : <ArrowRight size={15} />}
-          <span className="truncate">{t(next ? "channel.invite" : "cards.next")}</span>
+          <Plus size={15} />
+          <span className="truncate">{t("channel.invite")}</span>
         </Menu.Item>
       </div>
     </>

@@ -28,7 +28,7 @@ export { Frame };
 import type { Editing } from "./editing";
 import { OnSection } from "./onedit";
 import { Face } from "./face";
-import { cardQ, profileQ } from "./gate";
+import { cardQ, profileQ, saveNickname, useMembers } from "./gate";
 import { validNick } from "./lib";
 import { agentOfRecord } from "../../who";
 
@@ -87,6 +87,9 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
         (e) => toast(t("me.avatar"), { error: true, description: errText(e) }),
       );
   const name = p?.name ?? "";
+  const member = agent ? agentOfRecord(agent) : "";
+  const roster = useMembers(channel, "", !!agent);
+  const rowNick = roster?.members.find((m) => m.member === member);
   if (picture)
     return (
       <div className={cn("g-slide", !agent && "face-c")}>
@@ -141,14 +144,12 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
             </Tip>
           </div>
           <Field
-            label={t("profile.name")}
-            // An agent's own name, none till it chooses one: what it is shown as meanwhile (its
-            // model's), faint (docs/channels.md "称呼").
-            value={agent ? (p.agentName ?? "") : name}
-            placeholder={agent ? name : undefined}
+            label={t(agent ? "profile.nickname" : "profile.name")}
+            value={agent ? (rowNick?.nick ?? p.agentName ?? "") : name}
+            placeholder={agent ? p.agentName || name : undefined}
             max={agent ? 32 : 80}
             bad={(v) => (agent ? (v && !validNick(v) ? t("channel.nickBad") : "") : !v.trim() ? " " : "")}
-            save={(v) => save(agent ? { name: v } : { name: v.trim() })}
+            save={(v) => (agent ? saveNickname(qc, channel, member, v) : save({ name: v.trim() }))}
             explain={errText}
           />
           {!isFar(channel) && <WorkingDirectory id={agent ?? channel} agent={!!agent} />}
@@ -175,7 +176,7 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
 
 const KEY = "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm hover:g-picked disabled:opacity-50 pointer-coarse:h-9";
 
-// A template copies the prompt. An appearance copies the avatar.
+// A template saves instructions and an optional portrait. An appearance saves the portrait alone.
 function SaveCardRow({ session, appearance = false }: { session: string; appearance?: boolean }) {
   const templates = useTemplates(),
     appearances = useAppearances();

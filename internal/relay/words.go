@@ -683,9 +683,6 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 		if s.Dir != "" && l.Dir != "" && s.Dir != l.Dir {
 			w.Changed = append(w.Changed, assemble.Changed{Cwd: s.Dir})
 		}
-		if s.Name != l.Name {
-			w.Changed = append(w.Changed, assemble.ChangedName(s.Name))
-		}
 		// A model or mode not known when it was last told (its agent says it once it runs) is no
 		// change.
 		if f.Model != l.Model && f.Model != "" && l.Model != "" {
@@ -698,6 +695,10 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 			w.Changed = append(w.Changed, assemble.ChangedPersona(s))
 			personaChanged = true
 		}
+	}
+	// A restore may assign a new name while the process is stopped.
+	if had && f.Self.Name != l.Name {
+		w.Changed = append(w.Changed, assemble.ChangedName(f.Self.Name))
 	}
 	if had && l.Color != nil && *l.Color != f.Self.Color {
 		w.Changed = append(w.Changed, assemble.ChangedColor(f.Self.Color))
@@ -813,7 +814,7 @@ func (r *Relay) noteFor(id, line string) {
 	}
 }
 
-// Own: session id's agent changed what of itself ("nick", "name", "persona", "color"): what it
+// Own: session id's agent changed what of itself ("persona", "color"): what it
 // knows already, kept in its ledger so that it is not told it back, where it runs.
 func (r *Relay) Own(id string, what ...string) { r.home(id).self(id, what) }
 
@@ -833,8 +834,6 @@ func (r *Relay) own(id string, what ...string) {
 	now := snapshot(f, l)
 	for _, w := range what {
 		switch w {
-		case "nick", "name":
-			l.Name = now.Name
 		case "persona":
 			l.Persona = now.Persona
 		case "color":

@@ -18,7 +18,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -1090,30 +1089,13 @@ func TestArchivedBack(t *testing.T) {
 	}
 	l.want(403, "agent", "POST", "/v1/internal/channels/"+ch+"/archived/"+ident.AgentOf(l.s.self, second), nil, nil) // an agent of no known turn
 	other := l.agentOf(ch)
-	// Its name is free while archived. Name lookups follow the active owner.
+	// The original name is still free when the agent returns.
 	taken := l.s.ch.Name(second)
-	if taken == "" {
-		t.Fatal("no name to release")
-	}
-	if err := l.s.namePool.Rename(other, taken, false); err != nil {
-		t.Fatal(err)
-	}
-	var card api.MemberCard
-	l.want(200, "web", "GET", "/v1/internal/members/"+taken, nil, &card)
-	if card.Profile.Session != other {
-		t.Fatalf("card for %q: %q, want %q", taken, card.Profile.Session, other)
-	}
-	l.s.ch.GiveName = nil // production leaves a cleared name for the agent to choose
-	l.want(200, "web", "PATCH", "/v1/internal/sessions/"+second, map[string]bool{"archived": false}, nil)
-	if l.s.ch.Name(second) != "" || l.s.ch.Name(other) != taken {
-		t.Fatalf("names after restore: %q, %q", l.s.ch.Name(second), l.s.ch.Name(other))
-	}
-	// The saved nickname is still free even though the agent's own name was taken.
 	ms = api.ChannelMembers{}
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/archived/"+ident.AgentOf(l.s.self, second), nil, &ms)
 	back := false
 	for _, m := range ms.Members {
-		back = back || (m.Member == ident.AgentOf(l.s.self, second) && m.Nick == nick)
+		back = back || (m.Member == ident.AgentOf(l.s.self, second) && m.Nick == nick && m.AgentName == taken)
 	}
 	if !back || len(ms.Archived) != 0 {
 		t.Fatalf("not back: %+v", ms)
@@ -1128,9 +1110,8 @@ func TestArchivedBack(t *testing.T) {
 	// must still be available, even when inviting an archived session.
 	path := "/v1/internal/channels/" + ch
 	member := ident.AgentOf(l.s.self, second)
-	l.want(200, "web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Name: strp("Mio")}, nil)
 	l.want(200, "web", "DELETE", path+"/members/"+member+"?archive=1", nil, nil)
-	if err := l.s.namePool.RenameInChannel(ch, other, l.s.ch.Name(other), "kiri", false); err != nil {
+	if err := l.s.ch.SetNick(ch, other, "kiri"); err != nil {
 		t.Fatal(err)
 	}
 	var conflict map[string]any
@@ -1139,7 +1120,7 @@ func TestArchivedBack(t *testing.T) {
 		t.Fatalf("explicit nickname: %+v %v, %v", st, err, conflict)
 	}
 	l.want(200, "web", "POST", path+"/archived/"+member, nil, nil)
-	if got := l.s.ch.ShownIn(ch, second); !l.s.ch.In(ch, second) || got != "Mio" || l.s.ch.ShownIn(ch, other) != "kiri" {
+	if got := l.s.ch.ShownIn(ch, second); !l.s.ch.In(ch, second) || got != taken || l.s.ch.ShownIn(ch, other) != "kiri" {
 		t.Fatalf("saved nickname conflict: %q", got)
 	}
 	// While also in another unarchived channel, removing without ?archive=1 keeps it active and out of 归档.
@@ -1164,37 +1145,22 @@ func TestArchivedBack(t *testing.T) {
 	}
 }
 
-// Continuing in a new channel restores the session. It keeps its free
-// nicknames, including those in other channels, and drops the ones now taken.
+// A free name and existing channel nicknames survive a restore.
 func TestContinueArchived(t *testing.T) {
 	t.Parallel()
 	l, ch, id := two(t)
-	l.s.ch.GiveName = nil
-	other := l.s.ch.Agents(ch)[0]
-	if err := l.s.namePool.Rename(id, "Mio", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.namePool.RenameInChannel(ch, id, l.s.ch.Name(id), "Kai", false); err != nil {
+	own := l.s.ch.Name(id)
+	if err := l.s.ch.SetNick(ch, id, "Kai"); err != nil {
 		t.Fatal(err)
 	}
 	keep := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
 	l.want(200, "web", "POST", "/v1/internal/channels/"+keep+"/members", api.NewMember{Session: id, Nick: "Kiri"}, nil)
 	l.want(200, "web", "PATCH", "/v1/internal/sessions/"+id, map[string]bool{"archived": true}, nil)
-	// The agent was asked for a name just before the archive.
-	if err := l.s.st.PutSessionLedger(id, ledger.Session{Calls: 1, NameAt: 1, Name: "Mio"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.namePool.Rename(other, "mio", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.namePool.RenameInChannel(ch, other, l.s.ch.Name(other), "kai", false); err != nil {
-		t.Fatal(err)
-	}
 	next := l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Members: &api.ChannelSetup{Agents: []api.NewMember{{Session: id}}}})
-	if st, err := l.s.ss.State(id); err != nil || st.Archived || !l.s.ch.In(next, id) || st.AgentName != "" {
+	if st, err := l.s.ss.State(id); err != nil || st.Archived || !l.s.ch.In(next, id) || st.AgentName != own || l.s.ch.ShownIn(next, id) != own {
 		t.Fatalf("continued: %+v, %v", st, err)
 	}
-	if m, ok := l.s.memberRow(ch, ident.AgentOf(l.s.self, id)); !ok || m.Nick != "" || l.s.ch.ShownIn(keep, id) != "Kiri" {
+	if m, ok := l.s.memberRow(ch, ident.AgentOf(l.s.self, id)); !ok || m.Nick != "Kai" || l.s.ch.ShownIn(keep, id) != "Kiri" {
 		t.Fatalf("restored member: %+v, kept %q", m, l.s.ch.ShownIn(keep, id))
 	}
 	if code, _ := l.send("web", next, api.Send{Text: l.s.callWords(next, id) + " welcome back"}); code != 200 {
@@ -1254,8 +1220,7 @@ func TestChannelForwardFiles(t *testing.T) {
 }
 
 // New channel agents automatically draw distinct names from the node's name pool
-// (never the role's name), and never receive a self-naming <todo>. Explicit renames still
-// enforce uniqueness.
+// (never the role's name). A channel can override them independently.
 func TestNoNameTillChosen(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -1291,28 +1256,22 @@ func TestNoNameTillChosen(t *testing.T) {
 	if strings.Contains(given, "name=<name>") || !strings.Contains(given, `id="`+ident.AgentOf(l.s.self, b.Session)+`"/>`) {
 		t.Errorf("first call: %s", given)
 	}
-	l.want(200, "agent-in:"+a.Session, "PATCH", "/v1/internal/self", map[string]any{"name": "UniqueRin"}, nil)
-	bOrig := l.s.ch.Name(b.Session)
-	var refused map[string]any
-	for _, name := range []string{"uniquerin", meName, "全体Agent"} {
-		l.want(409, "agent-in:"+b.Session, "PATCH", "/v1/internal/self", map[string]any{"name": name}, &refused)
-		if refused["code"] != "nick_taken" || l.s.ch.Name(b.Session) != bOrig {
-			t.Fatalf("conflict %q: %v, name %q", name, refused, l.s.ch.Name(b.Session))
+	path := "/v1/internal/channels/" + ch + "/members/"
+	l.want(200, "web", "PATCH", path+a.Member, api.MemberPatch{Nick: new("UniqueRin")}, nil)
+	for _, name := range []string{"uniquerin", strings.ToUpper(a.AgentName), meName, "全体Agent"} {
+		var refused api.Error
+		l.want(409, "agent-in:"+b.Session, "PATCH", path+"self", api.MemberPatch{Nick: &name}, &refused)
+		if refused.Code != "nick_taken" {
+			t.Fatalf("%q: %+v", name, refused)
 		}
 	}
-	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/self", map[string]any{"name": "UniqueMio"}, nil)
-	l.want(409, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("UNIQUERIN")}, nil)
-	// Nor one a person goes by: the owner's name.
-	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp(meName)}, &refused); code != 409 {
-		t.Errorf("a person's name: %d %v", code, refused)
-	}
-	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("UniqueKai")}, nil)
+	l.want(200, "agent-in:"+b.Session, "PATCH", path+"self", api.MemberPatch{Nick: new("UniqueKai")}, nil)
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
 	calls := map[string]string{}
 	for _, m := range ms.Members {
 		calls[m.Session] = m.Nick
 	}
-	if calls[a.Session] != "UniqueRin" || calls[b.Session] != "UniqueKai" || l.s.ch.Name(b.Session) != "UniqueMio" {
+	if calls[a.Session] != "UniqueRin" || calls[b.Session] != "UniqueKai" || l.s.ch.Name(b.Session) != b.AgentName {
 		t.Errorf("names there: %v", calls)
 	}
 	name := "UniqueKai"

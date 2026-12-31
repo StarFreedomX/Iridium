@@ -18,7 +18,7 @@ func (s *Store) poolSnapshot(q poolReader, exclude string) (namepool.Snapshot, e
 	if err != nil {
 		return p, err
 	}
-	active, err := s.activeNames(q)
+	active, err := s.nodeNames(q)
 	if err != nil {
 		return p, err
 	}

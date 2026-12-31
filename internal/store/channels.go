@@ -559,23 +559,22 @@ func (s *Store) members(q string, args ...any) ([]ChannelMember, error) {
 
 // PutChannelMember adds m to its channel (its nick with it), or changes what wakes it and its approvers.
 func (s *Store) PutChannelMember(m ChannelMember) error {
-	return s.JoinChannelMember(&m, false)
+	return s.JoinChannelMember(&m, false, NickScope{})
 }
 
 // JoinChannelMember checks the nickname and writes the membership in one transaction.
-// An archived channel member can return without its old nickname if another took it.
-func (s *Store) JoinChannelMember(m *ChannelMember, fromArchive bool) error {
+// A restore can assign a free channel nickname without changing the agent’s base name.
+func (s *Store) JoinChannelMember(m *ChannelMember, fromArchive bool, scope NickScope) error {
 	if m.Joined == 0 {
 		m.Joined = now()
 	}
 	err := s.Tx(func(tx *sql.Tx) error {
-		if err := s.checkName(tx, m.Member, m.Nick); err != nil {
-			if !fromArchive || !errors.Is(err, ErrNickTaken) {
-				return err
-			}
-			m.Nick = ""
+		nick, err := s.resolveChannelNick(tx, m.Channel, m.Member, m.Nick, scope, fromArchive)
+		if err != nil {
+			return err
 		}
-		_, err := tx.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick, approvers) VALUES (?, ?, ?, ?, ?, ?, ?)
+		m.Nick = nick
+		_, err = tx.Exec(`INSERT INTO channel_members (channel, member, triggers, seen, joined_at, nick, approvers) VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (channel, member) DO UPDATE SET triggers = excluded.triggers, approvers = excluded.approvers`,
 			m.Channel, m.Member, m.Triggers, m.Seen, m.Joined, m.Nick, m.Approvers)
 		return err
@@ -621,8 +620,10 @@ func (s *Store) MoveAgent(old, next string) error {
 		{`UPDATE channel_members SET approvers = replace(approvers, ?, ?) WHERE instr(approvers, ?) > 0`, []any{`"` + ident.AgentOf(s.Node(), old) + `"`, `"` + ident.AgentOf(s.Node(), next) + `"`, `"` + ident.AgentOf(s.Node(), old) + `"`}},
 		{`UPDATE OR REPLACE agent_names SET session = ? WHERE session = ?`, []any{next, old}},
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
+		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{SessionTemplateProfileKey(next), SessionTemplateProfileKey(old)}},
 		{`UPDATE OR REPLACE meta SET key = ? WHERE key = ?`, []any{"spawned:" + next, "spawned:" + old}},
 		{`UPDATE OR REPLACE profiles SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
+		{`UPDATE OR REPLACE profiles SET key = ? WHERE key = ?`, []any{SessionTemplateProfileKey(next), SessionTemplateProfileKey(old)}},
 		{`UPDATE OR REPLACE packs_worn SET who = ? WHERE who = ?`, []any{ident.AgentOf(s.Node(), next), ident.AgentOf(s.Node(), old)}},
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"b:c:" + next, "b:c:" + old}},
 		{`UPDATE OR REPLACE profile_told SET session = ? WHERE session = ?`, []any{next, old}},

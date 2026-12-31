@@ -6,13 +6,14 @@ import (
 )
 
 // Faces is what the faces are drawn by, read at once: the glyph (an emoji or a colour) and
-// followed appearance id (Appearances) of each profile that has one, and the version of each image, by
+// followed appearance and template IDs of each profile that has one, and the version of each image, by
 // key. A session's state carries its face's version (the server's SetFaced), and a batch of states
 // (a start's thousand sessions) asks it of each: read once, kept till a face or a profile changes
 // here (facesChanged, after each write of profiles or avatars). Its maps are not to be changed.
 type Faces struct {
 	Glyphs      map[string]string
 	Appearances map[string]string
+	Templates   map[string]string
 	Versions    map[string]string
 }
 
@@ -44,22 +45,25 @@ func (s *Store) Faces() (Faces, error) {
 	if r := c.read.Load(); r != nil && r.gen == gen {
 		return r.f, nil
 	}
-	f := Faces{Glyphs: map[string]string{}, Appearances: map[string]string{}}
-	rows, err := s.db.Query(`SELECT key, avatar, face_appearance FROM profiles WHERE avatar != '' OR face_appearance != ''`)
+	f := Faces{Glyphs: map[string]string{}, Appearances: map[string]string{}, Templates: map[string]string{}}
+	rows, err := s.db.Query(`SELECT key, avatar, face_appearance, face_template FROM profiles WHERE avatar != '' OR face_appearance != '' OR face_template != ''`)
 	if err != nil {
 		return Faces{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var k, g, role string
-		if err := rows.Scan(&k, &g, &role); err != nil {
+		var k, g, appearance, template string
+		if err := rows.Scan(&k, &g, &appearance, &template); err != nil {
 			return Faces{}, err
 		}
 		if g != "" {
 			f.Glyphs[k] = g
 		}
-		if role != "" {
-			f.Appearances[k] = role
+		if appearance != "" {
+			f.Appearances[k] = appearance
+		}
+		if template != "" {
+			f.Templates[k] = template
 		}
 	}
 	if err := rows.Err(); err != nil {

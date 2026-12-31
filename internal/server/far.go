@@ -2,11 +2,9 @@ package server
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // The sessions another Iridium runs that are members of channels here (docs/link.md "会话接口"):
@@ -377,47 +376,64 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	if err := s.linkMember(req); err != nil {
 		return "", err
 	}
-	// A validated appearance on the runtime node stays a live reference.
-	follow := req.AppearanceNode != "" && req.AppearanceNode == req.App
-	if follow {
+	// Resolve only the channel host's cards here. The runtime will resolve
+	// its own IDs and keep following their pictures.
+	followTemplate := req.TemplateNode != "" && req.TemplateNode == req.App
+	followAppearance := req.AppearanceNode != "" && req.AppearanceNode == req.App
+	if followTemplate {
+		start.Template = ""
+	}
+	if followAppearance {
 		start.Appearance = ""
 	}
 	if err := s.resolveCards(&start); err != nil {
 		return "", err
 	}
-	if follow {
-		start.Appearance = req.Appearance
-	} else {
-		if start.Appearance != "" && start.Avatar == "" {
-			avatar, err := s.localCardAvatar(start.Appearance)
-			if err != nil {
-				return "", err
-			}
-			start.Avatar = avatar
-		}
-		start.Appearance = ""
-	}
-	start.Template = ""
-	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is: an
-	// image goes as a data: URL (512px large when available, letting the remote peer scale 128px).
-	if start.Avatar != "" && !strings.HasPrefix(start.Avatar, "data:") {
-		a, err := s.faceMade(c, start.Avatar, dir, true)
+	used := api.NewSession{Template: start.Template, Appearance: start.Appearance}
+	if start.Appearance != "" && start.Avatar == "" {
+		avatar, err := s.localCardAvatar(store.AppearanceProfileKey(start.Appearance))
 		if err != nil {
 			return "", err
 		}
-		start.Avatar = a.Glyph
+		start.Avatar = avatar
+	}
+	if start.Template != "" {
+		avatar, err := s.localCardAvatar(store.TemplateProfileKey(start.Template))
+		if err != nil {
+			return "", err
+		}
+		start.TemplateAvatar = avatar
+	}
+	start.Template, start.Appearance = "", ""
+	if followTemplate {
+		start.Template = req.Template
+	}
+	if followAppearance {
+		start.Appearance = req.Appearance
+	}
+	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is: an
+	// image goes as a data: URL (512px large when available, letting the remote peer scale 128px).
+	for _, value := range []*string{&start.Avatar, &start.TemplateAvatar} {
+		if *value == "" || strings.HasPrefix(*value, "data:") {
+			continue
+		}
+		a, err := s.faceMade(c, *value, dir, true)
+		if err != nil {
+			return "", err
+		}
+		*value = a.Glyph
 		img := a.Large
 		if len(img) == 0 {
 			img = a.Image
 		}
 		if len(img) > 0 {
-			start.Avatar = "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
+			*value = cardImage(img)
 		}
 	}
 	start.Agent, start.Cwd = api.Agent(req.Login), req.Cwd
 	rm := s.far.Remote(req.App)
 	ctx = gate.NewContext(ctx, c.Identity)
-	open := sessions.Open{Login: req.Login, Channel: s.channelName(ch), ChannelID: ch, UsedColors: start.UsedColors, New: &start}
+	open := sessions.Open{Login: req.Login, Channel: s.channelName(ch), ChannelID: ch, UsedNicks: start.UsedNicks, UsedColors: start.UsedColors, New: &start}
 	id, err := rm.Open(ctx, open)
 	if err != nil {
 		return "", err
@@ -430,10 +446,6 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		return "", err
 	}
 	if who, ok := s.userOf(c, ""); ok && who != "" {
-		used := api.NewSession{Template: req.Template}
-		if !follow {
-			used.Appearance = req.Appearance
-		}
 		s.noteCards(who, used)
 		if s.noteKindUse(who, api.KindUse{Node: req.App, Agent: api.Agent(req.Login), Model: start.Model, Effort: start.Effort, Preset: start.Preset, Attach: start.Attach}) {
 			s.hub.Set("modeluses", s.modelUsesSeq.Add(1))

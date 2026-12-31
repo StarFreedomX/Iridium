@@ -1,11 +1,11 @@
 // Dialog opened when pressing an agent's avatar inside ProfileCard: shows the 512px large avatar
 // (long-press saves it locally; native menu in mobile browsers, ir:download: bridge in the Android
-// app) and up to three buttons for own / appearance / model-default avatar layers.
+// app) and up to three buttons for the agent, card and model avatar layers.
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { Profile, ProfilePatch } from "../../api/types.gen";
+import type { FaceFrom, Profile, ProfilePatch } from "../../api/types.gen";
 import { Tall } from "../../create";
 import { useApps, useMe } from "../../data";
 import { asDataURL } from "../../facepick";
@@ -20,7 +20,7 @@ import { localSession, loginID } from "../../who";
 import { useFaceSrc } from "./face";
 import type { AgentRow } from "./lib";
 
-type CropTarget = "own" | "appearance" | "model";
+type CropTarget = Exclude<FaceFrom, "">;
 
 function extFromType(ct: string | null): string {
   const kind = (ct ?? "").split(";")[0].trim().toLowerCase();
@@ -116,6 +116,7 @@ export function AgentAvatarDialog({
     void qc.invalidateQueries({ queryKey: ["card"] });
     void qc.invalidateQueries({ queryKey: ["members", channel] });
     void qc.invalidateQueries({ queryKey: ["appearances"] });
+    void qc.invalidateQueries({ queryKey: ["templates"] });
     void qc.invalidateQueries({ queryKey: ["choices"] });
   };
 
@@ -132,12 +133,11 @@ export function AgentAvatarDialog({
       const dataURL = await asDataURL(blob);
       if (target === "own") {
         await save({ avatar: dataURL });
-      } else if (target === "appearance" && face?.appearance) {
-        await api.patchAppearance(face.appearance, { avatar: dataURL }, node?.id);
-        if (face.from === "own") toast(t("profile.avatarDefaultKeptOwn"));
-      } else if (target === "model" && face?.model) {
-        await api.putModelAvatar(a.agent, face.model, dataURL, node?.id);
-        if (face.from === "own") toast(t("profile.avatarDefaultKeptOwn"));
+      } else {
+        if (target === "appearance" && face?.appearance) await api.patchAppearance(face.appearance, { avatar: dataURL }, node?.id);
+        if (target === "template" && face?.template) await api.patchTemplate(face.template, { avatar: dataURL }, node?.id);
+        if (target === "model" && face?.model) await api.putModelAvatar(a.agent, face.model, dataURL, node?.id);
+        if (face?.from === "own") toast(t("profile.avatarDefaultKeptOwn"));
       }
       invalidateAll();
       setPicture(undefined);
@@ -156,6 +156,8 @@ export function AgentAvatarDialog({
         await save({ avatar: "" });
       } else if (face.from === "appearance" && face.appearance) {
         await api.patchAppearance(face.appearance, { avatar: "" }, node?.id);
+      } else if (face.from === "template" && face.template) {
+        await api.patchTemplate(face.template, { avatar: "" }, node?.id);
       } else if (face.from === "model" && face.model) {
         await api.deleteModelAvatar(a.agent, face.model, node?.id);
       }
@@ -167,31 +169,20 @@ export function AgentAvatarDialog({
     }
   };
 
-  const leftKind =
-    !face
-      ? null
-      : face.from === "own"
-        ? "own"
-        : face.from === "appearance" && isAdmin && !!face.appearance
-          ? "appearance"
-          : face.from === "model" && isAdmin && !!face.model
-            ? "model"
-            : null;
-  const leftLabel =
-    leftKind === "own"
-      ? t("profile.avatarReset")
-      : leftKind === "appearance"
-        ? t("profile.avatarDeleteRole")
-        : leftKind === "model"
-          ? t("profile.avatarDeleteModel")
-          : "";
+  const from = face?.from;
+  const leftKind = from === "own" || (from && isAdmin && face[from]) ? from : null;
+  const leftLabels = {
+    own: t("profile.avatarReset"),
+    appearance: t("profile.avatarDeleteRole"),
+    template: t("profile.avatarDeleteTemplate"),
+    model: t("profile.avatarDeleteModel"),
+  };
+  const leftLabel = leftKind ? leftLabels[leftKind] : "";
   const leftSureLabel = leftKind === "own" ? t("profile.avatarResetSure") : t("profile.avatarDeleteSure");
-
-  const sure = useSure(() => void runLeft(), false, `${open}:${leftKind ?? ""}:${face?.appearance ?? ""}:${face?.model ?? ""}`);
-
-  const rightRole = !!face?.appearance;
-  const rightDisabled = !rightRole && !face?.model;
-  const rightLabel = rightRole ? t("profile.avatarSetRole") : t("profile.avatarSetModel");
+  const sure = useSure(() => void runLeft(), false, `${open}:${leftKind ?? ""}:${face?.appearance ?? ""}:${face?.template ?? ""}:${face?.model ?? ""}`);
+  const defaultTarget = face?.appearance ? "appearance" : face?.template ? "template" : "model";
+  const rightDisabled = !face?.[defaultTarget];
+  const rightLabel = defaultTarget === "appearance" ? t("profile.avatarSetRole") : defaultTarget === "template" ? t("profile.avatarSetTemplate") : t("profile.avatarSetModel");
 
   const lp = useLongPress(() => {
     if (!largeSrc) return;
@@ -340,7 +331,7 @@ export function AgentAvatarDialog({
                             <button
                               type="button"
                               disabled={busy || rightDisabled}
-                              onClick={() => pickFile(rightRole ? "appearance" : "model")}
+                              onClick={() => pickFile(defaultTarget)}
                               className={btnBase}
                             >
                               {rightLabel}

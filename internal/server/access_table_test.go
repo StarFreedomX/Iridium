@@ -174,6 +174,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/templates":                        {who: "HMSLV"},
 	"PATCH internal/templates/{id}":                  {who: "HMSLV", nf: true},
 	"DELETE internal/templates/{id}":                 {who: "HMSLV", nf: true},
+	"GET internal/templates/{id}/avatar":             {who: "HMSGNAPLKRVU", nf: true},
 	"GET internal/appearances":                       {who: "HMSGNALKVU"},
 	"POST internal/appearances":                      {who: "HMSLV"},
 	"PATCH internal/appearances/{id}":                {who: "HMSLV", nf: true},

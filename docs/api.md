@@ -307,13 +307,13 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 | 接口 | 做什么 |
 | --- | --- |
-| `GET /v1/internal/channels/{id}/members` | `ChannelMembers {channel, members}`：成员（`member`、`session`、`agent`、`color`、`name`（在跑什么）、`nick`（它在这个频道里的名字，`<at name>` 按它叫；没起名字时空）、`shown`（显示的：`nick`，没有是模型名；`channels.md`“称呼”）、`on`、`approvers`（审批转发名单，空为默认）、`seen`、`status`）；`apps`、`logins`：频道的人里的应用（`id`、`name`、`type`、`avatar`、`web`、`member`（它的全部登录，`<id>/*`）、`whole`（频道的人写了 `*` 或 `<id>/*`，或 Link 默认配置给了该频道的组；个人行未给该组的账号仍不列入 `logins`））和登录（`app`、`id`、`name`、`avatar`、`member`、`node`），不含电脑；唤醒列表按它们分行，另一个 Ir 的频道由那边给，id 换成这边的 |
-| `POST /v1/internal/channels/{id}/members` | `NewMember {session? | agent, node?, cwd?, model?, mode?, effort?, preset?, nick?, color?, previewNick?, previewColor?, template?, templateNode?, appearance?, appearanceNode?, greet?, on?}`：邀请一个已有的会话（`session`，要能用它；已在里面 409 `member`），或新开一个会话再邀请（不给 `cwd` 就在频道的文件夹）。`node` 是另一个 Ir 时开在那边（`agent` 是它分享过来的种类，`docs/link.md`）；省略是本节点。模板和外观的来源见 `docs/channels.md`“模板与外观”。agent 只在节点上开（kumo，2026-12-04），不给 `cwd` 而频道的文件夹在别的电脑上时开在本节点的临时文件夹。能起这个 agent 的调用方都行，频道里的 agent 也行 |
+| `GET /v1/internal/channels/{id}/members` | `ChannelMembers {channel, members}`：成员（`member`、`session`、`agent`、`color`、`name`（在跑什么）、`agentName`（只读本名）、`nick`（它在这个频道里的名字，`<at name>` 按它叫；没起名字时空）、`shown`（显示的：`nick`，没有是模型名；`channels.md`“称呼”）、`on`、`approvers`（审批转发名单，空为默认）、`seen`、`status`）；`apps`、`logins`：频道的人里的应用（`id`、`name`、`type`、`avatar`、`web`、`member`（它的全部登录，`<id>/*`）、`whole`（频道的人写了 `*` 或 `<id>/*`，或 Link 默认配置给了该频道的组；个人行未给该组的账号仍不列入 `logins`））和登录（`app`、`id`、`name`、`avatar`、`member`、`node`），不含电脑；唤醒列表按它们分行，另一个 Ir 的频道由那边给，id 换成这边的 |
+| `POST /v1/internal/channels/{id}/members` | `NewMember {session? | agent, node?, cwd?, model?, mode?, effort?, preset?, nick?, color?, previewNick?, previewColor?, template?, templateNode?, appearance?, appearanceNode?, greet?, on?}`：邀请一个已有的会话（`session`，要能用它；已在里面 409 `member`），或新开一个会话再邀请（不给 `cwd` 就在频道的文件夹）。新建时 `nick` 定本名，传 `session` 时只定本频道昵称。`node` 是另一个 Ir 时开在那边（`agent` 是它分享过来的种类，`docs/link.md`）；省略是本节点。模板和外观的来源见 `docs/channels.md`“模板与外观”。agent 只在节点上开（kumo，2026-12-04），不给 `cwd` 而频道的文件夹在别的电脑上时开在本节点的临时文件夹。能起这个 agent 的调用方都行，频道里的 agent 也行 |
 | `GET`、`POST /v1/internal/channels/{id}/scripts`；`PATCH`、`DELETE …/scripts/{name}`；`GET …/scripts/{name}/runs`；`POST …/scripts/{name}/run {text?}` | 频道的脚本（`Script`、`NewScript`、`ScriptPatch`、`ScriptRun`），见 `docs/channels.md`“脚本”；频道里的人和 agent 都能改；携带状态 `scripts` 在脚本变了、跑了一次时加一 |
 | `GET`、`PUT`、`DELETE /v1/internal/channels/{id}/avatar` | 频道（会话）的头像，见 `docs/channels.md`“头像” |
-| `GET`、`PATCH /v1/internal/self` | `GET` 返回自己的资料卡、所在频道和之前的上下文。`name` 是显示名，`agentName` 是本名，`color` 是当前颜色。Agent 用 `PATCH` 传 `name` 改本名，跨节点改名规则及 `422 far_nick` 见 `docs/channels.md`“称呼”。传 `color` 改色，传 `{"color":""}` 清除颜色。与同频道其他 Agent 颜色过近时返回 409 `color_taken`，请换色重试。见 `docs/channels.md`“资料” |
+| `GET`、`PATCH /v1/internal/self` | `GET` 返回自己的资料卡、所在频道和之前的上下文。`name` 是显示名，`agentName` 是本名，`color` 是当前颜色。本名创建后只读。修改 Agent 资料时传 `name` 会整单返回 `400 bad_request`。改频道昵称见下文的频道成员接口。传 `color` 改色，传 `{"color":""}` 清除颜色。与同频道其他 Agent 颜色过近时返回 409 `color_taken`，请换色重试。见 `docs/channels.md`“资料” |
 | `POST /v1/internal/self/ran-away` | `RanAway {line?}`：agent 在自己运行的电脑上跑了编译或测试（Claude 的钩子问）；它这一轮的频道，目录在别的电脑上时，`line` 说在哪台，一轮一次（`docs/inputs.md`“在别的电脑上干活”）；在叫起这一轮的 Iridium 上答 |
-| `GET`、`PATCH /v1/internal/members/{who}` | 一个成员的资料卡 |
+| `GET`、`PATCH /v1/internal/members/{who}` | 成员资料卡。可用本名定位 Agent，不能修改本名 |
 | `GET /v1/internal/channels/{id}/profile`、`PATCH /v1/internal/channels/{id}` | 频道的资料卡。改工作目录可传 `cwd`，或用 `channel.update` 的 `_data.cwd`。本频道新建且仍沿用原目录的本机 Agent 随之切换。单独改会话目录用 `PATCH /v1/internal/sessions/{id}`。运行中的进程下一轮收到新目录提示，下次启动时切换进程目录。 |
 | `POST /v1/internal/recall` | 跨频道搜消息 |
 | `GET /v1/internal/storage` | 本机存储快照、清理任务和 `locations`。后者含生效的 `scratch`、`cache`，默认的 `defaultScratch`、`defaultCache`，以及 `goCache`（空串沿用环境）。限具备本机 Bash 权限的管理员。 |
@@ -322,7 +322,8 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `POST /v1/internal/harness` | 同上权限。管理 CLI 传 `{agent, action, stopIdle?}`，操作为 `check/install/upgrade/reinstall/uninstall`，`check` 同时查 CLI 与从 npm 安装的额度插件。操作程序时不可有回合或审批，停空闲进程须明确 `stopIdle:true`。额度插件操作传 `{"agent":"pi","action":"...","addon":"usage"}`（`agent` 也可为 `dsh`）：`addon-check` 只查插件（返回 200 与该行，不占任务位；任务运行中回 409 `busy`），`addon-install` 安装，`addon-upgrade` 由服务端重查 npm 最新版并升级，`addon-remove` 移除。pi 管理用户级 `pi-usage-for-iridium`，`dsh` 管理 `sdk` 配置下的 `dsh-usage-for-iridium`。插件变更在新会话生效，已有会话继续运行。`other` 非空时在原安装位置管理。除 `addon-check` 外所有操作返回 202 后轮询 GET，同一 Agent 同时只能执行一项。 |
 | `GET /v1/internal/agents/managed` | 管理员列出本节点的全部 Agent，其他登录只列自己开启的。每行的 `in` 只含可见频道。 |
 | `POST /v1/internal/agents/archive` | 传 `{sessions: [会话 ID], archived: true}` 归档并移出本节点全部频道。传 `false` 恢复会话，重新入群请在相应频道找回。仍挂在所选会话下的子会话一同处理。管理员指定不存在的会话时整批返回 404。普通登录指定未知或他人的会话时整批返回 403。 |
-| `GET`、`POST /v1/internal/templates`、`PATCH`、`DELETE /v1/internal/templates/{id}` | 模板含 `name`、`persona`、`folder?`、`sort?`。见 `docs/channels.md`“模板与外观” |
+| `GET`、`POST /v1/internal/templates`、`PATCH`、`DELETE /v1/internal/templates/{id}` | 模板含 `name`、`persona`、`avatar?`、`folder?`、`sort?`。省略头像保留原图，`PATCH` 传 `{"avatar":""}` 清除默认头像。见 `docs/channels.md`“模板与外观” |
+| `GET /v1/internal/templates/{id}/avatar` | 模板默认头像。默认返回 128px，`?size=large` 返回 512px，无头像时返回 404 |
 | `GET`、`POST /v1/internal/appearances`、`PATCH`、`DELETE /v1/internal/appearances/{id}` | 外观含 `name`、`avatar?`、`folder?`、`sort?`。两类卡均可在创建时给 `session` 从会话复制，给 `over` 覆盖指定 ID |
 | `GET`、`DELETE /v1/internal/model-uses` | 查看或隐藏本人最近使用的模型 |
 | `GET /v1/internal/personas` | `HostPersona[]`：各台电脑上 agent 的宿主给的人格（报了 `agent.personas` 的执行端，本机的在前，每台按 30 秒缓存），`{machine, machineName, agent, id, name, description?, text, from?}`，整段 `text` 拿来当设定；没有就是空表（otae，2026-11-22；`docs/exec.md`） |
@@ -333,7 +334,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `GET /v1/internal/side` | `Side`：我的收件箱（`needs` 需要你（含 @ 我未读的；`asked` 表示有待处理的请求，`mine` 表示本行有我发起的工作或未读的直接 @我，折叠时应保留）、`done` 已完成、`running` 运行中：正在干的这一轮是我发起的，各自新的在上；`asks` 不在任何一行上的待确认数）和收藏（`favs`，我的顺序），每行是侧栏画它要的：标题、状态灯、未读、@我、最后一句、颜色、头像地址（带版本）、所在工作区。桌面应用拿它显示别台的（`docs/app.md`“跨服”）；agent 的 `ir` 得到空的 |
 | `PUT /v1/internal/channels/{id}/people` | `People {people}`：谁能在频道里说话，`["*"]` 或不给是所有人；人，或他回合里在这个频道的 agent，要在群里 |
 | `PUT`、`DELETE /v1/internal/channels/{id}/people/{person}` | → `ChannelMembers`：加一个、去一个，全写的 ID（Bot 是 `<节点>/bot:<ID>`）；同上 |
-| `PATCH /v1/internal/channels/{id}/members/{member}` | `MemberPatch {nick?, on?}`；`nick` 是 agent 在这个频道里的名字（`{member}` 写 `self` 是调用的 agent 自己），人要用得了那个会话；这个频道里别的成员或人、应用的名字 409 `nick_taken`，`""` 回到它自己的名字；`on` 是唤醒（整份替换，`docs/channels.md`“唤醒”），频道里任何成员都能改任何 agent 的；回答的 `warn` 是订阅连成的圈 |
+| `PATCH /v1/internal/channels/{id}/members/{member}` | `MemberPatch {nick?, on?}`；`nick` 由真人或 Agent 设置，仅当前频道查重。`""` 回退到只读本名 `agentName`。Agent 改自己可用 `self`。重名返回 `409 nick_taken`。`on` 是唤醒（整份替换，`docs/channels.md`“唤醒”），频道里任何成员都能改任何 agent 的；回答的 `warn` 是订阅连成的圈 |
 | `DELETE /v1/internal/channels/{id}/members/{member}` | 移出（退订）一个 agent（`<节点>/agent:<会话>`；写得不全 422 `bad_id`，别的 400），它的会话照旧；频道自己的 agent 移不出（422 `no_such_member`）；只给人 |
 | `GET /v1/internal/sessions/{id}/injections` | 频道给过这个 agent 什么，新的在前：`Injection {id, seq, input, at, record}`；`record` 是 `{kind, parts: [{kind, sections: [{name, chars}], chars}], chars, text}`（`docs/inputs.md`“记账”） |
 

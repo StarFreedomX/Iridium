@@ -389,7 +389,10 @@ async function farMembers(id: string): Promise<ChannelMembers> {
   for (const m of members) {
     const x = full?.members.find((y) => y.member === m.member);
     // The member ID routes the record. The session can run on a different node.
-    if (x?.node && isAgent(m.member)) m.node = x.node;
+    if (x && isAgent(m.member)) {
+      if (x.node) m.node = x.node;
+      if (x.agentName) m.agentName = x.agentName;
+    }
     if (x?.color) m.color = x.color;
     if (x?.on?.length) m.on = x.on;
     if (x?.approvers?.length) m.approvers = x.approvers;
@@ -610,7 +613,7 @@ function makeApi(node: string) {
   /** who: an ID whole (who.ts): an agent's "<node>/agent:<session>", a person's "<node>/<login>", an app's, its ID (bare; lib.ts userOf). */
   memberCard: (who: string) => get<MemberCard>(`/v1/internal/members/${enc(who)}`),
   /** An agent's card changed; channel: where it is said. */
-  patchMemberCard: (who: string, p: ProfilePatch, channel?: string) => write<Card>("PATCH", `/v1/internal/members/${enc(who)}${channel ? `?channel=${enc(channel)}` : ""}`, p),
+  patchMemberCard: (who: string, p: Omit<ProfilePatch, "name">, channel?: string) => write<Card>("PATCH", `/v1/internal/members/${enc(who)}${channel ? `?channel=${enc(channel)}` : ""}`, p),
   channelProfile: (id: string) => get<Card>(`/v1/internal/channels/${enc(id)}/profile`),
   patchChannel: (id: string, p: ChannelPatch) => write<Card>("PATCH", `/v1/internal/channels/${enc(id)}`, p),
   self: () => get<Self>("/v1/internal/self"),
